@@ -7,7 +7,7 @@ use ratatui::layout::{Position, Rect};
 use crate::tools::expand_tilde;
 /// Centralized `config.toml` parser, default generator, and surgical saver.
 use crate::tui::app_config::{ResolvedAppConfig, parse_app_config_str};
-use crate::tui::app_config_save::{ensure_default_app_config_file, save_settings_surgically_with_finder};
+use crate::tui::app_config_save::ensure_default_app_config_file;
 /// Unprivileged `$VISUAL` / `$EDITOR` launcher reused for editing `config.toml`.
 use crate::tui::editor::{resolve_editor_command, spawn_unprivileged_editor};
 /// Shared mouse two-column splitter and windowed row click mapper.
@@ -19,11 +19,11 @@ use crate::tui::settings_tab::{KEYBIND_ENTRIES, SettingRow, SettingsFocus};
 /// Mutable top-level TUI state updated by Tab 7 actions.
 use crate::tui::state::AppState;
 
-/// Saves active Tab 7 settings, `[finder]` prefs, theme, and customized keybinds into `state.app_config_path`.
+/// Saves active Tab 7 settings, `[finder]` / `[hints]` prefs, theme, and customized keybinds cleanly.
 pub(crate) fn save_app_config_from_settings(state: &mut AppState)
 {
     let finder = state.finder_prefs();
-    match save_settings_surgically_with_finder(
+    match crate::tui::app_config_save::save_settings_surgically_with_prefs(
         &state.app_config_path,
         &state
             .finder
@@ -38,7 +38,14 @@ pub(crate) fn save_app_config_from_settings(state: &mut AppState)
             .run
             .control_socket_override
             .as_deref(),
-        Some(&finder),
+        crate::tui::app_config_save::PersistentPrefs {
+            finder: Some(&finder),
+            hints: Some(
+                &state
+                    .hints
+                    .prefs,
+            ),
+        },
         state.theme,
         &state.keybinds,
     )
@@ -76,6 +83,20 @@ pub(crate) fn reload_app_config_from_disk(state: &mut AppState)
             state.theme = resolved.theme;
             state.keybinds = resolved.keybinds;
             state.apply_finder_prefs(resolved.finder);
+            let override_path = resolved
+                .hints
+                .resolved_override_path(path.parent());
+            let (catalog, hints_warn) =
+                crate::tui::hints::HintCatalog::load_with_override(Some(&override_path));
+            state
+                .hints
+                .prefs = resolved.hints;
+            state
+                .hints
+                .catalog = catalog;
+            state
+                .hints
+                .reset_dwell(None, std::time::Instant::now());
             if let Some(p) = resolved.nfqws2_config
             {
                 state
@@ -105,7 +126,7 @@ pub(crate) fn reload_app_config_from_disk(state: &mut AppState)
             state
                 .settings
                 .dirty = false;
-            state.status_banner = format!("Reloaded {}", path.display());
+            state.status_banner = hints_warn.unwrap_or_else(|| format!("Reloaded {}", path.display()));
         }
         Err(err) => state.status_banner = format!("Reload failed: {err}"),
     }
@@ -142,6 +163,10 @@ pub(crate) fn edit_app_config_in_editor(state: &mut AppState, session: &mut Term
             .control_socket_override
             .clone(),
         finder: state.finder_prefs(),
+        hints: state
+            .hints
+            .prefs
+            .clone(),
         theme: state.theme,
         keybinds: state
             .keybinds

@@ -22,6 +22,8 @@ pub mod debug_report;
 pub mod editor;
 /// Contextual TUI hint catalog embedded from `config/hints.toml` with optional user overrides.
 pub mod hints;
+/// Runtime contextual hint dwell/visibility state and `[hints]` `config.toml` preferences.
+pub mod hints_state;
 /// Tab 6 interactive Auto Hostlist and Blacklist selection, deletion, and transfer handlers.
 pub mod hostlist_tab;
 /// Live packet inspector record decoding, state, and verdict filter model.
@@ -123,6 +125,8 @@ pub use app_config::{FinderPrefs, ResolvedAppConfig};
 pub use hints::{
     DEFAULT_HINTS_TOML, HintCatalog, HintEntry, HintId, default_hints_override_path, resolve_key_placeholders,
 };
+/// Re-exported runtime contextual hint visibility state and `[hints]` config schema.
+pub use hints_state::{DEFAULT_HINT_DWELL_MS, HintState, HintsMode, HintsPrefs};
 /// Re-exported Tab 6 interactive Auto Hostlist focus and selection state.
 pub use hostlist_tab::{HostlistFocus, HostlistTabState};
 /// Re-exported live packet inspector state and verdict filter helpers.

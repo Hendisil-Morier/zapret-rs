@@ -7,8 +7,20 @@ use std::fs;
 /// Monotonic counter keeping temporary override directories isolated across parallel tests.
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Contextual hint catalog, keybind lookup, and placeholder resolution APIs under test.
-use zapret_rs::tui::{DEFAULT_HINTS_TOML, HintCatalog, HintId, Keybinds, resolve_key_placeholders};
+/// Monotonic timer offsets testing dwell activation and dismissal transitions deterministically.
+use std::time::{Duration, Instant};
+
+/// TUI config parser/saver helpers verified alongside `[hints]` persistence tests.
+use zapret_rs::tui::app_config::parse_app_config_str;
+use zapret_rs::tui::app_config_save::{
+    PersistentPrefs, render_sparse_app_config_with_prefs, save_hints_prefs_only,
+    save_settings_surgically_with_prefs,
+};
+/// Contextual hint catalog, runtime visibility state, keybind lookup, and placeholder resolution APIs.
+use zapret_rs::tui::{
+    DEFAULT_HINTS_TOML, HintCatalog, HintId, HintState, HintsMode, HintsPrefs, Keybinds, Theme,
+    resolve_key_placeholders,
+};
 
 /// Generates a unique temporary directory under `$TMPDIR` for test isolation.
 fn unique_temp_dir(prefix: &str) -> std::path::PathBuf
@@ -149,4 +161,116 @@ fn key_placeholder_interpolation_uses_active_keybinds()
     let rendered =
         resolve_key_placeholders("Save via {key:finder.save_toml}; keep {key:missing.action}", &kb);
     assert_eq!(rendered.as_ref(), "Save via Ctrl+s; keep {key:missing.action}");
+}
+
+/// Verifies `[hints]` TOML deserializes strictly and saves sparsely without clobbering existing sections.
+#[test]
+fn hints_prefs_parse_strictly_and_save_surgically()
+{
+    let dir = unique_temp_dir("zapret_hints_cfg");
+    let cfg_path = dir.join("config.toml");
+    fs::write(&cfg_path, "# Keep custom header\nno_nft = true\n\n[finder]\nlevel = \"force\"\n")
+        .expect("write initial config.toml");
+
+    let mut hints = HintsPrefs::default();
+    let default_rendered = render_sparse_app_config_with_prefs(
+        None,
+        None,
+        false,
+        None,
+        PersistentPrefs { finder: None, hints: Some(&hints) },
+        None,
+        None,
+        &Keybinds::default(),
+    )
+    .expect("render default sparse config");
+    assert!(!default_rendered.contains("[hints]"), "default [hints] should be omitted");
+
+    hints.mode = HintsMode::Manual;
+    hints.dismiss_forever(HintId::FinderDomains);
+    save_settings_surgically_with_prefs(
+        &cfg_path,
+        "",
+        "",
+        true,
+        None,
+        PersistentPrefs { finder: None, hints: Some(&hints) },
+        Theme::neon(),
+        &Keybinds::default(),
+    )
+    .expect("surgical save with hints");
+
+    let saved = fs::read_to_string(&cfg_path).expect("read updated config.toml");
+    assert!(saved.contains("# Keep custom header"));
+    assert!(saved.contains("[finder]"));
+    assert!(saved.contains("[hints]"));
+    assert!(saved.contains("mode = \"manual\""));
+    assert!(saved.contains("finder.domains"));
+
+    let (parsed, _) = parse_app_config_str(&saved, cfg_path.clone(), Some(dir.as_path())).expect("reparse");
+    assert_eq!(
+        parsed
+            .hints
+            .mode,
+        HintsMode::Manual
+    );
+    assert!(
+        parsed
+            .hints
+            .is_dismissed(HintId::FinderDomains)
+    );
+
+    let bad = "[hints]\nunknown_key = true\n";
+    assert!(parse_app_config_str(bad, cfg_path.clone(), None).is_err());
+
+    hints.reset_dismissed();
+    hints.mode = HintsMode::Auto;
+    save_hints_prefs_only(&cfg_path, &hints).expect("clear [hints] when restored to defaults");
+    let after_reset = fs::read_to_string(&cfg_path).expect("read config after hints reset");
+    assert!(!after_reset.contains("[hints]"));
+    assert!(after_reset.contains("[finder]"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Verifies `HintState` dwell timer, session mute, permanent dismissal, and on-demand toggle transitions.
+#[test]
+fn hint_state_lifecycle_transitions_respect_mute_and_dismissal()
+{
+    let mut state = HintState::default();
+    let t0 = Instant::now();
+    state.reset_dwell(Some(HintId::FinderDomains), t0);
+
+    state.poll(Some(HintId::FinderDomains), false, t0 + Duration::from_millis(900));
+    assert!(!state.visible);
+
+    state.poll(Some(HintId::FinderDomains), false, t0 + Duration::from_millis(1050));
+    assert!(state.visible);
+    assert!(!state.manual_open);
+
+    state.dismiss_for_session();
+    assert!(!state.visible);
+    assert!(state.session_muted);
+    state.reset_dwell(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(2));
+    state.poll(Some(HintId::FinderProtoHttp), false, t0 + Duration::from_secs(5));
+    assert!(!state.visible, "session mute suppresses automatic dwell popups");
+
+    assert!(state.toggle(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(6)));
+    assert!(state.visible);
+    assert!(!state.session_muted, "explicit toggle restores session hints");
+    assert_eq!(state.dismiss_current_forever(), Some(HintId::FinderProtoHttp));
+    assert!(
+        state
+            .prefs
+            .is_dismissed(HintId::FinderProtoHttp)
+    );
+
+    state.reset_dwell(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(7));
+    state.poll(Some(HintId::FinderProtoHttp), false, t0 + Duration::from_secs(10));
+    assert!(!state.visible, "permanently dismissed field stays hidden on dwell");
+
+    assert!(state.toggle(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(11)));
+    assert!(state.visible, "explicit toggle can peek even dismissed fields");
+    assert!(!state.toggle(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(12)));
+    assert!(!state.visible);
 }

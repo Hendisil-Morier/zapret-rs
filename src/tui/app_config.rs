@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use crate::tools::{DomainScope, ScanLevel, default_output_config_path, expand_tilde, write_config_nofollow};
 /// Recursive `import` / `imports` resolution and TOML table merging helper.
 use crate::tui::app_config_import::{load_merged_app_table, resolve_import_path};
+/// Runtime contextual hint preferences stored under `[hints]` in `config.toml`.
+use crate::tui::hints_state::HintsPrefs;
 /// Complete remappable keybinding map across global chrome and all six tabs.
 use crate::tui::keybind_schema::Keybinds;
 /// Shared theme override schema and preset/color resolver.
@@ -49,7 +51,7 @@ const NFQWS2_ONLY_KEYS: &[&str] = &[
 
 /// Keys exclusive to centralized TUI `config.toml`.
 const APP_CONFIG_ONLY_KEYS: &[&str] =
-    &["import", "imports", "nfqws2_config", "lua_dir", "no_nft", "finder", "theme", "keybinds"];
+    &["import", "imports", "nfqws2_config", "lua_dir", "no_nft", "finder", "hints", "theme", "keybinds"];
 
 /// Persistent Tab 1 (`Strategy Finder`) protocol, IP family, scan level, and scope preferences.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,6 +110,8 @@ pub struct ResolvedAppConfig
     pub control_socket: Option<PathBuf>,
     /// Persistent Tab 1 Strategy Finder form preferences loaded from `[finder]`.
     pub finder: FinderPrefs,
+    /// Persistent contextual hint preferences loaded from `[hints]`.
+    pub hints: HintsPrefs,
     /// Active TUI color theme resolved from `--theme` or `[theme]`.
     pub theme: Theme,
     /// Active remappable keymap loaded from `[keybinds.*]` or defaults.
@@ -126,6 +130,7 @@ impl ResolvedAppConfig
             no_nft: false,
             control_socket: None,
             finder: FinderPrefs::default(),
+            hints: HintsPrefs::default(),
             theme: Theme::neon(),
             keybinds: Keybinds::default(),
         }
@@ -147,6 +152,8 @@ struct RawAppConfigFile
     control_socket: Option<String>,
     /// Optional `[finder]` overrides preserving Tab 1 form selections across restarts.
     finder: FinderPrefs,
+    /// Optional `[hints]` display mode, dwell delay, and dismissed field keys.
+    hints: HintsPrefs,
     /// Optional `[theme]` preset and palette color overrides.
     theme: Option<RawThemeFile>,
     /// Optional `[keybinds.*]` overrides merged on top of built-in defaults.
@@ -218,6 +225,7 @@ pub fn parse_app_config_str(
             .as_deref()
             .and_then(|s| resolve_import_path(s, base_dir, expand_tilde)),
         finder: raw.finder,
+        hints: raw.hints,
         theme,
         keybinds: raw.keybinds,
     };
