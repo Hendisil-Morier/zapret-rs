@@ -9,6 +9,8 @@ use ratatui::{
     widgets::{Cell, Clear, Gauge, Paragraph, Row, Table, Wrap},
 };
 
+/// Shared wrapped line counter reused from the unified hint overlay renderer.
+use crate::tui::hints_ui::wrapped_line_count;
 /// Tab 1 setup-form widget renderer.
 use crate::tui::render_finder_form::draw_finder_form;
 /// Shared log panel widget helper reused from the Tab 2 renderer.
@@ -285,34 +287,6 @@ fn draw_results_table(frame: &mut Frame, area: Rect, state: &AppState)
         .header(header)
         .block(panel_block(&title, border, title_col));
     frame.render_widget(table, area);
-}
-
-/// Counts how many wrapped lines `text` occupies when word-wrapped within `width` columns.
-fn wrapped_line_count(text: &str, width: usize) -> u16
-{
-    let max_w = width.max(1);
-    let mut lines = 1usize;
-    let mut col = 0usize;
-    for word in text.split_whitespace()
-    {
-        let len = word
-            .chars()
-            .count();
-        if col == 0
-        {
-            col = len;
-        }
-        else if col + 1 + len <= max_w
-        {
-            col += 1 + len;
-        }
-        else
-        {
-            lines += 1;
-            col = len;
-        }
-    }
-    u16::try_from(lines).unwrap_or(u16::MAX)
 }
 
 /// Renders a floating explanation popup next to the focused [`FinderField`] after a 1s dwell.

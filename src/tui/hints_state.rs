@@ -7,8 +7,6 @@ use std::path::PathBuf;
 /// Monotonic focus-dwell timestamps and duration comparisons.
 use std::time::{Duration, Instant};
 
-/// Layout bounding box retained for mouse hit-testing against the active hint popup footer.
-use ratatui::layout::Rect;
 /// Strict serialization/deserialization for `[hints]` inside `config.toml`.
 use serde::{Deserialize, Serialize};
 
@@ -159,12 +157,6 @@ pub struct HintState
     pub manual_open: bool,
     /// `true` once the user hides hints for the remainder of the current TUI session.
     pub session_muted: bool,
-    /// Screen rectangle of the `[Hide]` chip rendered in the current frame for mouse clicks.
-    pub hide_chip_rect: Option<Rect>,
-    /// Screen rectangle of the `[Never]` chip rendered in the current frame for mouse clicks.
-    pub never_chip_rect: Option<Rect>,
-    /// Screen rectangle of the `[Mute All]` chip rendered in the current frame for mouse clicks.
-    pub mute_all_chip_rect: Option<Rect>,
 }
 
 impl Default for HintState
@@ -189,9 +181,6 @@ impl HintState
             visible: false,
             manual_open: false,
             session_muted: false,
-            hide_chip_rect: None,
-            never_chip_rect: None,
-            mute_all_chip_rect: None,
         }
     }
 

@@ -1,9 +1,12 @@
 //! Active focus-to-[`HintId`] resolution and [`AppState`] contextual hint lifecycle methods.
 
-/// Keyboard event and `Esc` matching for active contextual hint popups.
-use crossterm::event::{KeyCode, KeyEvent};
 /// Monotonic dwell-timer timestamp passed to [`crate::tui::HintState::poll`].
 use std::time::Instant;
+
+/// Keyboard event and `Esc` matching for active contextual hint popups.
+use crossterm::event::{KeyCode, KeyEvent};
+/// Bounding layout rectangles aligned with tab panel renderers.
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
 
 /// Contextual hint catalog identifier enum.
 use crate::tui::hints::HintId;
@@ -89,6 +92,146 @@ pub fn active_hint_id(state: &AppState) -> Option<HintId>
         | ActiveTab::Status
         | ActiveTab::Hostlist
         | ActiveTab::Settings => None,
+    }
+}
+
+/// Computes the focused row or panel anchor rectangle inside `body` matching tab renderers.
+pub(crate) fn hint_anchor_rect(state: &AppState, body: Rect) -> Rect
+{
+    match state.tab
+    {
+        ActiveTab::Finder => finder_anchor_rect(state, body),
+        ActiveTab::Run
+        | ActiveTab::Config
+        | ActiveTab::Speed
+        | ActiveTab::Status
+        | ActiveTab::Hostlist
+        | ActiveTab::Settings => body,
+    }
+}
+
+/// Maps Tab 1 Setup row or Results/Log panel into its layout bounding box inside `body`.
+fn finder_anchor_rect(state: &AppState, body: Rect) -> Rect
+{
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(42), Constraint::Percentage(58)])
+        .split(body);
+    let right = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(3), Constraint::Percentage(52), Constraint::Min(5)])
+        .split(cols[1]);
+    match state
+        .focus
+        .finder
+    {
+        FinderFocus::Setup =>
+        {
+            let row_y = (cols[0].y
+                + 1
+                + state
+                    .finder
+                    .focus_idx as u16)
+                .min(
+                    cols[0]
+                        .bottom()
+                        .saturating_sub(1),
+                );
+            Rect { x: cols[0].x, y: row_y, width: cols[0].width, height: 1 }
+        }
+        FinderFocus::Results => right[1],
+        FinderFocus::Log => right[2],
+    }
+}
+
+/// Returns an optional live state summary line tailored to `id` for popup display.
+pub(crate) fn hint_live_note(state: &AppState, id: HintId) -> Option<String>
+{
+    match id
+    {
+        HintId::FinderNoNft => Some(
+            if state
+                .status
+                .has_net_caps
+            {
+                "Status: capture privileges OK".to_owned()
+            }
+            else
+            {
+                "Status: missing capture privileges".to_owned()
+            },
+        ),
+        HintId::FinderLuaDir => Some({
+            let path = state
+                .finder
+                .lua_dir_input
+                .trim();
+            if path.is_empty()
+            {
+                "Status: bundled or auto-detected Lua".to_owned()
+            }
+            else if std::path::Path::new(path).is_dir()
+            {
+                format!("Status: directory exists ({path})")
+            }
+            else
+            {
+                format!("Status: directory missing ({path})")
+            }
+        }),
+        HintId::FinderOutputPath => Some(
+            if state
+                .config
+                .parsed_profiles
+                .is_empty()
+            {
+                "Status: empty or unsaved nfqws2.toml".to_owned()
+            }
+            else
+            {
+                format!(
+                    "Status: {} active profile(s)",
+                    state
+                        .config
+                        .parsed_profiles
+                        .len()
+                )
+            },
+        ),
+        HintId::SettingsHintsMode => Some(format!(
+            "Current: {}{}",
+            state
+                .hints
+                .prefs
+                .mode
+                .label(),
+            if state
+                .hints
+                .session_muted
+            {
+                " (muted this session)"
+            }
+            else
+            {
+                ""
+            }
+        )),
+        HintId::SettingsResetHints => Some(format!(
+            "Permanently dismissed: {}",
+            state
+                .hints
+                .prefs
+                .dismissed
+                .len()
+        )),
+        HintId::StatusDns => Some(format!(
+            "Selected preset: {}",
+            state
+                .status
+                .dns_preset
+                .label()
+        )),
+        _ => None,
     }
 }
 

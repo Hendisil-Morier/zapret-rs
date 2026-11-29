@@ -9,8 +9,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Monotonic timer offsets testing dwell activation and dismissal transitions deterministically.
 use std::time::{Duration, Instant};
 
-/// Synthetic keyboard events driving `AppState` hint keybinds in integration tests.
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+/// Synthetic keyboard and mouse events driving `AppState` hint interactions in integration tests.
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+/// Headless terminal buffer verifying rendered hint overlay text and clickable footer chips.
+use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
 /// TUI config parser/saver helpers verified alongside `[hints]` persistence tests.
 use zapret_rs::tui::app_config::parse_app_config_str;
@@ -18,10 +20,10 @@ use zapret_rs::tui::app_config_save::{
     PersistentPrefs, render_sparse_app_config_with_prefs, save_hints_prefs_only,
     save_settings_surgically_with_prefs,
 };
-/// Contextual hint catalog, runtime visibility state, keybind lookup, and placeholder resolution APIs.
+/// Contextual hint catalog, runtime visibility state, keybind lookup, renderer, and mouse helpers.
 use zapret_rs::tui::{
     AppAction, AppState, DEFAULT_HINTS_TOML, HintCatalog, HintId, HintState, HintsMode, HintsPrefs, Keybinds,
-    Theme, resolve_key_placeholders,
+    Theme, draw_app, mouse::handle_mouse_event, resolve_key_placeholders,
 };
 
 /// Generates a unique temporary directory under `$TMPDIR` for test isolation.
@@ -355,5 +357,137 @@ fn app_state_hint_hotkeys_route_toggle_session_mute_and_permanent_dismiss()
             .hints
             .visible,
         "inline text editing suppresses hints"
+    );
+}
+
+/// Renders `state` into a `TestBackend` grid of `(width, height)` and returns per-row strings.
+fn render_rows(state: &AppState, width: u16, height: u16) -> Vec<String>
+{
+    let backend = TestBackend::new(width, height);
+    let mut terminal = Terminal::new(backend).expect("test terminal");
+    terminal
+        .draw(|f| draw_app(f, state))
+        .expect("draw frame");
+    let buf = terminal
+        .backend()
+        .buffer();
+    (0..height)
+        .map(|y| {
+            (0..width)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect()
+}
+
+/// Locates column/row `(x, y)` of the first cell matching `needle` in rendered rows.
+fn find_text_coords(rows: &[String], needle: &str) -> Option<(u16, u16)>
+{
+    rows.iter()
+        .enumerate()
+        .find_map(|(y, row)| {
+            let byte_idx = row.find(needle)?;
+            let char_col = row[..byte_idx]
+                .chars()
+                .count();
+            Some((u16::try_from(char_col).ok()?, u16::try_from(y).ok()?))
+        })
+}
+
+/// Dispatches a left mouse click at `(x, y)` inside `(width, height)`.
+fn click_at(state: &mut AppState, x: u16, y: u16, width: u16, height: u16) -> AppAction
+{
+    handle_mouse_event(
+        state,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: x,
+            row: y,
+            modifiers: KeyModifiers::NONE,
+        },
+        Rect::new(0, 0, width, height),
+    )
+}
+
+/// Verifies `draw_hint_popup` renders `[Esc] Hide`, `[D] Never`, `[Mute All]` chips and handles clicks.
+#[test]
+fn rendered_hint_popup_handles_hide_never_and_mute_all_mouse_clicks()
+{
+    let mut state = AppState::new(None, None, false);
+    state
+        .finder
+        .focus_idx = 8; // NoNft includes live privilege note
+    state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+    assert!(
+        state
+            .hints
+            .visible
+    );
+
+    let rows = render_rows(&state, 120, 32);
+    let screen = rows.join("\n");
+    assert!(screen.contains("? Manual Packet Filter"));
+    assert!(screen.contains("Status:"));
+    assert!(screen.contains("[Esc] Hide"));
+    assert!(screen.contains("[D] Never"));
+    assert!(screen.contains("[Mute All]"));
+
+    let (hx, hy) = find_text_coords(&rows, "[Esc] Hide").expect("locate [Hide] chip");
+    assert_eq!(click_at(&mut state, hx, hy, 120, 32), AppAction::None);
+    assert!(
+        !state
+            .hints
+            .visible
+    );
+    assert!(
+        state
+            .hints
+            .session_muted
+    );
+
+    state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+    let rows2 = render_rows(&state, 120, 32);
+    let (nx, ny) = find_text_coords(&rows2, "[D] Never").expect("locate [Never] chip");
+    assert_eq!(click_at(&mut state, nx, ny, 120, 32), AppAction::SaveHintsPrefs);
+    assert!(
+        !state
+            .hints
+            .visible
+    );
+    assert!(
+        state
+            .hints
+            .prefs
+            .is_dismissed(HintId::FinderNoNft)
+    );
+
+    state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+    let rows3 = render_rows(&state, 120, 32);
+    let (mx, my) = find_text_coords(&rows3, "[Mute All]").expect("locate [Mute All] chip");
+    assert_eq!(click_at(&mut state, mx, my, 120, 32), AppAction::SaveHintsPrefs);
+    assert_eq!(
+        state
+            .hints
+            .prefs
+            .mode,
+        HintsMode::Off
+    );
+    assert!(
+        !state
+            .hints
+            .visible
+    );
+}
+
+/// Verifies hint popup renders within narrow viewports without panicking or overflowing bounds.
+#[test]
+fn narrow_viewport_hint_popup_clamps_cleanly()
+{
+    let mut state = AppState::new(None, None, false);
+    state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+    let rows = render_rows(&state, 52, 16);
+    assert!(
+        rows.join("\n")
+            .contains("Target Domains")
     );
 }

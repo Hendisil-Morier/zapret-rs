@@ -5,6 +5,8 @@ use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 /// Exact same `Layout` engine used by renderers so click targets stay synchronized with visuals.
 use ratatui::layout::{Constraint, Direction, Layout, Position, Rect};
 
+/// Mouse click handler for floating contextual hint footer chips (`[Hide]`, `[Never]`, `[Mute All]`).
+use crate::tui::hints_ui::handle_hint_popup_click;
 /// Tab 6 interactive Auto Hostlist / Blacklist row click and scroll handler.
 use crate::tui::hostlist_tab::handle_hostlist_mouse;
 /// Per-tab mouse click and wheel scroll handlers for Tabs 1 through 4.
@@ -101,6 +103,15 @@ pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent, area: Rect) -
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(3), Constraint::Min(10), Constraint::Length(1)])
         .split(area);
+
+    if is_left && !chunks[1].contains(pos)
+    {
+        // Let header/footer clicks run before checking body popups.
+    }
+    else if is_left && let Some(action) = handle_hint_popup_click(state, pos, chunks[1])
+    {
+        return action;
+    }
 
     if is_left && chunks[0].contains(pos)
     {

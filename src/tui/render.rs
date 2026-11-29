@@ -9,6 +9,8 @@ use ratatui::{
     widgets::{Paragraph, Tabs},
 };
 
+/// Contextual TUI hint overlay renderer shared across all tabs.
+use crate::tui::hints_ui::draw_hint_popup;
 /// Live packet detail modal overlay renderer.
 use crate::tui::inspect_ui::draw_packet_detail_modal;
 /// Tab 3 Config & Diagnostics rendering helper.
@@ -32,7 +34,7 @@ use crate::tui::state::AppState;
 /// Shared panel border helpers, `[key]` badge styling, and status banner colors.
 use crate::tui::theme::{panel_block, status_banner_color, styled_key_hints_owned};
 /// Navigation tabs and live daemon/scan lifecycle statuses.
-use crate::tui::types::{ActiveTab, FinderStatus, RunStatus};
+use crate::tui::types::{ActiveTab, FinderFocus, FinderStatus, RunStatus};
 /// Floating capability-grant, `sudo`, stop-confirm, domain list prompt, and `?` overlays.
 use crate::tui::{keybinds::draw_keybinds_modal, modal::draw_auth_modal, prompt_modal::draw_prompt_modal};
 
@@ -56,6 +58,22 @@ pub fn draw_app(frame: &mut Frame, state: &AppState)
         ActiveTab::Settings => draw_settings_tab(frame, chunks[1], state),
     }
     draw_footer(frame, chunks[2], state);
+    let legacy_finder_hover = state.tab == ActiveTab::Finder
+        && state
+            .focus
+            .finder
+            == FinderFocus::Setup
+        && state
+            .finder
+            .hover
+            .open;
+    if state
+        .hints
+        .visible
+        && !legacy_finder_hover
+    {
+        draw_hint_popup(frame, chunks[1], state);
+    }
     if state.tab == ActiveTab::Run
         && state
             .inspector
