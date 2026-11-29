@@ -237,9 +237,9 @@ fn hints_prefs_parse_strictly_and_save_surgically()
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// Verifies `HintState` dwell timer, session mute, permanent dismissal, and on-demand toggle transitions.
+/// Verifies `HintState` opens after dwell and session mute blocks automatic dwell reopening.
 #[test]
-fn hint_state_lifecycle_transitions_respect_mute_and_dismissal()
+fn hint_state_dwell_and_session_mute_transitions()
 {
     let mut state = HintState::default();
     let t0 = Instant::now();
@@ -249,39 +249,43 @@ fn hint_state_lifecycle_transitions_respect_mute_and_dismissal()
     assert!(!state.visible);
 
     state.poll(Some(HintId::FinderDomains), false, t0 + Duration::from_millis(1050));
-    assert!(state.visible);
-    assert!(!state.manual_open);
+    assert!(state.visible && !state.manual_open);
 
     state.dismiss_for_session();
-    assert!(!state.visible);
-    assert!(state.session_muted);
+    assert!(!state.visible && state.session_muted);
     state.reset_dwell(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(2));
     state.poll(Some(HintId::FinderProtoHttp), false, t0 + Duration::from_secs(5));
     assert!(!state.visible, "session mute suppresses automatic dwell popups");
+}
 
-    assert!(state.toggle(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(6)));
-    assert!(state.visible);
-    assert!(!state.session_muted, "explicit toggle restores session hints");
+/// Verifies permanent opt-out suppresses dwell while explicit toggle restores session hints and peeks.
+#[test]
+fn hint_state_permanent_dismiss_and_manual_toggle_transitions()
+{
+    let mut state = HintState::default();
+    let t0 = Instant::now();
+    state.dismiss_for_session();
+    assert!(state.toggle(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(1)));
+    assert!(state.visible && !state.session_muted);
+
     assert_eq!(state.dismiss_current_forever(), Some(HintId::FinderProtoHttp));
     assert!(
         state
             .prefs
             .is_dismissed(HintId::FinderProtoHttp)
     );
-
-    state.reset_dwell(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(7));
-    state.poll(Some(HintId::FinderProtoHttp), false, t0 + Duration::from_secs(10));
+    state.reset_dwell(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(2));
+    state.poll(Some(HintId::FinderProtoHttp), false, t0 + Duration::from_secs(5));
     assert!(!state.visible, "permanently dismissed field stays hidden on dwell");
 
-    assert!(state.toggle(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(11)));
-    assert!(state.visible, "explicit toggle can peek even dismissed fields");
-    assert!(!state.toggle(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(12)));
+    assert!(state.toggle(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(6)));
+    assert!(!state.toggle(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(7)));
     assert!(!state.visible);
 }
 
-/// Verifies `F1` toggle, `Esc` session mute, `D` permanent dismissal, and modal/editor suppression on `AppState`.
+/// Verifies `F1` toggles the focused field hint and `Esc` mutes automatic popups for the session.
 #[test]
-fn app_state_hint_hotkeys_route_toggle_session_mute_and_permanent_dismiss()
+fn app_state_hint_hotkeys_toggle_and_mute_session()
 {
     let mut state = AppState::new(None, None, false);
     assert!(
@@ -295,12 +299,10 @@ fn app_state_hint_hotkeys_route_toggle_session_mute_and_permanent_dismiss()
         state
             .hints
             .visible
-    );
-    assert_eq!(
-        state
-            .hints
-            .target,
-        Some(HintId::FinderDomains)
+            && state
+                .hints
+                .target
+                == Some(HintId::FinderDomains)
     );
 
     assert_eq!(state.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)), AppAction::None);
@@ -308,11 +310,9 @@ fn app_state_hint_hotkeys_route_toggle_session_mute_and_permanent_dismiss()
         !state
             .hints
             .visible
-    );
-    assert!(
-        state
-            .hints
-            .session_muted
+            && state
+                .hints
+                .session_muted
     );
     assert!(
         state
@@ -325,13 +325,18 @@ fn app_state_hint_hotkeys_route_toggle_session_mute_and_permanent_dismiss()
         state
             .hints
             .visible
+            && !state
+                .hints
+                .session_muted
     );
-    assert!(
-        !state
-            .hints
-            .session_muted
-    );
+}
 
+/// Verifies `D` persists permanent hint opt-out and inline text editing suppresses active popups.
+#[test]
+fn app_state_hint_hotkeys_persist_dismiss_and_respect_editing()
+{
+    let mut state = AppState::new(None, None, false);
+    assert_eq!(state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE)), AppAction::None);
     assert_eq!(
         state.handle_key(KeyEvent::new(KeyCode::Char('D'), KeyModifiers::SHIFT)),
         AppAction::SaveHintsPrefs
@@ -409,73 +414,74 @@ fn click_at(state: &mut AppState, x: u16, y: u16, width: u16, height: u16) -> Ap
     )
 }
 
-/// Verifies `draw_hint_popup` renders `[Esc] Hide`, `[D] Never`, `[Mute All]` chips and handles clicks.
+/// Clicks rendered footer chip `label` at `120x32` and returns the resulting [`AppAction`].
+fn click_footer_chip(state: &mut AppState, label: &str) -> AppAction
+{
+    let rows = render_rows(state, 120, 32);
+    let (x, y) = find_text_coords(&rows, label).unwrap_or_else(|| panic!("missing footer chip `{label}`"));
+    click_at(state, x, y, 120, 32)
+}
+
+/// Verifies `draw_hint_popup` renders status preflight notes and handles clicking `[Esc] Hide`.
 #[test]
-fn rendered_hint_popup_handles_hide_never_and_mute_all_mouse_clicks()
+fn rendered_hint_popup_renders_status_note_and_handles_hide_click()
 {
     let mut state = AppState::new(None, None, false);
     state
         .finder
         .focus_idx = 8; // NoNft includes live privilege note
     state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+    let screen = render_rows(&state, 120, 32).join("\n");
     assert!(
-        state
-            .hints
-            .visible
+        screen.contains("? Manual Packet Filter")
+            && screen.contains("Status:")
+            && screen.contains("[Esc] Hide")
+            && screen.contains("[D] Never")
+            && screen.contains("[Mute All]")
     );
 
-    let rows = render_rows(&state, 120, 32);
-    let screen = rows.join("\n");
-    assert!(screen.contains("? Manual Packet Filter"));
-    assert!(screen.contains("Status:"));
-    assert!(screen.contains("[Esc] Hide"));
-    assert!(screen.contains("[D] Never"));
-    assert!(screen.contains("[Mute All]"));
-
-    let (hx, hy) = find_text_coords(&rows, "[Esc] Hide").expect("locate [Hide] chip");
-    assert_eq!(click_at(&mut state, hx, hy, 120, 32), AppAction::None);
+    assert_eq!(click_footer_chip(&mut state, "[Esc] Hide"), AppAction::None);
     assert!(
         !state
             .hints
             .visible
+            && state
+                .hints
+                .session_muted
     );
+}
+
+/// Verifies clicking `[D] Never` and `[Mute All]` triggers permanent opt-out persistence.
+#[test]
+fn rendered_hint_popup_handles_never_and_mute_all_mouse_clicks()
+{
+    let mut state = AppState::new(None, None, false);
+    state
+        .finder
+        .focus_idx = 8;
+    state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+    assert_eq!(click_footer_chip(&mut state, "[D] Never"), AppAction::SaveHintsPrefs);
     assert!(
-        state
+        !state
             .hints
-            .session_muted
+            .visible
+            && state
+                .hints
+                .prefs
+                .is_dismissed(HintId::FinderNoNft)
     );
 
     state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
-    let rows2 = render_rows(&state, 120, 32);
-    let (nx, ny) = find_text_coords(&rows2, "[D] Never").expect("locate [Never] chip");
-    assert_eq!(click_at(&mut state, nx, ny, 120, 32), AppAction::SaveHintsPrefs);
-    assert!(
-        !state
-            .hints
-            .visible
-    );
+    assert_eq!(click_footer_chip(&mut state, "[Mute All]"), AppAction::SaveHintsPrefs);
     assert!(
         state
             .hints
             .prefs
-            .is_dismissed(HintId::FinderNoNft)
-    );
-
-    state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
-    let rows3 = render_rows(&state, 120, 32);
-    let (mx, my) = find_text_coords(&rows3, "[Mute All]").expect("locate [Mute All] chip");
-    assert_eq!(click_at(&mut state, mx, my, 120, 32), AppAction::SaveHintsPrefs);
-    assert_eq!(
-        state
-            .hints
-            .prefs
-            .mode,
-        HintsMode::Off
-    );
-    assert!(
-        !state
-            .hints
-            .visible
+            .mode
+            == HintsMode::Off
+            && !state
+                .hints
+                .visible
     );
 }
 
