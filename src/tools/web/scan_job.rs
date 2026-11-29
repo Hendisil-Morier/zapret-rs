@@ -347,7 +347,7 @@ fn record_scan_progress(ev: ProgressEvent<'_>, state: &Arc<Mutex<WebScanSnapshot
         }
         ProgressEvent::Baseline { domain, proto, ipv, outcome } =>
         {
-            let tag = if outcome.is_success() { "reachable (skip)" } else { "blocked" };
+            let tag = outcome.baseline_log_tag();
             st.label = format!("Baseline {domain} ({proto}/{ipv}): {}", outcome.summary());
             push_scan_log(
                 &mut st,

@@ -416,22 +416,34 @@ pub fn apply_dns_preset(preset: DnsPreset) -> Result<String, String>
     }
 }
 
+/// Builds `netsh dns <action> encryption` arguments enabling DoH auto-upgrade with UDP fallback.
+pub fn build_windows_doh_args(action: &str, srv: &str, tpl: &str) -> [String; 7]
+{
+    [
+        "dns".to_owned(),
+        action.to_owned(),
+        "encryption".to_owned(),
+        format!("server={srv}"),
+        format!("dohtemplate={tpl}"),
+        "autoupgrade=yes".to_owned(),
+        "udpfallback=yes".to_owned(),
+    ]
+}
+
 /// Registers or updates DoH auto-upgrade settings for `srv` in Windows `netsh dns`.
 #[cfg(windows)]
 fn register_windows_doh(srv: &str, tpl: &str)
 {
-    let srv_arg = format!("server={srv}");
-    let tpl_arg = format!("dohtemplate={tpl}");
-    if run_cmd_capture(
-        "netsh",
-        &["dns", "add", "encryption", &srv_arg, &tpl_arg, "autoupgrade=yes", "udpfallback=no"],
-    )
-    .is_err()
+    for action in ["add", "set"]
     {
-        let _ = run_cmd_capture(
-            "netsh",
-            &["dns", "set", "encryption", &srv_arg, &tpl_arg, "autoupgrade=yes", "udpfallback=no"],
-        );
+        let args = build_windows_doh_args(action, srv, tpl);
+        let refs = args
+            .each_ref()
+            .map(String::as_str);
+        if run_cmd_capture("netsh", &refs).is_ok()
+        {
+            return;
+        }
     }
 }
 

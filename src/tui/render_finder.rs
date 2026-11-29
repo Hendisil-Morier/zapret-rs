@@ -186,6 +186,12 @@ fn draw_results_table(frame: &mut Frame, area: Rect, state: &AppState)
                     t.ok_bright,
                 )
             }
+            else if res
+                .baseline
+                .is_dns_failure()
+            {
+                ("DNS failed".to_owned(), "-".to_owned(), t.warn_bright)
+            }
             else
             {
                 ("none".to_owned(), "-".to_owned(), t.err_bright)
@@ -197,7 +203,10 @@ fn draw_results_table(frame: &mut Frame, area: Rect, state: &AppState)
             {
                 t.ok
             }
-            else if base_summary.contains("block")
+            else if res
+                .baseline
+                .is_dns_failure()
+                || base_summary.contains("block")
                 || base_summary.contains("reset")
                 || base_summary.contains("timeout")
             {

@@ -2,8 +2,8 @@
 
 /// DNS preset, parser helpers, and multicall router under test.
 use zapret_rs::tools::dns::{
-    DnsPreset, parse_linux_default_iface, parse_resolv_conf_servers, parse_windows_connected_interfaces,
-    parse_windows_doh_servers,
+    DnsPreset, build_windows_doh_args, parse_linux_default_iface, parse_resolv_conf_servers,
+    parse_windows_connected_interfaces, parse_windows_doh_servers,
 };
 use zapret_rs::tools::{MulticallApplet, resolve_multicall};
 
@@ -106,6 +106,36 @@ UDP-fallback                : no
     );
     assert_eq!(parse_windows_doh_servers(netsh_doh, &["9.9.9.9".to_owned()]), None);
     assert_eq!(parse_windows_doh_servers(netsh_doh, &["8.8.8.8".to_owned()]), None);
+}
+
+#[test]
+fn windows_doh_registration_enables_udp_fallback()
+{
+    for action in ["add", "set"]
+    {
+        let args = build_windows_doh_args(action, "8.8.8.8", "https://dns.google/dns-query");
+        assert_eq!(
+            args,
+            [
+                "dns",
+                action,
+                "encryption",
+                "server=8.8.8.8",
+                "dohtemplate=https://dns.google/dns-query",
+                "autoupgrade=yes",
+                "udpfallback=yes",
+            ]
+        );
+    }
+
+    let doh_with_fallback = "\
+Encryption settings for 8.8.8.8
+----------------------------------------------------------------------
+DNS-over-HTTPS template     : https://dns.google/dns-query
+Auto-upgrade                : yes
+UDP-fallback                : yes
+";
+    assert_eq!(parse_windows_doh_servers(doh_with_fallback, &["8.8.8.8".to_owned()]).as_deref(), Some("DoH"));
 }
 
 #[test]

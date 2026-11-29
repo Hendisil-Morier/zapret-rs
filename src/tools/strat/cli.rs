@@ -454,7 +454,13 @@ fn execute_and_report_scan(
         ProgressEvent::Http3Unavailable => eprintln!("[warn] curl lacks HTTP3 support; skipping http3"),
         ProgressEvent::Baseline { domain, proto, ipv, outcome } =>
         {
-            eprintln!("[baseline] {domain} ({proto}/{ipv}) -> {}", outcome.summary())
+            eprintln!("[baseline] {domain} ({proto}/{ipv}) -> {}", outcome.summary());
+            if outcome.is_dns_failure()
+            {
+                eprintln!(
+                    "[warn] {domain} failed DNS resolution; skipping sweep (check DNS / `zapret-rs dns`)"
+                );
+            }
         }
         ProgressEvent::Candidate { domain, index, total, strategy, outcome } if outcome.is_success() =>
         {

@@ -347,6 +347,86 @@ fn probe_aborts_early_when_dns_resolves_to_loopback()
     assert_eq!(report.targets[0].tested_count, 0);
 }
 
+/// Verifies `ProbeOutcome::is_dns_failure` classifies `code 6` and sinkhole responses, and
+/// `run_scan` skips candidate sweeps when baseline resolution fails with `code 6`.
+#[test]
+fn run_scan_skips_candidate_sweep_on_dns_resolve_failure_code_6()
+{
+    use std::sync::atomic::AtomicBool;
+    use std::time::Duration;
+    use zapret_rs::config::DesyncProfile;
+    use zapret_rs::tools::{
+        IpFamily, ProbeBackend, ProbeOutcome, ProbeProtocol, ProbeRequest, ScanConfig, ScanLevel,
+        StrategyApplier, run_scan,
+    };
+
+    /// Probe stub returning `curl` exit code `6` (DNS resolution failed).
+    struct DnsFailProbe;
+    impl ProbeBackend for DnsFailProbe
+    {
+        fn supports_http3(&self) -> bool
+        {
+            false
+        }
+        fn probe(&self, req: &ProbeRequest) -> ProbeOutcome
+        {
+            ProbeOutcome::Failed {
+                code: 6,
+                detail: format!("curl: (6) Could not resolve host: {}", req.domain),
+            }
+        }
+    }
+
+    /// Minimal applier counting installed candidate strategy sets.
+    struct CountingApplier(usize);
+    impl StrategyApplier for CountingApplier
+    {
+        fn apply_profiles(&mut self, profiles: Vec<DesyncProfile>) -> Result<(), String>
+        {
+            if !profiles.is_empty()
+            {
+                self.0 += 1;
+            }
+            Ok(())
+        }
+    }
+
+    let dns_fail = ProbeOutcome::Failed { code: 6, detail: "Could not resolve host".to_owned() };
+    let sinkhole =
+        ProbeOutcome::Failed { code: -1, detail: "DNS resolved x to blocked/local IP 127.0.0.1".to_owned() };
+    assert!(dns_fail.is_dns_failure());
+    assert!(sinkhole.is_dns_failure());
+    assert!(!ProbeOutcome::Timeout.is_dns_failure());
+    assert!(!ProbeOutcome::Failed { code: 7, detail: "connect failed".to_owned() }.is_dns_failure());
+    assert_eq!(dns_fail.baseline_log_tag(), "dns failed (skip)");
+
+    let cfg = ScanConfig {
+        domains: vec!["store.steampowered.com".to_owned()],
+        protos: vec![ProbeProtocol::Http, ProbeProtocol::Tls12, ProbeProtocol::Tls13],
+        families: vec![IpFamily::V4],
+        level: ScanLevel::Quick,
+        timeout: Duration::from_secs(1),
+        stop_on_first: true,
+        force_blocked: false,
+    };
+    let mut applier = CountingApplier(0);
+    let stop = AtomicBool::new(false);
+    let report = run_scan(&cfg, &DnsFailProbe, &mut applier, &stop, |_| {}).expect("scan report");
+    assert_eq!(applier.0, 0, "candidate sweep should skip when baseline DNS fails with code 6");
+    assert_eq!(
+        report
+            .targets
+            .len(),
+        3
+    );
+    assert!(
+        report
+            .targets
+            .iter()
+            .all(|t| t.tested_count == 0 && !t.skipped_unblocked)
+    );
+}
+
 /// Verifies `WebIpcBridge::shutdown` succeeds cleanly even while held behind shared `Arc` clones.
 #[test]
 fn web_ipc_bridge_shutdown_works_through_shared_arc()

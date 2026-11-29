@@ -167,6 +167,52 @@ pub(crate) fn validate_scan_prereqs(state: &AppState) -> Result<(ScanConfig, Vec
     Ok((scan_cfg, lua_scripts))
 }
 
+/// Forwards one [`ProgressEvent`] from [`run_scan`] to the UI event channel.
+fn forward_scan_event(
+    ev: ProgressEvent<'_>,
+    tx: &mpsc::Sender<ScanUiEvent>,
+    dns_warned: &mut std::collections::BTreeSet<String>,
+)
+{
+    match ev
+    {
+        ProgressEvent::Http3Unavailable =>
+        {
+            let _ =
+                tx.send(ScanUiEvent::Notice("[warn] curl lacks HTTP3 support; skipping http3".to_owned()));
+        }
+        ProgressEvent::Baseline { domain, proto, ipv, outcome } =>
+        {
+            let _ = tx.send(ScanUiEvent::Baseline {
+                domain: domain.to_owned(),
+                proto,
+                ipv,
+                summary: outcome.summary(),
+                skipped: outcome.is_success(),
+            });
+            if outcome.is_dns_failure() && dns_warned.insert(domain.to_owned())
+            {
+                let _ = tx.send(ScanUiEvent::Notice(format!(
+                    "[warn] {domain} failed DNS resolution; skipping sweep (check DNS preset on Tab 5)"
+                )));
+            }
+        }
+        ProgressEvent::Candidate { domain, index, total, strategy, outcome } =>
+        {
+            let _ = tx.send(ScanUiEvent::Candidate {
+                domain: domain.to_owned(),
+                index,
+                total,
+                strategy_id: strategy
+                    .id
+                    .clone(),
+                passed: outcome.is_success(),
+                summary: outcome.summary(),
+            });
+        }
+    }
+}
+
 /// Starts a background strategy finder scan, invoking `install_fw` when `nftables` is enabled.
 pub(crate) fn start_finder_scan<F>(state: &mut AppState, install_fw: F) -> Result<ActiveScan, String>
 where
@@ -231,37 +277,9 @@ where
             };
             let _ = tx.send(ScanUiEvent::Notice(format!("[worker] {}", worker.capture_spec())));
             let probe = CurlProbeBackend::default();
-            let scan_res = run_scan(&scan_cfg, &probe, &mut worker, &stop_bg, |ev| match ev
-            {
-                ProgressEvent::Http3Unavailable =>
-                {
-                    let _ = tx.send(ScanUiEvent::Notice(
-                        "[warn] curl lacks HTTP3 support; skipping http3".to_owned(),
-                    ));
-                }
-                ProgressEvent::Baseline { domain, proto, ipv, outcome } =>
-                {
-                    let _ = tx.send(ScanUiEvent::Baseline {
-                        domain: domain.to_owned(),
-                        proto,
-                        ipv,
-                        summary: outcome.summary(),
-                        skipped: outcome.is_success(),
-                    });
-                }
-                ProgressEvent::Candidate { domain, index, total, strategy, outcome } =>
-                {
-                    let _ = tx.send(ScanUiEvent::Candidate {
-                        domain: domain.to_owned(),
-                        index,
-                        total,
-                        strategy_id: strategy
-                            .id
-                            .clone(),
-                        passed: outcome.is_success(),
-                        summary: outcome.summary(),
-                    });
-                }
+            let mut dns_warned = std::collections::BTreeSet::new();
+            let scan_res = run_scan(&scan_cfg, &probe, &mut worker, &stop_bg, |ev| {
+                forward_scan_event(ev, &tx, &mut dns_warned);
             });
             let _ = tx.send(ScanUiEvent::Notice(format!("[worker] {}", worker.stats_summary())));
             match scan_res

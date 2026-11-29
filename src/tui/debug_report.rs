@@ -50,7 +50,22 @@ fn format_finder_target(t: &crate::tools::TargetScanResult) -> String
         .matches
         .first()
         .map_or_else(
-            || if t.skipped_unblocked { "unblocked".to_owned() } else { "none".to_owned() },
+            || {
+                if t.skipped_unblocked
+                {
+                    "unblocked".to_owned()
+                }
+                else if t
+                    .baseline
+                    .is_dns_failure()
+                {
+                    "dns-failed".to_owned()
+                }
+                else
+                {
+                    "none".to_owned()
+                }
+            },
             |m| {
                 format!(
                     "{} ({} ms)",

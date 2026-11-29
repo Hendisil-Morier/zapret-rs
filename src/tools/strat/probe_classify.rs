@@ -66,6 +66,30 @@ impl ProbeOutcome
         matches!(self, Self::Available { .. })
     }
 
+    /// Returns `true` when the probe failed at DNS resolution (`curl` code `6` or local/sinkhole IP).
+    pub fn is_dns_failure(&self) -> bool
+    {
+        matches!(self, Self::Failed { code: 6, .. })
+            || matches!(self, Self::Failed { code: -1, detail } if detail.starts_with("DNS resolved "))
+    }
+
+    /// Returns a compact baseline status tag for live scan logs.
+    pub fn baseline_log_tag(&self) -> &'static str
+    {
+        if self.is_success()
+        {
+            "reachable (skip)"
+        }
+        else if self.is_dns_failure()
+        {
+            "dns failed (skip)"
+        }
+        else
+        {
+            "blocked"
+        }
+    }
+
     /// Returns measured latency in milliseconds when the probe succeeded.
     pub const fn latency_ms(&self) -> Option<u64>
     {
