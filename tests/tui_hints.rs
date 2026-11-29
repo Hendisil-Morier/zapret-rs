@@ -550,3 +550,15 @@ fn multi_tab_hint_targets_resolve_and_respect_inline_filter_suppression()
             .visible
     );
 }
+
+/// Verifies the `[?] Keys` help modal renders updated `toggle_hint` and `dismiss_hint_forever` bindings.
+#[test]
+fn help_modal_displays_hint_toggle_and_dismiss_keybinds()
+{
+    let mut state = AppState::new(None, None, false);
+    state.handle_key(KeyEvent::new(KeyCode::Char('?'), KeyModifiers::NONE));
+    assert!(state.help_open);
+    let screen = render_rows(&state, 120, 32).join("\n");
+    assert!(screen.contains("[F1] Hints"));
+    assert!(screen.contains("[D] Dismiss Active Hint"));
+}
