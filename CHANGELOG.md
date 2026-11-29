@@ -4,6 +4,13 @@ All notable changes to `zapret-rs` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] - 2026-11-29
+
+### Added
+
+- **Unified TUI Contextual Hint Popups (`config/hints.toml`, `src/tui/hints*.rs`):** Replaced Tab 1's isolated hover tooltip (`FinderHoverState`) with a cross-tab contextual help overlay covering Tabs 1 through 7, backed by compiled defaults in `config/hints.toml`, optional partial runtime overrides in `~/.config/zapret-rs/hints.toml`, live `{key:section.field}` placeholder expansion, and status preflight lines.
+- **Hint Visibility Lifecycle, Global Toggle & `[hints]` Persistence (`src/tui/keybind_schema.rs`, `src/tui/app_config*.rs`, `src/tui/settings_*.rs`):** Added remappable `global.toggle_hint` (`F1`), session mute (`Esc` or clickable `[Esc] Hide`), per-hint permanent opt-out (`D` via `global.dismiss_hint_forever` or `[D] Never`), global `[Mute All]`, sparse `[hints]` persistence (`mode`, `dwell_ms`, `dismissed`, optional `file`), and Tab 7 `Settings` controls to cycle hint mode (`Auto` / `Manual` / `Off`) and reset dismissed hints.
+
 ## [2.3.0] - 2026-11-29
 
 ### Added
