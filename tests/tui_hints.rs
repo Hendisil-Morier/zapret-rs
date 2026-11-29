@@ -562,3 +562,15 @@ fn help_modal_displays_hint_toggle_and_dismiss_keybinds()
     assert!(screen.contains("[F1] Hints"));
     assert!(screen.contains("[D] Dismiss Active Hint"));
 }
+
+/// Ensures `HintId::ALL` contiguous ranges used by `hints_context` stay aligned with tab slices.
+#[test]
+fn hint_id_slice_ranges_remain_aligned()
+{
+    assert_eq!(HintId::ALL[0], HintId::FinderDomains);
+    assert_eq!(HintId::ALL[11], HintId::FinderDomainScope);
+    assert_eq!(HintId::ALL[19], HintId::StatusPrivileges);
+    assert_eq!(HintId::ALL[28], HintId::StatusSpeedTest);
+    assert_eq!(HintId::ALL[31], HintId::SettingsTheme);
+    assert_eq!(HintId::ALL[37], HintId::SettingsResetHints);
+}

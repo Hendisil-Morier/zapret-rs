@@ -1,4 +1,4 @@
-//! Active focus-to-[`HintId`] resolution and [`AppState`] contextual hint lifecycle methods.
+//! Active focus-to-[`HintId`] resolution, anchor geometry, and [`AppState`] hint lifecycle.
 
 /// Monotonic dwell-timer timestamp passed to [`crate::tui::HintState::poll`].
 use std::time::Instant;
@@ -8,22 +8,34 @@ use crossterm::event::{KeyCode, KeyEvent};
 /// Bounding layout rectangles aligned with tab panel renderers.
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 
-/// Contextual hint catalog identifier enum.
+/// Contextual hint catalog identifier enum and ordered variant slice.
 use crate::tui::hints::HintId;
 /// Tab 6 Auto Hostlist versus Blacklist focus selector.
 use crate::tui::hostlist_tab::HostlistFocus;
-/// Tab 2 controller card height helper matching renderer and mouse splits.
-use crate::tui::render_run::run_controller_height;
-/// Tab 7 Settings focus and option row selectors.
-use crate::tui::settings_tab::{SettingRow, SettingsFocus};
+/// Shared Tab 2 vertical pane splitter aligned with `draw_run_tab`.
+use crate::tui::render_run::split_run_tab_rows;
+/// Tab 7 Settings option row/panel focus selector.
+use crate::tui::settings_tab::SettingsFocus;
 /// Application state queried for active tab, panel focus, modals, and text editors.
 use crate::tui::state::AppState;
 /// Two-column banner layout splitter aligned with Tab 6 and Tab 7 renderers.
 use crate::tui::theme::split_banner_and_two_columns;
-/// Navigation, action, tab-focus, and Tab 1 field enums.
-use crate::tui::types::{
-    ActiveTab, AppAction, ConfigFocus, FinderField, FinderFocus, FinderStatus, RunFocus,
-};
+/// Navigation, action, tab-focus, and Tab 1 panel/status enums.
+use crate::tui::types::{ActiveTab, AppAction, ConfigFocus, FinderFocus, FinderStatus, RunFocus};
+
+/// Ordered Tab 5 check labels paired 1:1 with [`HintId::ALL`]`[19..29]`.
+const STATUS_CHECK_NAMES: &[&str] = &[
+    "Privileges",
+    "Packet Driver",
+    "Lua Scripts",
+    "Probe (curl)",
+    "DNS Resolver",
+    "Config",
+    "Daemon & IPC",
+    "Web UI",
+    "Strategy Scan",
+    "Speed Test",
+];
 
 /// Returns `true` while modal overlays, detail popups, active scans, or inline editors suppress hints.
 pub(crate) fn is_hint_suppressed(state: &AppState) -> bool
@@ -63,275 +75,149 @@ pub(crate) fn is_hint_suppressed(state: &AppState) -> bool
                 == FinderStatus::Scanning)
 }
 
-/// Maps a focused Tab 1 [`FinderField`] to its [`HintId`] in `config/hints.toml`.
-const fn finder_field_hint_id(field: FinderField) -> HintId
+/// Splits `area` into two panes along `dir`, returning `[first, second]`.
+fn split2(area: Rect, dir: Direction, c0: Constraint, c1: Constraint) -> [Rect; 2]
 {
-    match field
+    let parts = Layout::default()
+        .direction(dir)
+        .constraints([c0, c1])
+        .split(area);
+    [parts[0], parts[1]]
+}
+
+/// Computes a 1-row anchor and selects the clamped hint ID from `hints` at `row_idx`.
+fn row_hint(hints: &[HintId], row_idx: usize, list_area: Rect, header_rows: u16) -> (HintId, Rect)
+{
+    let idx = row_idx.min(hints.len() - 1);
+    let row_y = (list_area.y + header_rows + idx as u16).min(
+        list_area
+            .bottom()
+            .saturating_sub(1),
+    );
+    (hints[idx], Rect { x: list_area.x, y: row_y, width: list_area.width, height: 1 })
+}
+
+/// Resolves both the active contextual [`HintId`] and its screen anchor rectangle inside `body`.
+pub(crate) fn resolve_hint_context(state: &AppState, body: Rect) -> Option<(HintId, Rect)>
+{
+    match state.tab
     {
-        FinderField::Domains => HintId::FinderDomains,
-        FinderField::ProtoHttp => HintId::FinderProtoHttp,
-        FinderField::ProtoTls12 => HintId::FinderProtoTls12,
-        FinderField::ProtoTls13 => HintId::FinderProtoTls13,
-        FinderField::ProtoHttp3 => HintId::FinderProtoHttp3,
-        FinderField::IpMode => HintId::FinderIpMode,
-        FinderField::Level => HintId::FinderLevel,
-        FinderField::StopOnFirst => HintId::FinderStopOnFirst,
-        FinderField::NoNft => HintId::FinderNoNft,
-        FinderField::LuaDir => HintId::FinderLuaDir,
-        FinderField::OutputPath => HintId::FinderOutputPath,
-        FinderField::DomainScope => HintId::FinderDomainScope,
+        ActiveTab::Finder => resolve_finder_hint_context(state, body),
+        ActiveTab::Run =>
+        {
+            let rows = split_run_tab_rows(state, body);
+            Some(
+                match state
+                    .focus
+                    .run
+                {
+                    RunFocus::Inspector => (HintId::RunInspector, rows[2]),
+                    RunFocus::Log => (HintId::RunLog, rows[3]),
+                },
+            )
+        }
+        ActiveTab::Config =>
+        {
+            let cols =
+                split2(body, Direction::Horizontal, Constraint::Percentage(58), Constraint::Percentage(42));
+            Some(
+                match state
+                    .focus
+                    .config
+                {
+                    ConfigFocus::Toml => (HintId::ConfigToml, cols[0]),
+                    ConfigFocus::Nft => (HintId::ConfigNft, cols[1]),
+                },
+            )
+        }
+        ActiveTab::Speed =>
+        {
+            let rows = split2(body, Direction::Vertical, Constraint::Length(4), Constraint::Min(6));
+            Some((HintId::SpeedSummary, rows[0]))
+        }
+        ActiveTab::Status =>
+        {
+            let rows = split2(body, Direction::Vertical, Constraint::Min(8), Constraint::Length(5));
+            let sel = state
+                .status
+                .selected;
+            let name = state
+                .status
+                .checks
+                .get(sel)?
+                .name;
+            let pos = STATUS_CHECK_NAMES
+                .iter()
+                .position(|&candidate| candidate == name)?;
+            Some((HintId::ALL[19 + pos], row_hint(&HintId::ALL[19..29], sel, rows[0], 2).1))
+        }
+        ActiveTab::Hostlist =>
+        {
+            let (_, cols) = split_banner_and_two_columns(body, 56, 44);
+            Some(
+                match state
+                    .hostlist
+                    .focus
+                {
+                    HostlistFocus::AutoHostlist => (HintId::HostlistAuto, cols[0]),
+                    HostlistFocus::Blacklist => (HintId::HostlistBlacklist, cols[1]),
+                },
+            )
+        }
+        ActiveTab::Settings =>
+        {
+            let (_, cols) = split_banner_and_two_columns(body, 40, 60);
+            Some(
+                match state
+                    .settings
+                    .focus
+                {
+                    SettingsFocus::Options => row_hint(
+                        &HintId::ALL[31..38],
+                        state
+                            .settings
+                            .option_sel,
+                        cols[0],
+                        1,
+                    ),
+                    SettingsFocus::Keybinds => (HintId::SettingsKeybinds, cols[1]),
+                },
+            )
+        }
     }
 }
 
-/// Maps a selected Tab 5 component check name into its [`HintId`] in `config/hints.toml`.
-fn status_check_hint_id(name: &str) -> Option<HintId>
+/// Resolves Tab 1 [`HintId`] and bounding anchor geometry inside `body`.
+fn resolve_finder_hint_context(state: &AppState, body: Rect) -> Option<(HintId, Rect)>
 {
-    match name
-    {
-        "Privileges" => Some(HintId::StatusPrivileges),
-        "Packet Driver" => Some(HintId::StatusDriver),
-        "Lua Scripts" => Some(HintId::StatusLua),
-        "Probe (curl)" => Some(HintId::StatusProbe),
-        "DNS Resolver" => Some(HintId::StatusDns),
-        "Config" => Some(HintId::StatusConfig),
-        "Daemon & IPC" => Some(HintId::StatusDaemonIpc),
-        "Web UI" => Some(HintId::StatusWebUi),
-        "Strategy Scan" => Some(HintId::StatusStrategyScan),
-        "Speed Test" => Some(HintId::StatusSpeedTest),
-        _ => None,
-    }
+    let cols = split2(body, Direction::Horizontal, Constraint::Percentage(42), Constraint::Percentage(58));
+    let right = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(3), Constraint::Percentage(52), Constraint::Min(5)])
+        .split(cols[1]);
+    Some(
+        match state
+            .focus
+            .finder
+        {
+            FinderFocus::Setup => row_hint(
+                &HintId::ALL[0..12],
+                state
+                    .finder
+                    .focus_idx,
+                cols[0],
+                1,
+            ),
+            FinderFocus::Results => (HintId::FinderResults, right[1]),
+            FinderFocus::Log => (HintId::FinderLog, right[2]),
+        },
+    )
 }
 
 /// Resolves the contextual [`HintId`] matching whatever field or panel currently has focus in `state`.
 pub fn active_hint_id(state: &AppState) -> Option<HintId>
 {
-    match state.tab
-    {
-        ActiveTab::Finder => match state
-            .focus
-            .finder
-        {
-            FinderFocus::Setup => Some(finder_field_hint_id(state.focused_field())),
-            FinderFocus::Results => Some(HintId::FinderResults),
-            FinderFocus::Log => Some(HintId::FinderLog),
-        },
-        ActiveTab::Run => match state
-            .focus
-            .run
-        {
-            RunFocus::Inspector => Some(HintId::RunInspector),
-            RunFocus::Log => Some(HintId::RunLog),
-        },
-        ActiveTab::Config => match state
-            .focus
-            .config
-        {
-            ConfigFocus::Toml => Some(HintId::ConfigToml),
-            ConfigFocus::Nft => Some(HintId::ConfigNft),
-        },
-        ActiveTab::Speed => Some(HintId::SpeedSummary),
-        ActiveTab::Status => state
-            .status
-            .checks
-            .get(
-                state
-                    .status
-                    .selected,
-            )
-            .and_then(|item| status_check_hint_id(item.name)),
-        ActiveTab::Hostlist => match state
-            .hostlist
-            .focus
-        {
-            HostlistFocus::AutoHostlist => Some(HintId::HostlistAuto),
-            HostlistFocus::Blacklist => Some(HintId::HostlistBlacklist),
-        },
-        ActiveTab::Settings => match state
-            .settings
-            .focus
-        {
-            SettingsFocus::Options => SettingRow::ALL
-                .get(
-                    state
-                        .settings
-                        .option_sel,
-                )
-                .copied()
-                .map(setting_row_hint_id),
-            SettingsFocus::Keybinds => Some(HintId::SettingsKeybinds),
-        },
-    }
-}
-
-/// Maps one Tab 7 [`SettingRow`] option into its [`HintId`] in `config/hints.toml`.
-const fn setting_row_hint_id(row: SettingRow) -> HintId
-{
-    match row
-    {
-        SettingRow::ThemePreset => HintId::SettingsTheme,
-        SettingRow::Nfqws2Config => HintId::SettingsNfqws2Config,
-        SettingRow::LuaDir => HintId::SettingsLuaDir,
-        SettingRow::NoNft => HintId::SettingsNoNft,
-        SettingRow::ControlSocket => HintId::SettingsControlSocket,
-        SettingRow::HintsMode => HintId::SettingsHintsMode,
-        SettingRow::ResetHints => HintId::SettingsResetHints,
-    }
-}
-
-/// Computes the focused row or panel anchor rectangle inside `body` matching tab renderers.
-pub(crate) fn hint_anchor_rect(state: &AppState, body: Rect) -> Rect
-{
-    match state.tab
-    {
-        ActiveTab::Finder => finder_anchor_rect(state, body),
-        ActiveTab::Run => run_anchor_rect(state, body),
-        ActiveTab::Config => config_anchor_rect(state, body),
-        ActiveTab::Speed => speed_anchor_rect(body),
-        ActiveTab::Status => status_anchor_rect(state, body),
-        ActiveTab::Hostlist => hostlist_anchor_rect(state, body),
-        ActiveTab::Settings => settings_anchor_rect(state, body),
-    }
-}
-
-/// Maps Tab 7 focused option row (`cols[0]`) or `Keybindings` pane (`cols[1]`) inside `body`.
-fn settings_anchor_rect(state: &AppState, body: Rect) -> Rect
-{
-    let (_, cols) = split_banner_and_two_columns(body, 40, 60);
-    match state
-        .settings
-        .focus
-    {
-        SettingsFocus::Options =>
-        {
-            let row_y = (cols[0].y
-                + 1
-                + state
-                    .settings
-                    .option_sel as u16)
-                .min(
-                    cols[0]
-                        .bottom()
-                        .saturating_sub(1),
-                );
-            Rect { x: cols[0].x, y: row_y, width: cols[0].width, height: 1 }
-        }
-        SettingsFocus::Keybinds => cols[1],
-    }
-}
-
-/// Maps Tab 2 focused pane (`Inspector` vs `Log`) to its bounding panel inside `body`.
-fn run_anchor_rect(state: &AppState, body: Rect) -> Rect
-{
-    let ctrl_h = run_controller_height(state, body.width);
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(ctrl_h),
-            Constraint::Length(3),
-            Constraint::Min(6),
-            Constraint::Length(5),
-        ])
-        .split(body);
-    match state
-        .focus
-        .run
-    {
-        RunFocus::Inspector => rows[2],
-        RunFocus::Log => rows[3],
-    }
-}
-
-/// Maps Tab 3 focused column (`nfqws2.toml` vs `nft` preview) inside `body`.
-fn config_anchor_rect(state: &AppState, body: Rect) -> Rect
-{
-    let cols = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(58), Constraint::Percentage(42)])
-        .split(body);
-    match state
-        .focus
-        .config
-    {
-        ConfigFocus::Toml => cols[0],
-        ConfigFocus::Nft => cols[1],
-    }
-}
-
-/// Maps Tab 4 Before / After Speed Check header card inside `body`.
-fn speed_anchor_rect(body: Rect) -> Rect
-{
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(4), Constraint::Min(6)])
-        .split(body);
-    rows[0]
-}
-
-/// Maps the highlighted Tab 5 component health row inside the Status table to a 1-row anchor.
-fn status_anchor_rect(state: &AppState, body: Rect) -> Rect
-{
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(8), Constraint::Length(5)])
-        .split(body);
-    let row_y = (rows[0].y
-        + 2
-        + state
-            .status
-            .selected as u16)
-        .min(
-            rows[0]
-                .bottom()
-                .saturating_sub(1),
-        );
-    Rect { x: rows[0].x, y: row_y, width: rows[0].width, height: 1 }
-}
-
-/// Maps Tab 6 active list column (`Auto Hostlist` vs `Blacklist`) inside `body`.
-fn hostlist_anchor_rect(state: &AppState, body: Rect) -> Rect
-{
-    let (_, cols) = split_banner_and_two_columns(body, 56, 44);
-    match state
-        .hostlist
-        .focus
-    {
-        HostlistFocus::AutoHostlist => cols[0],
-        HostlistFocus::Blacklist => cols[1],
-    }
-}
-
-/// Maps Tab 1 Setup row or Results/Log panel into its layout bounding box inside `body`.
-fn finder_anchor_rect(state: &AppState, body: Rect) -> Rect
-{
-    let cols = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(42), Constraint::Percentage(58)])
-        .split(body);
-    let right = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Percentage(52), Constraint::Min(5)])
-        .split(cols[1]);
-    match state
-        .focus
-        .finder
-    {
-        FinderFocus::Setup =>
-        {
-            let row_y = (cols[0].y
-                + 1
-                + state
-                    .finder
-                    .focus_idx as u16)
-                .min(
-                    cols[0]
-                        .bottom()
-                        .saturating_sub(1),
-                );
-            Rect { x: cols[0].x, y: row_y, width: cols[0].width, height: 1 }
-        }
-        FinderFocus::Results => right[1],
-        FinderFocus::Log => right[2],
-    }
+    resolve_hint_context(state, Rect::default()).map(|(id, _)| id)
 }
 
 /// Returns an optional live state summary line tailored to `id` for popup display.

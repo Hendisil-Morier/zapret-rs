@@ -259,11 +259,9 @@ pub(crate) fn run_controller_height(state: &AppState, width: u16) -> u16
         .clamp(6, 9)
 }
 
-/// Renders Tab 2: active config summary, live packet telemetry cards, and daemon log.
-pub(super) fn draw_run_tab(frame: &mut Frame, area: Rect, state: &AppState)
+/// Splits Tab 2 vertical body geometry into `[controller, gauge, inspector, log]`.
+pub(crate) fn split_run_tab_rows(state: &AppState, area: Rect) -> [Rect; 4]
 {
-    let t = &state.theme;
-    let ctrl_lines = run_controller_lines(state);
     let ctrl_h = run_controller_height(state, area.width);
     let rows = Layout::default()
         .direction(Direction::Vertical)
@@ -274,6 +272,15 @@ pub(super) fn draw_run_tab(frame: &mut Frame, area: Rect, state: &AppState)
             Constraint::Length(5),
         ])
         .split(area);
+    [rows[0], rows[1], rows[2], rows[3]]
+}
+
+/// Renders Tab 2: active config summary, live packet telemetry cards, and daemon log.
+pub(super) fn draw_run_tab(frame: &mut Frame, area: Rect, state: &AppState)
+{
+    let t = &state.theme;
+    let ctrl_lines = run_controller_lines(state);
+    let rows = split_run_tab_rows(state, area);
 
     let ctrl_border = match state
         .run

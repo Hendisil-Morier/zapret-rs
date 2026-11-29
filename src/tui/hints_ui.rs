@@ -12,7 +12,7 @@ use ratatui::{
 /// Active keybinding placeholder expander for rendered hint body copy.
 use crate::tui::hints::resolve_key_placeholders;
 /// Active focus suppression check, anchor geometry resolver, and live preflight notes.
-use crate::tui::hints_context::{hint_anchor_rect, hint_live_note, is_hint_suppressed};
+use crate::tui::hints_context::{hint_live_note, is_hint_suppressed, resolve_hint_context};
 /// Mouse substring matcher shared with footer chip click detection.
 use crate::tui::mouse::hit_substring;
 /// Top-level mutable TUI application state read by renderer and updated on popup chip clicks.
@@ -173,7 +173,7 @@ pub(crate) fn compute_hint_popup_layout(bounds: Rect, state: &AppState) -> Optio
     );
     let footer_text = format!("{hide_chip}  {never_chip}  {MUTE_ALL_CHIP}");
 
-    let anchor = hint_anchor_rect(state, bounds);
+    let (_, anchor) = resolve_hint_context(state, bounds)?;
     let desired_w = footer_text
         .chars()
         .count()
