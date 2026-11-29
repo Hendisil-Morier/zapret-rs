@@ -77,6 +77,8 @@ macro_rules! kb_specs {
 /// Ordered keybinding rows displayed and interactively remapped in Tab 7.
 pub(crate) const KEYBIND_ENTRIES: &[KeybindEntrySpec] = kb_specs!(
     global.help,
+    global.toggle_hint,
+    global.dismiss_hint_forever,
     global.quit,
     global.caps_modal,
     global.tab_1,

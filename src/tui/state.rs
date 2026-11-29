@@ -401,6 +401,10 @@ impl AppState
         {
             return self.handle_settings_key(key);
         }
+        if let Some(hint_act) = self.handle_active_hint_popup_key(key)
+        {
+            return hint_act;
+        }
         if let Some(action) = self.handle_global_key(key)
         {
             return action;

@@ -223,6 +223,7 @@ impl AppState
         self.finder
             .hover
             .since = Some(Instant::now());
+        self.reset_hint();
     }
 
     /// Hides the option tooltip and pauses the dwell timer until the user interacts again.

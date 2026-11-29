@@ -22,6 +22,8 @@ pub mod debug_report;
 pub mod editor;
 /// Contextual TUI hint catalog embedded from `config/hints.toml` with optional user overrides.
 pub mod hints;
+/// Active focus-to-hint resolution and `AppState` contextual hint lifecycle methods.
+pub mod hints_context;
 /// Runtime contextual hint dwell/visibility state and `[hints]` `config.toml` preferences.
 pub mod hints_state;
 /// Tab 6 interactive Auto Hostlist and Blacklist selection, deletion, and transfer handlers.
@@ -125,6 +127,8 @@ pub use app_config::{FinderPrefs, ResolvedAppConfig};
 pub use hints::{
     DEFAULT_HINTS_TOML, HintCatalog, HintEntry, HintId, default_hints_override_path, resolve_key_placeholders,
 };
+/// Re-exported contextual hint focus mapper helper.
+pub use hints_context::active_hint_id;
 /// Re-exported runtime contextual hint visibility state and `[hints]` config schema.
 pub use hints_state::{DEFAULT_HINT_DWELL_MS, HintState, HintsMode, HintsPrefs};
 /// Re-exported Tab 6 interactive Auto Hostlist focus and selection state.

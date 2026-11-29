@@ -72,6 +72,14 @@ pub(crate) fn tick_tui_workers(state: &mut AppState, rt: &mut TuiSessionHandles)
         .finder
         .hover
         .open;
+    let prev_hint = (
+        state
+            .hints
+            .visible,
+        state
+            .hints
+            .target,
+    );
     let prev_sock = state
         .run
         .detected_socket
@@ -105,6 +113,7 @@ pub(crate) fn tick_tui_workers(state: &mut AppState, rt: &mut TuiSessionHandles)
     poll_daemon_cycle(&mut rt.cycle, state, &mut rt.tab2_session);
     poll_speed_test(&mut rt.speed_job, state, &mut rt.tab2_session);
     state.poll_finder_hover(Instant::now());
+    state.poll_hint(Instant::now());
     status_updated
         || autolist_changed
         || prev_hover
@@ -112,6 +121,15 @@ pub(crate) fn tick_tui_workers(state: &mut AppState, rt: &mut TuiSessionHandles)
                 .finder
                 .hover
                 .open
+        || prev_hint
+            != (
+                state
+                    .hints
+                    .visible,
+                state
+                    .hints
+                    .target,
+            )
         || prev_sock
             != state
                 .run

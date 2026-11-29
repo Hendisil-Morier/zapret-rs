@@ -37,6 +37,13 @@ impl AppState
             self.dismiss_finder_hover();
             return Some(AppAction::None);
         }
+        if !detail_open
+            && g.toggle_hint
+                .contains(key)
+        {
+            self.toggle_hint();
+            return Some(AppAction::None);
+        }
         if g.quit
             .contains(key)
         {
@@ -159,6 +166,7 @@ impl AppState
             self.refresh_autohostlist();
         }
         self.reset_finder_hover();
+        self.reset_hint();
         AppAction::None
     }
 
@@ -181,6 +189,7 @@ impl AppState
                 .cycle(self.tab, forward);
         }
         self.reset_finder_hover();
+        self.reset_hint();
         AppAction::None
     }
 

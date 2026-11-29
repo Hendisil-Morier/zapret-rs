@@ -180,7 +180,7 @@ body = "Optional Unix socket or loopback IPC address checked on Tab 2 for automa
 
 [settings.hints_mode]
 title = "Contextual Hint Popups"
-body = "Cycles popup behavior between Auto (1s focus dwell), Manual (on-demand keybind only), and Off (disabled across sessions)."
+body = "Cycles popup behavior between Auto (1s focus dwell), Manual ({key:global.toggle_hint} only), and Off (disabled across sessions)."
 
 [settings.reset_hints]
 title = "Reset Dismissed Hints"

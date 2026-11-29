@@ -336,6 +336,8 @@ pub enum AppAction
     ReloadLists,
     /// Write sparse theme, keybind, and startup path changes to centralized `config.toml` from Tab 7.
     SaveAppConfig,
+    /// Persist sparse `[hints]` dismissals or mode updates to centralized `config.toml`.
+    SaveHintsPrefs,
     /// Reload centralized `config.toml` from disk in Tab 7 (`l`).
     ReloadAppConfig,
     /// Suspend the TUI to open centralized `config.toml` in `$VISUAL` / `$EDITOR` from Tab 7 (`e`).

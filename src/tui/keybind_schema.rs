@@ -130,6 +130,10 @@ keybind_section! {
     pub struct GlobalKeybinds {
         /// Opens or closes the contextual `?` keybindings popup.
         help: help = ["?"],
+        /// Opens, closes, or restores the contextual field hint popup (`F1`).
+        toggle_hint: toggle_hint = ["F1"],
+        /// Permanently hides the active contextual hint in `config.toml` (`D`).
+        dismiss_hint_forever: dismiss_hint_forever = ["D"],
         /// Exits the TUI cleanly (or dismisses the help overlay).
         quit: quit = ["q", "Ctrl+c"],
         /// Opens the capability/administrator setup prompt when capture privileges are missing.

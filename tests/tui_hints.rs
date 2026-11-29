@@ -6,9 +6,11 @@
 use std::fs;
 /// Monotonic counter keeping temporary override directories isolated across parallel tests.
 use std::sync::atomic::{AtomicU64, Ordering};
-
 /// Monotonic timer offsets testing dwell activation and dismissal transitions deterministically.
 use std::time::{Duration, Instant};
+
+/// Synthetic keyboard events driving `AppState` hint keybinds in integration tests.
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// TUI config parser/saver helpers verified alongside `[hints]` persistence tests.
 use zapret_rs::tui::app_config::parse_app_config_str;
@@ -18,8 +20,8 @@ use zapret_rs::tui::app_config_save::{
 };
 /// Contextual hint catalog, runtime visibility state, keybind lookup, and placeholder resolution APIs.
 use zapret_rs::tui::{
-    DEFAULT_HINTS_TOML, HintCatalog, HintId, HintState, HintsMode, HintsPrefs, Keybinds, Theme,
-    resolve_key_placeholders,
+    AppAction, AppState, DEFAULT_HINTS_TOML, HintCatalog, HintId, HintState, HintsMode, HintsPrefs, Keybinds,
+    Theme, resolve_key_placeholders,
 };
 
 /// Generates a unique temporary directory under `$TMPDIR` for test isolation.
@@ -273,4 +275,85 @@ fn hint_state_lifecycle_transitions_respect_mute_and_dismissal()
     assert!(state.visible, "explicit toggle can peek even dismissed fields");
     assert!(!state.toggle(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(12)));
     assert!(!state.visible);
+}
+
+/// Verifies `F1` toggle, `Esc` session mute, `D` permanent dismissal, and modal/editor suppression on `AppState`.
+#[test]
+fn app_state_hint_hotkeys_route_toggle_session_mute_and_permanent_dismiss()
+{
+    let mut state = AppState::new(None, None, false);
+    assert!(
+        !state
+            .hints
+            .visible
+    );
+
+    assert_eq!(state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE)), AppAction::None);
+    assert!(
+        state
+            .hints
+            .visible
+    );
+    assert_eq!(
+        state
+            .hints
+            .target,
+        Some(HintId::FinderDomains)
+    );
+
+    assert_eq!(state.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)), AppAction::None);
+    assert!(
+        !state
+            .hints
+            .visible
+    );
+    assert!(
+        state
+            .hints
+            .session_muted
+    );
+    assert!(
+        state
+            .status_banner
+            .contains("F1")
+    );
+
+    assert_eq!(state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE)), AppAction::None);
+    assert!(
+        state
+            .hints
+            .visible
+    );
+    assert!(
+        !state
+            .hints
+            .session_muted
+    );
+
+    assert_eq!(
+        state.handle_key(KeyEvent::new(KeyCode::Char('D'), KeyModifiers::SHIFT)),
+        AppAction::SaveHintsPrefs
+    );
+    assert!(
+        !state
+            .hints
+            .visible
+    );
+    assert!(
+        state
+            .hints
+            .prefs
+            .is_dismissed(HintId::FinderDomains)
+    );
+
+    state
+        .finder
+        .editing_text = true;
+    state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+    assert!(
+        !state
+            .hints
+            .visible,
+        "inline text editing suppresses hints"
+    );
 }
