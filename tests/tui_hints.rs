@@ -23,7 +23,7 @@ use zapret_rs::tui::app_config_save::{
 /// Contextual hint catalog, runtime visibility state, keybind lookup, renderer, and mouse helpers.
 use zapret_rs::tui::{
     AppAction, AppState, DEFAULT_HINTS_TOML, HintCatalog, HintId, HintState, HintsMode, HintsPrefs, Keybinds,
-    Theme, draw_app, mouse::handle_mouse_event, resolve_key_placeholders,
+    Theme, active_hint_id, draw_app, mouse::handle_mouse_event, resolve_key_placeholders,
 };
 
 /// Generates a unique temporary directory under `$TMPDIR` for test isolation.
@@ -489,5 +489,64 @@ fn narrow_viewport_hint_popup_clamps_cleanly()
     assert!(
         rows.join("\n")
             .contains("Target Domains")
+    );
+}
+
+/// Verifies contextual hints resolve and render across Tabs 2, 3, 4, 5, and 6, while filter edits suppress them.
+#[test]
+fn multi_tab_hint_targets_resolve_and_respect_inline_filter_suppression()
+{
+    let mut state = AppState::new(None, None, false);
+    let cases = [
+        ('2', Some(HintId::RunInspector), "? Packet Inspector"),
+        ('3', Some(HintId::ConfigToml), "? nfqws2.toml Preview"),
+        ('4', Some(HintId::SpeedSummary), "? Before / After Speed Check"),
+        ('6', Some(HintId::HostlistAuto), "? Auto Hostlist"),
+    ];
+    for (tab_key, expected_id, expected_title) in cases
+    {
+        state.handle_key(KeyEvent::new(KeyCode::Char(tab_key), KeyModifiers::NONE));
+        assert_eq!(active_hint_id(&state), expected_id);
+        state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+        assert!(
+            state
+                .hints
+                .visible
+        );
+        let screen = render_rows(&state, 120, 32).join("\n");
+        assert!(screen.contains(expected_title), "missing `{expected_title}` for tab `{tab_key}`");
+    }
+
+    // Tab 6 inline `/` filter suppresses contextual hints until dismissed.
+    state.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE));
+    assert!(
+        state
+            .hostlist
+            .filter_editing
+    );
+    state.poll_hint(std::time::Instant::now());
+    assert!(
+        !state
+            .hints
+            .visible
+    );
+    state.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+
+    // Tab 5 Status collects component rows and maps each selected row dynamically.
+    state.handle_key(KeyEvent::new(KeyCode::Char('5'), KeyModifiers::NONE));
+    assert!(
+        !state
+            .status
+            .checks
+            .is_empty()
+    );
+    let first_id = active_hint_id(&state).expect("status first check hint");
+    state.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    assert_ne!(active_hint_id(&state), Some(first_id));
+    state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+    assert!(
+        state
+            .hints
+            .visible
     );
 }

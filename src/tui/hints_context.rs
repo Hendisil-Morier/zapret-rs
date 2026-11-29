@@ -10,10 +10,18 @@ use ratatui::layout::{Constraint, Direction, Layout, Rect};
 
 /// Contextual hint catalog identifier enum.
 use crate::tui::hints::HintId;
+/// Tab 6 Auto Hostlist versus Blacklist focus selector.
+use crate::tui::hostlist_tab::HostlistFocus;
+/// Tab 2 controller card height helper matching renderer and mouse splits.
+use crate::tui::render_run::run_controller_height;
 /// Application state queried for active tab, panel focus, modals, and text editors.
 use crate::tui::state::AppState;
+/// Two-column banner layout splitter aligned with Tab 6 and Tab 7 renderers.
+use crate::tui::theme::split_banner_and_two_columns;
 /// Navigation, action, tab-focus, and Tab 1 field enums.
-use crate::tui::types::{ActiveTab, AppAction, FinderField, FinderFocus, FinderStatus};
+use crate::tui::types::{
+    ActiveTab, AppAction, ConfigFocus, FinderField, FinderFocus, FinderStatus, RunFocus,
+};
 
 /// Returns `true` while modal overlays, detail popups, active scans, or inline editors suppress hints.
 pub(crate) fn is_hint_suppressed(state: &AppState) -> bool
@@ -73,6 +81,25 @@ const fn finder_field_hint_id(field: FinderField) -> HintId
     }
 }
 
+/// Maps a selected Tab 5 component check name into its [`HintId`] in `config/hints.toml`.
+fn status_check_hint_id(name: &str) -> Option<HintId>
+{
+    match name
+    {
+        "Privileges" => Some(HintId::StatusPrivileges),
+        "Packet Driver" => Some(HintId::StatusDriver),
+        "Lua Scripts" => Some(HintId::StatusLua),
+        "Probe (curl)" => Some(HintId::StatusProbe),
+        "DNS Resolver" => Some(HintId::StatusDns),
+        "Config" => Some(HintId::StatusConfig),
+        "Daemon & IPC" => Some(HintId::StatusDaemonIpc),
+        "Web UI" => Some(HintId::StatusWebUi),
+        "Strategy Scan" => Some(HintId::StatusStrategyScan),
+        "Speed Test" => Some(HintId::StatusSpeedTest),
+        _ => None,
+    }
+}
+
 /// Resolves the contextual [`HintId`] matching whatever field or panel currently has focus in `state`.
 pub fn active_hint_id(state: &AppState) -> Option<HintId>
 {
@@ -86,12 +113,38 @@ pub fn active_hint_id(state: &AppState) -> Option<HintId>
             FinderFocus::Results => Some(HintId::FinderResults),
             FinderFocus::Log => Some(HintId::FinderLog),
         },
-        ActiveTab::Run
-        | ActiveTab::Config
-        | ActiveTab::Speed
-        | ActiveTab::Status
-        | ActiveTab::Hostlist
-        | ActiveTab::Settings => None,
+        ActiveTab::Run => match state
+            .focus
+            .run
+        {
+            RunFocus::Inspector => Some(HintId::RunInspector),
+            RunFocus::Log => Some(HintId::RunLog),
+        },
+        ActiveTab::Config => match state
+            .focus
+            .config
+        {
+            ConfigFocus::Toml => Some(HintId::ConfigToml),
+            ConfigFocus::Nft => Some(HintId::ConfigNft),
+        },
+        ActiveTab::Speed => Some(HintId::SpeedSummary),
+        ActiveTab::Status => state
+            .status
+            .checks
+            .get(
+                state
+                    .status
+                    .selected,
+            )
+            .and_then(|item| status_check_hint_id(item.name)),
+        ActiveTab::Hostlist => match state
+            .hostlist
+            .focus
+        {
+            HostlistFocus::AutoHostlist => Some(HintId::HostlistAuto),
+            HostlistFocus::Blacklist => Some(HintId::HostlistBlacklist),
+        },
+        ActiveTab::Settings => None,
     }
 }
 
@@ -101,12 +154,93 @@ pub(crate) fn hint_anchor_rect(state: &AppState, body: Rect) -> Rect
     match state.tab
     {
         ActiveTab::Finder => finder_anchor_rect(state, body),
-        ActiveTab::Run
-        | ActiveTab::Config
-        | ActiveTab::Speed
-        | ActiveTab::Status
-        | ActiveTab::Hostlist
-        | ActiveTab::Settings => body,
+        ActiveTab::Run => run_anchor_rect(state, body),
+        ActiveTab::Config => config_anchor_rect(state, body),
+        ActiveTab::Speed => speed_anchor_rect(body),
+        ActiveTab::Status => status_anchor_rect(state, body),
+        ActiveTab::Hostlist => hostlist_anchor_rect(state, body),
+        ActiveTab::Settings => body,
+    }
+}
+
+/// Maps Tab 2 focused pane (`Inspector` vs `Log`) to its bounding panel inside `body`.
+fn run_anchor_rect(state: &AppState, body: Rect) -> Rect
+{
+    let ctrl_h = run_controller_height(state, body.width);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(ctrl_h),
+            Constraint::Length(3),
+            Constraint::Min(6),
+            Constraint::Length(5),
+        ])
+        .split(body);
+    match state
+        .focus
+        .run
+    {
+        RunFocus::Inspector => rows[2],
+        RunFocus::Log => rows[3],
+    }
+}
+
+/// Maps Tab 3 focused column (`nfqws2.toml` vs `nft` preview) inside `body`.
+fn config_anchor_rect(state: &AppState, body: Rect) -> Rect
+{
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(58), Constraint::Percentage(42)])
+        .split(body);
+    match state
+        .focus
+        .config
+    {
+        ConfigFocus::Toml => cols[0],
+        ConfigFocus::Nft => cols[1],
+    }
+}
+
+/// Maps Tab 4 Before / After Speed Check header card inside `body`.
+fn speed_anchor_rect(body: Rect) -> Rect
+{
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(4), Constraint::Min(6)])
+        .split(body);
+    rows[0]
+}
+
+/// Maps the highlighted Tab 5 component health row inside the Status table to a 1-row anchor.
+fn status_anchor_rect(state: &AppState, body: Rect) -> Rect
+{
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(8), Constraint::Length(5)])
+        .split(body);
+    let row_y = (rows[0].y
+        + 2
+        + state
+            .status
+            .selected as u16)
+        .min(
+            rows[0]
+                .bottom()
+                .saturating_sub(1),
+        );
+    Rect { x: rows[0].x, y: row_y, width: rows[0].width, height: 1 }
+}
+
+/// Maps Tab 6 active list column (`Auto Hostlist` vs `Blacklist`) inside `body`.
+fn hostlist_anchor_rect(state: &AppState, body: Rect) -> Rect
+{
+    let (_, cols) = split_banner_and_two_columns(body, 56, 44);
+    match state
+        .hostlist
+        .focus
+    {
+        HostlistFocus::AutoHostlist => cols[0],
+        HostlistFocus::Blacklist => cols[1],
     }
 }
 
