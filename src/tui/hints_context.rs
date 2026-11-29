@@ -14,6 +14,8 @@ use crate::tui::hints::HintId;
 use crate::tui::hostlist_tab::HostlistFocus;
 /// Tab 2 controller card height helper matching renderer and mouse splits.
 use crate::tui::render_run::run_controller_height;
+/// Tab 7 Settings focus and option row selectors.
+use crate::tui::settings_tab::{SettingRow, SettingsFocus};
 /// Application state queried for active tab, panel focus, modals, and text editors.
 use crate::tui::state::AppState;
 /// Two-column banner layout splitter aligned with Tab 6 and Tab 7 renderers.
@@ -144,7 +146,35 @@ pub fn active_hint_id(state: &AppState) -> Option<HintId>
             HostlistFocus::AutoHostlist => Some(HintId::HostlistAuto),
             HostlistFocus::Blacklist => Some(HintId::HostlistBlacklist),
         },
-        ActiveTab::Settings => None,
+        ActiveTab::Settings => match state
+            .settings
+            .focus
+        {
+            SettingsFocus::Options => SettingRow::ALL
+                .get(
+                    state
+                        .settings
+                        .option_sel,
+                )
+                .copied()
+                .map(setting_row_hint_id),
+            SettingsFocus::Keybinds => Some(HintId::SettingsKeybinds),
+        },
+    }
+}
+
+/// Maps one Tab 7 [`SettingRow`] option into its [`HintId`] in `config/hints.toml`.
+const fn setting_row_hint_id(row: SettingRow) -> HintId
+{
+    match row
+    {
+        SettingRow::ThemePreset => HintId::SettingsTheme,
+        SettingRow::Nfqws2Config => HintId::SettingsNfqws2Config,
+        SettingRow::LuaDir => HintId::SettingsLuaDir,
+        SettingRow::NoNft => HintId::SettingsNoNft,
+        SettingRow::ControlSocket => HintId::SettingsControlSocket,
+        SettingRow::HintsMode => HintId::SettingsHintsMode,
+        SettingRow::ResetHints => HintId::SettingsResetHints,
     }
 }
 
@@ -159,7 +189,33 @@ pub(crate) fn hint_anchor_rect(state: &AppState, body: Rect) -> Rect
         ActiveTab::Speed => speed_anchor_rect(body),
         ActiveTab::Status => status_anchor_rect(state, body),
         ActiveTab::Hostlist => hostlist_anchor_rect(state, body),
-        ActiveTab::Settings => body,
+        ActiveTab::Settings => settings_anchor_rect(state, body),
+    }
+}
+
+/// Maps Tab 7 focused option row (`cols[0]`) or `Keybindings` pane (`cols[1]`) inside `body`.
+fn settings_anchor_rect(state: &AppState, body: Rect) -> Rect
+{
+    let (_, cols) = split_banner_and_two_columns(body, 40, 60);
+    match state
+        .settings
+        .focus
+    {
+        SettingsFocus::Options =>
+        {
+            let row_y = (cols[0].y
+                + 1
+                + state
+                    .settings
+                    .option_sel as u16)
+                .min(
+                    cols[0]
+                        .bottom()
+                        .saturating_sub(1),
+                );
+            Rect { x: cols[0].x, y: row_y, width: cols[0].width, height: 1 }
+        }
+        SettingsFocus::Keybinds => cols[1],
     }
 }
 

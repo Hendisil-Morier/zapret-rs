@@ -3,13 +3,15 @@
 /// Layout position and bounding rectangle types aligned with `draw_settings_tab`.
 use ratatui::layout::{Position, Rect};
 
-/// Expansion of `~/` paths when preparing fallback startup settings.
-use crate::tools::expand_tilde;
+/// Expansion of `~/` paths, default config path, and auto-detected Lua directory helpers.
+use crate::tools::{default_output_config_path, detect_lua_dir, expand_tilde};
 /// Centralized `config.toml` parser, default generator, and surgical saver.
 use crate::tui::app_config::{ResolvedAppConfig, parse_app_config_str};
 use crate::tui::app_config_save::ensure_default_app_config_file;
 /// Unprivileged `$VISUAL` / `$EDITOR` launcher reused for editing `config.toml`.
 use crate::tui::editor::{resolve_editor_command, spawn_unprivileged_editor};
+/// Complete remappable keymap baseline used when resetting modified bindings.
+use crate::tui::keybind_schema::Keybinds;
 /// Shared mouse two-column splitter and windowed row click mapper.
 use crate::tui::mouse::{click_windowed_row, split_header_and_columns};
 /// Terminal alternate-screen session wrapper suspended cleanly while `$EDITOR` runs.
@@ -247,6 +249,143 @@ pub(crate) fn handle_settings_mouse(
                     .settings
                     .keybind_sel,
             );
+        }
+    }
+}
+
+impl AppState
+{
+    /// Cycles `[hints].mode` across `Auto -> Manual -> Off -> Auto`, clearing session mute.
+    pub(crate) fn cycle_hints_mode_setting(&mut self)
+    {
+        self.hints
+            .prefs
+            .mode = self
+            .hints
+            .prefs
+            .mode
+            .next();
+        self.hints
+            .session_muted = false;
+        self.settings
+            .dirty = true;
+        self.reset_hint();
+        let save_key = self
+            .keybinds
+            .settings
+            .save
+            .primary_label();
+        self.status_banner = format!(
+            "Hints mode: {} (press '{save_key}' to save).",
+            self.hints
+                .prefs
+                .mode
+                .label()
+        );
+    }
+
+    /// Clears all permanently dismissed hints and unmutes session hints cleanly.
+    pub(crate) fn reset_dismissed_hints_setting(&mut self)
+    {
+        let cleared = self
+            .hints
+            .prefs
+            .reset_dismissed();
+        self.hints
+            .session_muted = false;
+        self.settings
+            .dirty = true;
+        self.reset_hint();
+        let save_key = self
+            .keybinds
+            .settings
+            .save
+            .primary_label();
+        self.status_banner = format!("Restored {cleared} hidden hint(s) (press '{save_key}' to save).");
+    }
+
+    /// Resets the highlighted `SettingRow` or `KeybindEntrySpec` back to its built-in default.
+    pub(crate) fn reset_selected_setting_or_keybind(&mut self)
+    {
+        if self
+            .settings
+            .focus
+            == SettingsFocus::Keybinds
+        {
+            if let Some(spec) = KEYBIND_ENTRIES.get(
+                self.settings
+                    .keybind_sel,
+            )
+            {
+                let defaults = Keybinds::default();
+                let def_val = (spec.get)(&defaults).clone();
+                let lbl = def_val.joined_label();
+                (spec.set)(&mut self.keybinds, def_val);
+                self.settings
+                    .dirty = true;
+                self.status_banner = format!("Reset '{}' to [{lbl}].", spec.id);
+            }
+            return;
+        }
+        match SettingRow::ALL
+            .get(
+                self.settings
+                    .option_sel,
+            )
+            .copied()
+        {
+            Some(SettingRow::ThemePreset) =>
+            {
+                self.theme = crate::tui::Theme::neon();
+                self.settings
+                    .dirty = true;
+            }
+            Some(SettingRow::Nfqws2Config) =>
+            {
+                self.finder
+                    .output_path = default_output_config_path()
+                    .display()
+                    .to_string();
+                self.settings
+                    .dirty = true;
+            }
+            Some(SettingRow::LuaDir) =>
+            {
+                self.finder
+                    .lua_dir_input = detect_lua_dir(None).map_or_else(String::new, |p| {
+                    p.display()
+                        .to_string()
+                });
+                self.settings
+                    .dirty = true;
+            }
+            Some(SettingRow::NoNft) =>
+            {
+                self.finder
+                    .no_nft = false;
+                self.settings
+                    .dirty = true;
+            }
+            Some(SettingRow::ControlSocket) =>
+            {
+                self.run
+                    .control_socket_override = None;
+                self.settings
+                    .dirty = true;
+            }
+            Some(SettingRow::HintsMode) =>
+            {
+                self.hints
+                    .prefs
+                    .mode = crate::tui::hints_state::HintsMode::Auto;
+                self.hints
+                    .session_muted = false;
+                self.settings
+                    .dirty = true;
+            }
+            Some(SettingRow::ResetHints) => self.reset_dismissed_hints_setting(),
+            None =>
+            {}
         }
     }
 }

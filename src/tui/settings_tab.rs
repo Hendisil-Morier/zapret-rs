@@ -4,7 +4,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// `nfqws2.toml` default path, Lua directory auto-detection, and `~/` path helper.
-use crate::tools::{default_output_config_path, detect_lua_dir, expand_tilde};
+use crate::tools::{default_output_config_path, expand_tilde};
 /// Complete remappable keybinding table updated live from Tab 7.
 use crate::tui::keybind_schema::Keybinds;
 /// Single key binding chord constructed from live terminal [`KeyEvent`] capture.
@@ -39,13 +39,24 @@ pub enum SettingRow
     NoNft,
     /// Optional Unix control socket override for daemon attach mode.
     ControlSocket,
+    /// Contextual hint popup display mode (`Auto (1s dwell)`, `Manual (keybind)`, `Off`).
+    HintsMode,
+    /// Action row clearing permanently dismissed field hints and restoring session hints.
+    ResetHints,
 }
 
 impl SettingRow
 {
     /// Ordered option rows rendered in Tab 7's left pane.
-    pub const ALL: [Self; 5] =
-        [Self::ThemePreset, Self::Nfqws2Config, Self::LuaDir, Self::NoNft, Self::ControlSocket];
+    pub const ALL: [Self; 7] = [
+        Self::ThemePreset,
+        Self::Nfqws2Config,
+        Self::LuaDir,
+        Self::NoNft,
+        Self::ControlSocket,
+        Self::HintsMode,
+        Self::ResetHints,
+    ];
 }
 
 /// Descriptor binding one named `"section.field"` entry in [`Keybinds`] to read/write accessors.
@@ -414,6 +425,8 @@ impl AppState
                 self.settings
                     .editing_option = true;
             }
+            Some(SettingRow::HintsMode) => self.cycle_hints_mode_setting(),
+            Some(SettingRow::ResetHints) => self.reset_dismissed_hints_setting(),
             None =>
             {}
         }
@@ -479,80 +492,6 @@ impl AppState
                     .dirty = true;
             }
             _ =>
-            {}
-        }
-    }
-
-    /// Resets the highlighted `SettingRow` or `KeybindEntrySpec` back to its built-in default.
-    fn reset_selected_setting_or_keybind(&mut self)
-    {
-        if self
-            .settings
-            .focus
-            == SettingsFocus::Keybinds
-        {
-            if let Some(spec) = KEYBIND_ENTRIES.get(
-                self.settings
-                    .keybind_sel,
-            )
-            {
-                let defaults = Keybinds::default();
-                let def_val = (spec.get)(&defaults).clone();
-                let lbl = def_val.joined_label();
-                (spec.set)(&mut self.keybinds, def_val);
-                self.settings
-                    .dirty = true;
-                self.status_banner = format!("Reset '{}' to [{lbl}].", spec.id);
-            }
-            return;
-        }
-        match SettingRow::ALL
-            .get(
-                self.settings
-                    .option_sel,
-            )
-            .copied()
-        {
-            Some(SettingRow::ThemePreset) =>
-            {
-                self.theme = crate::tui::Theme::neon();
-                self.settings
-                    .dirty = true;
-            }
-            Some(SettingRow::Nfqws2Config) =>
-            {
-                self.finder
-                    .output_path = default_output_config_path()
-                    .display()
-                    .to_string();
-                self.settings
-                    .dirty = true;
-            }
-            Some(SettingRow::LuaDir) =>
-            {
-                self.finder
-                    .lua_dir_input = detect_lua_dir(None).map_or_else(String::new, |p| {
-                    p.display()
-                        .to_string()
-                });
-                self.settings
-                    .dirty = true;
-            }
-            Some(SettingRow::NoNft) =>
-            {
-                self.finder
-                    .no_nft = false;
-                self.settings
-                    .dirty = true;
-            }
-            Some(SettingRow::ControlSocket) =>
-            {
-                self.run
-                    .control_socket_override = None;
-                self.settings
-                    .dirty = true;
-            }
-            None =>
             {}
         }
     }
