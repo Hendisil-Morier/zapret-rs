@@ -14,7 +14,9 @@ Linux execution strictly orders privileged initialization before dropping root o
 6. **Verified helper binaries (`src/runtime/trusted_bin.rs`):** External invocations (`nft`, `sudo`, `setcap`, `systemctl`) require resolved absolute paths in root-owned directories, rejecting relative traversal, unowned binaries, or writable binary modes. Explicitly supplied `nft` paths in untrusted directories are refused before execution.
 7. **Live control & reload (`poll_signals_and_commands`):** `SIGHUP` calls `engine.reload_lists()`. Control-socket `reload_config` swaps validated profiles atomically, recalculates `--nft` queue ports, installs the updated table, and disarms the superseded `FirewallHandle` guard.
 
-## 2. Windows WinDivert Daemon Lifecycle (`src/tools/daemon/windows.rs`)
+## 2. Shared Daemon Runtime & Windows WinDivert Lifecycle (`src/tools/daemon/common.rs`, `windows.rs`)
+
+Platform runners share telemetry hub startup (`start_control_session_common`), no-intercept timer loops (`run_engine_no_intercept_loop`), bounded timer polling (`tick_engine_timers`), port collection (`collect_engine_port_ranges`), and traced/fast packet dispatch (`dispatch_daemon_packet`) via `src/tools/daemon/common.rs`.
 
 On Windows, `run_daemon_windows` compiles packet interception against dynamically loaded `WinDivert.dll`:
 
@@ -34,9 +36,9 @@ On Windows, `run_daemon_windows` compiles packet interception against dynamicall
 
 | Tool Module | Binary / Subcommand | Core Capabilities & Hardening Guards |
 |---|---|---|
-| `tools/strat/` | `scan` / `strat_finder` | Expands strategy catalog (`Quick`/`Standard`/`Force`), runs baseline + candidate probes with `--globoff` (`probe.rs` validates hostnames via `parse_clean_domain` blocking raw IPs/globs/localhost SSRF), computes minimal multi-domain set cover (`select_minimal_cover`), renders `nfqws2.toml` (`render_nfqws2_toml_scoped`), and mutates hostlist/exclude entries (`parse_hostlist_entry` accepts both hostnames and bare IPs). |
+| `tools/strat/` | `scan` / `strat_finder` | Expands strategy catalog (`Quick`/`Standard`/`Force`), runs baseline + candidate probes with `--globoff` (`probe.rs` validates hostnames via `parse_clean_domain` blocking raw IPs/globs/localhost SSRF and flags loopback DNS sinkholes via `BlockedLocal`), shares worker `AppConfig` construction (`build_scan_base_config`), computes minimal multi-domain set cover (`select_minimal_cover`), renders `nfqws2.toml` (`render_nfqws2_toml_scoped`), and mutates hostlist/exclude entries (`parse_hostlist_entry` accepts both hostnames and bare IPs). |
 | `tools/web/` | `web` & in-TUI `W` | Embedded zero-CDN HTTP/1.1 + SSE dashboard (`MAX_HTTP_WORKERS = 16`, `5s` client I/O timeout, cookie HMAC signing, Host/Origin/Sec-Fetch-Site/CSP DNS-rebinding checks even under `--no-auth`, `/api/login` rate limiting, and `config_guard::validate_web_toml_paths` confining `POST /api/config` & `/api/domains` paths to the config directory). |
-| `tools/installer.rs`, `installer_sys.rs` | `install` / `uninstall` | Exclusive `O_NOFOLLOW` binary staging into `<prefix>/bin/zapret-rs`, bundled Lua extraction (`lua_bundle::extract_bundled_lua`) into `<prefix>/share/zapret-rs/lua`, optional `nfqws2`/`strat_finder`/`ip2net`/`mdig` symlinks, `setcap cap_net_admin,cap_net_raw+ep`, and `/etc/systemd/system/zapret-rs.service` generation with `AmbientCapabilities`. |
+| `tools/installer.rs`, `installer_sys.rs` | `install` / `uninstall` | Exclusive `O_NOFOLLOW` binary staging (`zapret-rs` / Windows `zapret-rs.exe` + WinDivert DLL/driver), bundled Lua extraction (`lua_bundle::extract_bundled_lua`) into `<prefix>/share/zapret-rs/lua`, optional `nfqws2`/`strat_finder`/`ip2net`/`mdig` symlinks on Unix, `setcap cap_net_admin,cap_net_raw+ep`, and `/etc/systemd/system/zapret-rs.service` generation with `AmbientCapabilities`. |
 | `tools/ip2net.rs` | `ip2net` | Streaming IPv4/IPv6 CIDR subnet aggregator matching `zapret2/ip2net` (`DEFAULT_V4_MUL/DIV = 3/4`, `v4 zct 2..10`, `v6 zct 64..72`). |
-| `tools/mdig/` | `mdig` | Multi-threaded DNS resolver with CIDR pass-through and `EAI_AGAIN` retry tracking. |
-| `tools/dns.rs` | `dns` | Inspects and configures OS DNS/DoH presets (`cloudflare`, `google`, `quad9`, `adguard`, `auto`). |
+| `tools/mdig/` | `mdig` | Multi-threaded DNS resolver with CIDR pass-through and `EAI_AGAIN` retry tracking; CLI runners share `parse_cli_or_exit` / `run_parsed_cli` in `src/tools/multicall.rs`. |
+| `tools/dns.rs` | `dns` | Inspects and configures IPv4 and IPv6 OS DNS/DoH presets (`cloudflare`, `google`, `quad9`, `adguard`, `auto`) with `autoupgrade=yes` on Windows adapters. |

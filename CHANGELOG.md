@@ -4,6 +4,12 @@ All notable changes to `zapret-rs` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Workspace-Wide DRY Refactoring & Developer Guidelines (`AGENTS.md`, `docs/`):** Consolidated `FinderPrefs` mappings across `FinderState` and `ReexecSnapshot` (`src/tui/tab_states.rs`, `src/tui/state.rs`, `src/tui/session_reexec.rs`), extracted shared daemon runtime helpers (`src/tools/daemon/common.rs`), unified CLI subcommand runners (`src/tools/multicall.rs`), consolidated TUI modal/mouse/layout primitives (`modal.rs`, `mouse.rs`, `theme.rs`, `actions.rs`), and deduplicated L4 checksums (`src/packet/checksum.rs`), autohostlist triggers (`src/desync/autohost.rs`), profile list builders (`src/desync/profile_state.rs`), `IpBits` (`src/lists/ipset.rs`), and `nft` elevation (`src/tools/strat/nft.rs`). Added [AGENTS.md](AGENTS.md) and updated `README.md` / architecture docs with formatting, cross-target Clippy, hygiene, and `jscpd` checks.
+
 ## [2.2.0] - 2026-11-29
 
 ### Added

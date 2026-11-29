@@ -152,10 +152,15 @@ Core subsystems live under [src/](src): `packet`, `rawsend`, `intercepter`, `con
 ```bash
 cargo +nightly fmt --check
 cargo clippy --all-targets -- -D warnings
+cargo clippy --target x86_64-pc-windows-gnu --lib --bins -- -D warnings
+cargo check --no-default-features
 cargo nextest run
+jscpd --no-tips
 cargo bench
 unshare -r -n bash -c 'ip link set lo up && cargo nextest run --run-ignored only'
 ```
+
+See [AGENTS.md](AGENTS.md) for coding invariants, copy-paste detection rules ([.jscpd.json](.jscpd.json)), and repository hygiene checks enforced automatically by [tests/repo_hygiene.rs](tests/repo_hygiene.rs).
 
 ### Cross-Compiling for Windows from Linux
 
