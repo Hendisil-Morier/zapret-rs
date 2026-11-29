@@ -1,9 +1,9 @@
 //! Pure `ratatui` widget rendering for Tab 7 (`Settings` — `config.toml`, theme, and keybinds).
 
-/// `ratatui` layout, styling, list, table, and paragraph primitives.
+/// `ratatui` layout constraints, styling, list, table, and paragraph primitives.
 use ratatui::{
     Frame,
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::{Constraint, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Cell, List, ListItem, Paragraph, Row, Table},
@@ -15,8 +15,8 @@ use crate::tui::keybind_schema::Keybinds;
 use crate::tui::settings_tab::{KEYBIND_ENTRIES, SettingRow, SettingsFocus};
 /// Shared TUI state rendered inside Tab 7.
 use crate::tui::state::AppState;
-/// Shared bordered panel builder for Tab 7 cards.
-use crate::tui::theme::panel_block;
+/// Shared bordered panel, banner splitter, and inline cursor banner helpers.
+use crate::tui::theme::{format_inline_cursor_line, panel_block, split_banner_and_two_columns};
 /// Shared visible-window slice helper aligned with mouse hit-testing.
 use crate::tui::types::visible_window;
 
@@ -24,10 +24,7 @@ use crate::tui::types::visible_window;
 pub(crate) fn draw_settings_tab(frame: &mut Frame, area: Rect, state: &AppState)
 {
     let t = &state.theme;
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Min(8)])
-        .split(area);
+    let (banner_rect, cols) = split_banner_and_two_columns(area, 40, 60);
 
     let header_line = if state
         .settings
@@ -60,26 +57,14 @@ pub(crate) fn draw_settings_tab(frame: &mut Frame, area: Rect, state: &AppState)
         .settings
         .editing_option
     {
-        Line::from(vec![
-            Span::styled(
-                " Editing Path: ",
-                Style::default()
-                    .fg(t.accent_bright)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                format!(
-                    "{}_",
-                    state
-                        .settings
-                        .edit_buf
-                ),
-                Style::default()
-                    .fg(t.text)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled("   (Enter applies, Esc cancels)", Style::default().fg(t.muted)),
-        ])
+        format_inline_cursor_line(
+            " Editing Path: ",
+            &state
+                .settings
+                .edit_buf,
+            "   (Enter applies, Esc cancels)",
+            t,
+        )
     }
     else
     {
@@ -147,12 +132,7 @@ pub(crate) fn draw_settings_tab(frame: &mut Frame, area: Rect, state: &AppState)
         t.frame
     };
     let bar = Paragraph::new(header_line).block(panel_block(&header_title, header_border, t.info));
-    frame.render_widget(bar, rows[0]);
-
-    let cols = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(40), Constraint::Percentage(60)])
-        .split(rows[1]);
+    frame.render_widget(bar, banner_rect);
 
     draw_options_column(frame, cols[0], state);
     draw_keybinds_column(frame, cols[1], state);

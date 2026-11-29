@@ -2,11 +2,15 @@
 
 /// Deduplicated port collection helpers when installing temporary firewall rules.
 use std::collections::BTreeSet;
+/// Path storage for bundled Lua script entries injected into scan worker configs.
+use std::path::PathBuf;
 /// Lock-free shutdown flag polled by the scan loop.
 use std::sync::atomic::{AtomicBool, Ordering};
 /// Request timeout duration.
 use std::time::Duration;
 
+/// Worker base configuration and Lua script initialization entry wrappers.
+use crate::config::{AppConfig, LuaInitEntry};
 /// Strategy catalog definitions and expansion function.
 use crate::tools::strat::catalog::{IpFamily, ProbeProtocol, ScanLevel, StrategySpec, build_catalog};
 /// Connectivity probe traits and request models.
@@ -131,6 +135,20 @@ pub enum ProgressEvent<'a>
         /// Observed probe outcome with this strategy active.
         outcome: &'a ProbeOutcome,
     },
+}
+
+/// Builds the base [`AppConfig`] for an in-process scan worker bound to `(qnum, fwmark)` and `lua_scripts`.
+pub fn build_scan_base_config(qnum: u16, fwmark: u32, lua_scripts: &[PathBuf]) -> AppConfig
+{
+    let mut cfg = AppConfig { qnum, fwmark, ..AppConfig::default() };
+    cfg.ipcache
+        .hostname = true;
+    cfg.lua_init = lua_scripts
+        .iter()
+        .cloned()
+        .map(LuaInitEntry::File)
+        .collect();
+    cfg
 }
 
 /// Extracts the strategy suffix after `<proto>:<ipv>:` (e.g. `"tls13:ipv4:multisplit:1"` -> `"multisplit:1"`).

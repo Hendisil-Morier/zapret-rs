@@ -28,49 +28,36 @@ trait IpBits: Copy + Ord
     fn cidr_bounds(self, preflen: u8) -> Option<(Self, Self)>;
 }
 
-impl IpBits for u32
-{
-    const ADDR_BITS: u8 = 32;
+/// Implements [`IpBits`] uniformly for `u32` (IPv4) and `u128` (IPv6).
+macro_rules! impl_ip_bits {
+    ($($ty:ty => $bits:expr),+ $(,)?) => {
+        $(
+            impl IpBits for $ty
+            {
+                const ADDR_BITS: u8 = $bits;
 
-    fn cidr_bounds(self, preflen: u8) -> Option<(Self, Self)>
-    {
-        if preflen > Self::ADDR_BITS
-        {
-            return None;
-        }
-        if preflen == 0
-        {
-            return Some((0, Self::MAX));
-        }
-        let shift = u32::from(Self::ADDR_BITS - preflen);
-        let mask = (!0u32) << shift;
-        let start = self & mask;
-        let end = start | !mask;
-        Some((start, end))
-    }
+                fn cidr_bounds(self, preflen: u8) -> Option<(Self, Self)>
+                {
+                    if preflen > Self::ADDR_BITS
+                    {
+                        return None;
+                    }
+                    if preflen == 0
+                    {
+                        return Some((0, Self::MAX));
+                    }
+                    let shift = u32::from(Self::ADDR_BITS - preflen);
+                    let mask = (!0 as $ty) << shift;
+                    let start = self & mask;
+                    let end = start | !mask;
+                    Some((start, end))
+                }
+            }
+        )+
+    };
 }
 
-impl IpBits for u128
-{
-    const ADDR_BITS: u8 = 128;
-
-    fn cidr_bounds(self, preflen: u8) -> Option<(Self, Self)>
-    {
-        if preflen > Self::ADDR_BITS
-        {
-            return None;
-        }
-        if preflen == 0
-        {
-            return Some((0, Self::MAX));
-        }
-        let shift = u32::from(Self::ADDR_BITS - preflen);
-        let mask = (!0u128) << shift;
-        let start = self & mask;
-        let end = start | !mask;
-        Some((start, end))
-    }
-}
+impl_ip_bits!(u32 => 32, u128 => 128);
 
 /// Disjoint binary prefix interval tree collapsing overlapping CIDRs (`kavl_bit` equivalent).
 #[derive(Debug, Default, Clone)]

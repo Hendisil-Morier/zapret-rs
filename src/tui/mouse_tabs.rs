@@ -3,8 +3,8 @@
 /// Exact `Layout` geometry and position types aligned with `ratatui` renderers.
 use ratatui::layout::{Constraint, Direction, Layout, Position, Rect};
 
-/// Shared hit-testing and wheel-scrolling helpers from the top-level mouse module.
-use crate::tui::mouse::{hit_substring, scroll_log_n, scroll_pane_n};
+/// Shared hit-testing, row selection, and wheel-scrolling helpers from the top-level mouse module.
+use crate::tui::mouse::{click_windowed_row, hit_substring, scroll_log_n, scroll_pane_n};
 /// Shared Tab 2 controller card height matching the renderer for accurate hit-testing.
 use crate::tui::render_run::run_controller_height;
 /// Application state mutated on click or wheel scroll.
@@ -13,26 +13,6 @@ use crate::tui::state::AppState;
 use crate::tui::types::{
     AppAction, ConfigFocus, FinderField, FinderFocus, RunFocus, step_selection, visible_window,
 };
-
-/// Maps a table body click at `pos_y` through `visible_window` to update `*selected`.
-fn click_windowed_row(pos_y: u16, rect: Rect, len: usize, selected: &mut usize)
-{
-    if len == 0 || pos_y < rect.y + 2 || pos_y + 1 >= rect.bottom()
-    {
-        return;
-    }
-    let capacity = usize::from(
-        rect.height
-            .saturating_sub(3),
-    )
-    .max(1);
-    let (start, end) = visible_window(len, *selected, capacity);
-    let idx = start + usize::from(pos_y - (rect.y + 2));
-    if idx < end
-    {
-        *selected = idx;
-    }
-}
 
 /// Handles left clicks and wheel scrolling across Tab 1 (`Setup`, `Results`, and `Live Scan Log`).
 pub(super) fn handle_finder_mouse(
@@ -140,6 +120,7 @@ pub(super) fn handle_finder_mouse(
             click_windowed_row(
                 pos.y,
                 right[1],
+                2,
                 len,
                 &mut state
                     .focus
@@ -399,6 +380,7 @@ pub(super) fn handle_speed_mouse(
         click_windowed_row(
             pos.y,
             rows[1],
+            2,
             len,
             &mut state
                 .speed

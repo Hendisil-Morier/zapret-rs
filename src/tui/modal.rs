@@ -316,6 +316,73 @@ fn auth_modal_metadata(purpose: ModalPurpose, t: &Theme)
     (title, summary, border_col, action_hint)
 }
 
+/// Renders a rounded-style popup clear + bold border frame and returns its inner content area.
+pub(crate) fn draw_popup_chrome(
+    frame: &mut Frame,
+    popup: Rect,
+    title: &str,
+    border_col: Color,
+    t: &Theme,
+) -> Rect
+{
+    frame.render_widget(Clear, popup);
+    let outer = Block::default()
+        .borders(Borders::ALL)
+        .border_style(
+            Style::default()
+                .fg(border_col)
+                .add_modifier(Modifier::BOLD),
+        )
+        .title(Span::styled(
+            title,
+            Style::default()
+                .fg(t.warn_bright)
+                .add_modifier(Modifier::BOLD),
+        ));
+    let inner = outer.inner(popup);
+    frame.render_widget(outer, popup);
+    inner
+}
+
+/// Renders a single-line cursor input box (`<value>_`) with a titled border inside `area`.
+pub(crate) fn draw_cursor_input_box(
+    frame: &mut Frame,
+    area: Rect,
+    title: &str,
+    border_col: Color,
+    value: &str,
+    t: &Theme,
+)
+{
+    let widget = Paragraph::new(Line::from(vec![
+        Span::styled(value, Style::default().fg(t.text)),
+        Span::styled(
+            "_",
+            Style::default()
+                .fg(t.warn_bright)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ]))
+    .block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(border_col))
+            .title(Span::styled(title, Style::default().fg(t.warn_bright))),
+    );
+    frame.render_widget(widget, area);
+}
+
+/// Renders a simple single-line bordered notice box inside `area`.
+fn draw_bordered_notice(frame: &mut Frame, area: Rect, msg: &str, fg: Color, border: Color)
+{
+    let widget = Paragraph::new(Line::from(Span::styled(msg, Style::default().fg(fg)))).block(
+        Block::default()
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(border)),
+    );
+    frame.render_widget(widget, area);
+}
+
 /// Renders the middle body (confirmation note, Windows admin banner, or password box) inside `rows[2]`.
 fn draw_auth_modal_middle(frame: &mut Frame, area: Rect, modal: &AuthModal, is_confirm: bool, t: &Theme)
 {
@@ -344,49 +411,28 @@ fn draw_auth_modal_middle(frame: &mut Frame, area: Rect, modal: &AuthModal, is_c
     }
     else if cfg!(windows) && modal.purpose == ModalPurpose::GrantCaps
     {
-        let notice = Paragraph::new(Line::from(Span::styled(
+        draw_bordered_notice(
+            frame,
+            area,
             " Right-click zapret-rs.exe and select \"Run as administrator\", then retry.",
-            Style::default().fg(t.warn_bright),
-        )))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(t.warn)),
+            t.warn_bright,
+            t.warn,
         );
-        frame.render_widget(notice, area);
     }
     else if modal.needs_password
     {
         let masked = "*".repeat(modal.password_len());
-        let input = Paragraph::new(Line::from(vec![
-            Span::styled(masked, Style::default().fg(t.text)),
-            Span::styled(
-                "_",
-                Style::default()
-                    .fg(t.warn_bright)
-                    .add_modifier(Modifier::BOLD),
-            ),
-        ]))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(t.warn))
-                .title(Span::styled(" sudo password ", Style::default().fg(t.warn_bright))),
-        );
-        frame.render_widget(input, area);
+        draw_cursor_input_box(frame, area, " sudo password ", t.warn, &masked, t);
     }
     else
     {
-        let cached = Paragraph::new(Line::from(Span::styled(
+        draw_bordered_notice(
+            frame,
+            area,
             " sudo credentials cached — press Enter to run immediately",
-            Style::default().fg(t.ok_bright),
-        )))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(t.ok)),
+            t.ok_bright,
+            t.ok,
         );
-        frame.render_widget(cached, area);
     }
 }
 
@@ -401,24 +447,8 @@ pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, t: &Theme)
             | ModalPurpose::ConfirmApplyDns
     );
     let popup = clamped_centered_rect(frame.area(), 70, 24, if is_confirm { 11 } else { 13 }, 9);
-    frame.render_widget(Clear, popup);
-
     let (title, summary, border_col, action_hint) = auth_modal_metadata(modal.purpose, t);
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_style(
-            Style::default()
-                .fg(border_col)
-                .add_modifier(Modifier::BOLD),
-        )
-        .title(Span::styled(
-            title,
-            Style::default()
-                .fg(t.warn_bright)
-                .add_modifier(Modifier::BOLD),
-        ));
-    let inner = outer.inner(popup);
-    frame.render_widget(outer, popup);
+    let inner = draw_popup_chrome(frame, popup, title, border_col, t);
 
     let middle_height = if is_confirm { 2 } else { 3 };
     let rows = Layout::default()

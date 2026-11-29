@@ -9,8 +9,6 @@ use std::thread::{self, JoinHandle};
 /// Per-probe timeout duration constructed from fractional UI seconds.
 use std::time::Duration;
 
-/// Application config defaults for the in-process packet desync worker.
-use crate::config::{AppConfig, LuaInitEntry};
 /// Default interception fwmark constant shared with `nfqws2`.
 use crate::intercepter::DEFAULT_DESYNC_FWMARK;
 /// Capability/Admin check guarding live capture scans before opening sockets.
@@ -26,8 +24,8 @@ use crate::tools::strat::active_firewall_backend;
 /// Range/host-validated domain parser and strategy scan builders.
 use crate::tools::strat::{
     CurlProbeBackend, DEFAULT_STRAT_QNUM, DomainScope, InProcessWorkerHandle, IpFamily, ProbeProtocol,
-    ProgressEvent, ScanConfig, ScanLevel, TomlRenderOptions, parse_clean_domain, render_nfqws2_toml_scoped,
-    run_scan,
+    ProgressEvent, ScanConfig, ScanLevel, TomlRenderOptions, build_scan_base_config, parse_clean_domain,
+    render_nfqws2_toml_scoped, run_scan,
 };
 /// Web runtime paths (`config`, `lua_dir`) passed into scan execution.
 use crate::tools::web::cli::WebConfig;
@@ -466,16 +464,7 @@ fn run_scan_worker(
 )
 {
     static NEVER_STOP: AtomicBool = AtomicBool::new(false);
-    let mut base_cfg =
-        AppConfig { qnum: DEFAULT_STRAT_QNUM, fwmark: DEFAULT_DESYNC_FWMARK, ..AppConfig::default() };
-    base_cfg
-        .ipcache
-        .hostname = true;
-    base_cfg.lua_init = lua_scripts
-        .iter()
-        .cloned()
-        .map(LuaInitEntry::File)
-        .collect();
+    let base_cfg = build_scan_base_config(DEFAULT_STRAT_QNUM, DEFAULT_DESYNC_FWMARK, &lua_scripts);
 
     let mut worker = match InProcessWorkerHandle::spawn(base_cfg, &NEVER_STOP)
     {

@@ -54,17 +54,20 @@ pub(crate) fn sparse_theme_table(theme: Theme) -> toml::Table
     tbl
 }
 
+/// Serializes `value` into a TOML table for sparse diffing against built-in defaults.
+fn serialize_toml_table<T: serde::Serialize + ?Sized>(value: &T) -> Option<toml::Table>
+{
+    toml::Value::try_from(value)
+        .ok()?
+        .as_table()
+        .cloned()
+}
+
 /// Builds a minimal `[finder]` TOML table containing only fields differing from defaults.
 pub(crate) fn sparse_finder_table(finder: &FinderPrefs) -> Option<toml::Table>
 {
-    let cur = toml::Value::try_from(finder)
-        .ok()?
-        .as_table()?
-        .clone();
-    let def = toml::Value::try_from(FinderPrefs::default())
-        .ok()?
-        .as_table()?
-        .clone();
+    let cur = serialize_toml_table(finder)?;
+    let def = serialize_toml_table(&FinderPrefs::default())?;
     let mut out = toml::Table::new();
     for (k, v) in cur
     {
@@ -96,14 +99,8 @@ fn format_finder_block(finder: &FinderPrefs) -> Result<Option<String>, String>
 /// Returns a `[keybinds]` table containing only sections and actions that differ from defaults.
 pub(crate) fn sparse_keybinds_table(keybinds: &Keybinds) -> Option<toml::Table>
 {
-    let cur = toml::Value::try_from(keybinds)
-        .ok()?
-        .as_table()?
-        .clone();
-    let def = toml::Value::try_from(Keybinds::default())
-        .ok()?
-        .as_table()?
-        .clone();
+    let cur = serialize_toml_table(keybinds)?;
+    let def = serialize_toml_table(&Keybinds::default())?;
     let mut out = toml::Table::new();
     for (sec, val) in cur
     {

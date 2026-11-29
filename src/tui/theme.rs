@@ -2,7 +2,7 @@
 
 /// `ratatui` layout, color, text modifier, and styling primitives.
 use ratatui::{
-    layout::Rect,
+    layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders},
@@ -47,6 +47,45 @@ pub fn clamped_centered_rect(area: Rect, max_w: u16, min_w: u16, max_h: u16, min
         )
         .max(min_h.min(area.height));
     centered_rect(area, w, h)
+}
+
+/// Splits `area` into a 3-row header strip and two horizontal columns (`left_pct` / `right_pct`).
+pub(crate) fn split_banner_and_two_columns(area: Rect, left_pct: u16, right_pct: u16) -> (Rect, [Rect; 2])
+{
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(3), Constraint::Min(8)])
+        .split(area);
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(left_pct), Constraint::Percentage(right_pct)])
+        .split(rows[1]);
+    (rows[0], [cols[0], cols[1]])
+}
+
+/// Formats an active inline edit banner line (`<label><value>_   <hint>`) with shared accent/cursor styles.
+pub(crate) fn format_inline_cursor_line<'a>(
+    label: &'a str,
+    value: &'a str,
+    hint: &'a str,
+    t: &Theme,
+) -> Line<'a>
+{
+    Line::from(vec![
+        Span::styled(
+            label,
+            Style::default()
+                .fg(t.accent_bright)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!("{value}_"),
+            Style::default()
+                .fg(t.text)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(hint, Style::default().fg(t.muted)),
+    ])
 }
 
 /// Builds a bordered [`Block`] with colored border lines and a bold colored title.
@@ -247,6 +286,18 @@ fn highlight_toml_line<'a>(line: &'a str, theme: &Theme) -> Line<'a>
     Line::from(Span::styled(line, Style::default().fg(theme.subtle)))
 }
 
+/// Advances `idx` across a contiguous run of ASCII whitespace and returns it as a raw span.
+fn scan_whitespace_span<'a>(src: &'a str, idx: &mut usize) -> Span<'a>
+{
+    let bytes = src.as_bytes();
+    let start = *idx;
+    while *idx < bytes.len() && bytes[*idx].is_ascii_whitespace()
+    {
+        *idx += 1;
+    }
+    Span::raw(&src[start..*idx])
+}
+
 /// Highlights TOML value tokens (strings, numbers/booleans, punctuation, trailing comments).
 fn highlight_toml_value<'a>(rhs: &'a str, theme: &Theme) -> Vec<Span<'a>>
 {
@@ -291,12 +342,7 @@ fn highlight_toml_value<'a>(rhs: &'a str, theme: &Theme) -> Vec<Span<'a>>
         }
         if ch.is_ascii_whitespace()
         {
-            let start = idx;
-            while idx < bytes.len() && bytes[idx].is_ascii_whitespace()
-            {
-                idx += 1;
-            }
-            spans.push(Span::raw(&rhs[start..idx]));
+            spans.push(scan_whitespace_span(rhs, &mut idx));
             continue;
         }
         let start = idx;
@@ -354,12 +400,7 @@ fn highlight_nft_line<'a>(line: &'a str, theme: &Theme) -> Line<'a>
         }
         if ch.is_ascii_whitespace()
         {
-            let start = idx;
-            while idx < bytes.len() && bytes[idx].is_ascii_whitespace()
-            {
-                idx += 1;
-            }
-            spans.push(Span::raw(&line[start..idx]));
+            spans.push(scan_whitespace_span(line, &mut idx));
             continue;
         }
         if matches!(ch, b'{' | b'}' | b',' | b';')

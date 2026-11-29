@@ -154,39 +154,25 @@ fn push_run_tab_keybinds(lines: &mut Vec<Line<'static>>, state: &AppState, page_
                 .primary_label(),
         )
     }
-    else if state
-        .run
-        .detected_socket
-        .is_some()
-        && state
-            .run
-            .status
-            != RunStatus::Running
-    {
-        format!(
-            "[{}] Attach  [{}] Restart  [{}] Verdict  [{}] Search  [{}] Pause  [{}] Detail  [{}] Clear  [{}] Reload",
-            r.start_stop
-                .primary_label(),
-            r.restart
-                .primary_label(),
-            insp.filter_cycle
-                .primary_label(),
-            insp.filter_edit
-                .primary_label(),
-            insp.pause
-                .primary_label(),
-            insp.detail
-                .primary_label(),
-            r.clear
-                .primary_label(),
-            r.reload
-                .primary_label(),
-        )
-    }
     else
     {
+        let start_verb = if state
+            .run
+            .detected_socket
+            .is_some()
+            && state
+                .run
+                .status
+                != RunStatus::Running
+        {
+            "Attach"
+        }
+        else
+        {
+            "Start/Stop"
+        };
         format!(
-            "[{}] Start/Stop  [{}] Restart  [{}] Verdict  [{}] Search  [{}] Pause  [{}] Detail  [{}] Clear  [{}] Reload",
+            "[{}] {start_verb}  [{}] Restart  [{}] Verdict  [{}] Search  [{}] Pause  [{}] Detail  [{}] Clear  [{}] Reload",
             r.start_stop
                 .primary_label(),
             r.restart

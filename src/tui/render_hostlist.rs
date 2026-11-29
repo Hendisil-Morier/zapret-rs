@@ -1,9 +1,9 @@
 //! Pure `ratatui` widget rendering for Tab 6 (interactive Auto Hostlist and Blacklist manager).
 
-/// `ratatui` frame, layout, styling, text, and list primitives.
+/// `ratatui` frame, layout rectangle, styling, text, and list primitives.
 use ratatui::{
     Frame,
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{List, ListItem, Paragraph, Wrap},
@@ -13,8 +13,8 @@ use ratatui::{
 use crate::tui::hostlist_tab::HostlistFocus;
 /// Top-level TUI application state read while rendering Tab 6.
 use crate::tui::state::AppState;
-/// Shared bordered panel builder for Tab 6 cards.
-use crate::tui::theme::panel_block;
+/// Shared bordered panel, banner splitter, and inline cursor banner helpers.
+use crate::tui::theme::{format_inline_cursor_line, panel_block, split_banner_and_two_columns};
 /// Shared visible-window slice helper aligned with mouse hit-testing.
 use crate::tui::types::visible_window;
 
@@ -38,33 +38,21 @@ struct DomainColumnView<'a>
 }
 
 /// Builds the top search/status strip line for Tab 6 (keybinds live in `[?] Keys`).
-fn build_hostlist_header<'a>(state: &AppState, auto_count: usize, black_count: usize) -> Line<'a>
+fn build_hostlist_header(state: &AppState, auto_count: usize, black_count: usize) -> Line<'_>
 {
     let t = &state.theme;
     if state
         .hostlist
         .filter_editing
     {
-        return Line::from(vec![
-            Span::styled(
-                " Filter: ",
-                Style::default()
-                    .fg(t.accent_bright)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                format!(
-                    "{}_",
-                    state
-                        .hostlist
-                        .filter
-                ),
-                Style::default()
-                    .fg(t.text)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled("   (Enter keeps filter, Esc clears)", Style::default().fg(t.muted)),
-        ]);
+        return format_inline_cursor_line(
+            " Filter: ",
+            &state
+                .hostlist
+                .filter,
+            "   (Enter keeps filter, Esc clears)",
+            t,
+        );
     }
     if !state
         .hostlist
@@ -113,10 +101,7 @@ fn build_hostlist_header<'a>(state: &AppState, auto_count: usize, black_count: u
 pub(crate) fn draw_hostlist_tab(frame: &mut Frame, area: Rect, state: &AppState)
 {
     let t = &state.theme;
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Min(8)])
-        .split(area);
+    let (banner_rect, cols) = split_banner_and_two_columns(area, 56, 44);
 
     let auto_items = state
         .hostlist
@@ -151,12 +136,7 @@ pub(crate) fn draw_hostlist_tab(frame: &mut Frame, area: Rect, state: &AppState)
         },
         t.info,
     ));
-    frame.render_widget(bar, rows[0]);
-
-    let cols = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(56), Constraint::Percentage(44)])
-        .split(rows[1]);
+    frame.render_widget(bar, banner_rect);
 
     let auto_title = if auto_on
     {

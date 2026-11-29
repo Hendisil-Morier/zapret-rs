@@ -4,8 +4,11 @@
 use std::ffi::{OsStr, OsString};
 /// Path basename extraction across Unix and Windows executable names.
 use std::path::Path;
-/// Exit status returned from whichever applet handled the invocation.
+/// Process exit status returned from whichever applet handled the invocation.
 use std::process::ExitCode;
+
+/// `clap` parser trait shared across headless subcommand runners.
+use clap::Parser;
 
 /// Shared `nfqws2` daemon runner (`daemon` / `nfqws2`).
 use crate::tools::daemon::cli::run_nfqws2_cli;
@@ -153,5 +156,49 @@ where
         MulticallApplet::Uninstall => Some(run_uninstall_cli(forwarded)),
         MulticallApplet::Dns => Some(run_dns_cli(forwarded)),
         MulticallApplet::Web => Some(run_web_cli(forwarded)),
+    }
+}
+
+/// Parses `args` via `clap`, printing help/errors and mapping failures to `err_code` (`0` for `--help`/`--version`).
+pub(crate) fn parse_cli_or_exit<C, I, T>(args: I, err_code: u8) -> Result<C, ExitCode>
+where
+    C: Parser,
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    match C::try_parse_from(args)
+    {
+        Ok(cli) => Ok(cli),
+        Err(err) =>
+        {
+            let is_err = err.use_stderr();
+            let _ = err.print();
+            Err(if is_err { ExitCode::from(err_code) } else { ExitCode::SUCCESS })
+        }
+    }
+}
+
+/// Parses `args` into `C`, runs `body`, and prints any formatted error under `label`.
+pub(crate) fn run_parsed_cli<C, I, T, E, F>(args: I, label: &str, body: F) -> ExitCode
+where
+    C: Parser,
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+    E: std::fmt::Display,
+    F: FnOnce(C) -> Result<(), E>,
+{
+    let cli = match parse_cli_or_exit::<C, _, _>(args, 2)
+    {
+        Ok(cli) => cli,
+        Err(code) => return code,
+    };
+    match body(cli)
+    {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) =>
+        {
+            eprintln!("{label}: {err}");
+            ExitCode::FAILURE
+        }
     }
 }

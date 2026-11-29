@@ -302,18 +302,7 @@ impl NftFirewallBackend
                     ));
                 }
                 delete_nft_table_best_effort(&trusted_nft, STRAT_FINDER_NFT_TABLE, SudoMode::NonInteractive);
-                run_nft_script(&trusted_nft, SudoMode::NonInteractive, script).map_err(|(kind, msg)| {
-                    io::Error::new(
-                        kind,
-                        format!("sudo nft rule installation failed (or pass --no-nft): {msg}"),
-                    )
-                })?;
-                Ok(Box::new(NftQueueGuard {
-                    nft_bin: trusted_nft,
-                    table_name: STRAT_FINDER_NFT_TABLE.to_owned(),
-                    used_sudo: true,
-                    armed: true,
-                }))
+                install_script_with_sudo(trusted_nft, SudoMode::NonInteractive, script)
             }
             Err((kind, msg)) =>
             {
@@ -351,22 +340,29 @@ impl NftFirewallBackend
                     "[nft] elevating only `nft` via sudo to install temporary table inet {STRAT_FINDER_NFT_TABLE}"
                 );
                 delete_nft_table_best_effort(&trusted_nft, STRAT_FINDER_NFT_TABLE, SudoMode::Interactive);
-                run_nft_script(&trusted_nft, SudoMode::Interactive, script).map_err(|(kind, msg)| {
-                    io::Error::new(
-                        kind,
-                        format!("sudo nft rule installation failed (or pass --no-nft): {msg}"),
-                    )
-                })?;
-                Ok(Box::new(NftQueueGuard {
-                    nft_bin: trusted_nft,
-                    table_name: STRAT_FINDER_NFT_TABLE.to_owned(),
-                    used_sudo: true,
-                    armed: true,
-                }))
+                install_script_with_sudo(trusted_nft, SudoMode::Interactive, script)
             }
             Err(err) => Err(err),
         }
     }
+}
+
+/// Executes `script` via elevated `sudo` using `mode` and wraps the installed table guard.
+fn install_script_with_sudo(
+    trusted_nft: PathBuf,
+    mode: SudoMode,
+    script: &str,
+) -> io::Result<Box<dyn FirewallHandle>>
+{
+    run_nft_script(&trusted_nft, mode, script).map_err(|(kind, msg)| {
+        io::Error::new(kind, format!("sudo nft rule installation failed (or pass --no-nft): {msg}"))
+    })?;
+    Ok(Box::new(NftQueueGuard {
+        nft_bin: trusted_nft,
+        table_name: STRAT_FINDER_NFT_TABLE.to_owned(),
+        used_sudo: true,
+        armed: true,
+    }))
 }
 
 impl FirewallBackend for NftFirewallBackend

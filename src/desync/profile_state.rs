@@ -184,18 +184,16 @@ fn build_profile_runtime(
         .hostlist_domains
         .is_empty()
     {
-        let mut inline = HostlistFile::inline();
-        for domain in &profile
-            .lists
-            .hostlist_domains
-        {
-            let _ = inline
-                .pool
-                .add_raw_line(domain);
-        }
         hl_col
             .include
-            .push(HostlistRef { file: Rc::new(RefCell::new(inline)), is_autolist: false });
+            .push(HostlistRef {
+                file: build_inline_hostlist(
+                    &profile
+                        .lists
+                        .hostlist_domains,
+                ),
+                is_autolist: false,
+            });
     }
 
     let autolist = if let Some(path) = &profile
@@ -227,76 +225,39 @@ fn build_profile_runtime(
         .hostlist_exclude_domains
         .is_empty()
     {
-        let mut inline = HostlistFile::inline();
-        for domain in &profile
-            .lists
-            .hostlist_exclude_domains
-        {
-            let _ = inline
-                .pool
-                .add_raw_line(domain);
-        }
         hl_col
             .exclude
-            .push(Rc::new(RefCell::new(inline)));
+            .push(build_inline_hostlist(
+                &profile
+                    .lists
+                    .hostlist_exclude_domains,
+            ));
     }
     hl_col.ensure_autolists_non_empty();
 
     let mut ip_col = IpsetCollection::default();
-    for path in &profile
-        .lists
-        .ipset
-    {
-        let file = get_or_load_ipset(path, ip_by_path, ip_registry)?;
-        ip_col
-            .include
-            .push(file);
-    }
-    if !profile
-        .lists
-        .ipset_ip
-        .is_empty()
-    {
-        let mut inline = IpsetFile::inline();
-        for token in &profile
+    populate_ipset_side(
+        &profile
             .lists
-            .ipset_ip
-        {
-            let _ = inline
-                .ipset
-                .add_raw_line(token);
-        }
-        ip_col
-            .include
-            .push(Rc::new(RefCell::new(inline)));
-    }
-    for path in &profile
-        .lists
-        .ipset_exclude
-    {
-        let file = get_or_load_ipset(path, ip_by_path, ip_registry)?;
-        ip_col
-            .exclude
-            .push(file);
-    }
-    if !profile
-        .lists
-        .ipset_exclude_ip
-        .is_empty()
-    {
-        let mut inline = IpsetFile::inline();
-        for token in &profile
+            .ipset,
+        &profile
             .lists
-            .ipset_exclude_ip
-        {
-            let _ = inline
-                .ipset
-                .add_raw_line(token);
-        }
-        ip_col
-            .exclude
-            .push(Rc::new(RefCell::new(inline)));
-    }
+            .ipset_ip,
+        ip_by_path,
+        ip_registry,
+        &mut ip_col.include,
+    )?;
+    populate_ipset_side(
+        &profile
+            .lists
+            .ipset_exclude,
+        &profile
+            .lists
+            .ipset_exclude_ip,
+        ip_by_path,
+        ip_registry,
+        &mut ip_col.exclude,
+    )?;
 
     let action_instances = profile
         .actions
@@ -315,6 +276,80 @@ fn build_profile_runtime(
     })
 }
 
+/// Populates one include or exclude ipset side from file paths and inline CIDR/IP tokens.
+fn populate_ipset_side(
+    paths: &[PathBuf],
+    inline_tokens: &[String],
+    ip_by_path: &mut HashMap<PathBuf, Rc<RefCell<IpsetFile>>>,
+    ip_registry: &mut Vec<Rc<RefCell<IpsetFile>>>,
+    target: &mut Vec<Rc<RefCell<IpsetFile>>>,
+) -> Result<(), (PathBuf, std::io::Error)>
+{
+    for path in paths
+    {
+        let file = get_or_load_ipset(path, ip_by_path, ip_registry)?;
+        target.push(file);
+    }
+    if !inline_tokens.is_empty()
+    {
+        target.push(build_inline_ipset(inline_tokens));
+    }
+    Ok(())
+}
+
+/// Builds an in-memory cached list populated from raw inline text tokens.
+fn build_inline_list<T, F>(items: &[String], mut inline: T, mut add_line: F) -> Rc<RefCell<T>>
+where
+    F: FnMut(&mut T, &str),
+{
+    for item in items
+    {
+        add_line(&mut inline, item);
+    }
+    Rc::new(RefCell::new(inline))
+}
+
+/// Builds an in-memory [`HostlistFile`] populated from inline `--hostlist-domains` entries.
+fn build_inline_hostlist(domains: &[String]) -> Rc<RefCell<HostlistFile>>
+{
+    build_inline_list(domains, HostlistFile::inline(), |f, d| {
+        let _ = f
+            .pool
+            .add_raw_line(d);
+    })
+}
+
+/// Builds an in-memory [`IpsetFile`] populated from inline `--ipset-ip` entries.
+fn build_inline_ipset(tokens: &[String]) -> Rc<RefCell<IpsetFile>>
+{
+    build_inline_list(tokens, IpsetFile::inline(), |f, tok| {
+        let _ = f
+            .ipset
+            .add_raw_line(tok);
+    })
+}
+
+/// Returns a cached file handle for `path`, loading via `load` once when absent from `by_path`.
+fn get_or_load_cached<T, F>(
+    path: &Path,
+    by_path: &mut HashMap<PathBuf, Rc<RefCell<T>>>,
+    registry: &mut Vec<Rc<RefCell<T>>>,
+    load: F,
+) -> Result<Rc<RefCell<T>>, (PathBuf, std::io::Error)>
+where
+    F: FnOnce(PathBuf) -> std::io::Result<T>,
+{
+    if let Some(existing) = by_path.get(path)
+    {
+        return Ok(Rc::clone(existing));
+    }
+    let file = load(path.to_path_buf()).map_err(|err| (path.to_path_buf(), err))?;
+    let shared = Rc::new(RefCell::new(file));
+    by_path.insert(path.to_path_buf(), Rc::clone(&shared));
+    registry.push(Rc::clone(&shared));
+    Ok(shared)
+}
+
 /// Returns a deduplicated [`HostlistFile`] handle after initial load (and writable check for autolists).
 fn get_or_load_hostlist(
     path: &Path,
@@ -327,17 +362,11 @@ fn get_or_load_hostlist(
     {
         verify_autolist_writable_plain(path).map_err(|err| (path.to_path_buf(), err))?;
     }
-    if let Some(existing) = by_path.get(path)
-    {
-        return Ok(Rc::clone(existing));
-    }
-    let mut file = HostlistFile::from_path(path.to_path_buf());
-    file.load_initial()
-        .map_err(|err| (path.to_path_buf(), err))?;
-    let shared = Rc::new(RefCell::new(file));
-    by_path.insert(path.to_path_buf(), Rc::clone(&shared));
-    registry.push(Rc::clone(&shared));
-    Ok(shared)
+    get_or_load_cached(path, by_path, registry, |p| {
+        let mut file = HostlistFile::from_path(p);
+        file.load_initial()?;
+        Ok(file)
+    })
 }
 
 /// Ensures an `--hostlist-auto` file is creatable/writable and not compressed with gzip (`nfqws.c`).
@@ -362,17 +391,11 @@ fn get_or_load_ipset(
     registry: &mut Vec<Rc<RefCell<IpsetFile>>>,
 ) -> Result<Rc<RefCell<IpsetFile>>, (PathBuf, std::io::Error)>
 {
-    if let Some(existing) = by_path.get(path)
-    {
-        return Ok(Rc::clone(existing));
-    }
-    let mut file = IpsetFile::from_path(path.to_path_buf());
-    file.load_initial()
-        .map_err(|err| (path.to_path_buf(), err))?;
-    let shared = Rc::new(RefCell::new(file));
-    by_path.insert(path.to_path_buf(), Rc::clone(&shared));
-    registry.push(Rc::clone(&shared));
-    Ok(shared)
+    get_or_load_cached(path, by_path, registry, |p| {
+        let mut file = IpsetFile::from_path(p);
+        file.load_initial()?;
+        Ok(file)
+    })
 }
 
 /// Returns `true` when every configured include/exclude hostlist pool on `col` is empty (`PROFILE_HOSTLISTS_EMPTY`).

@@ -2,23 +2,23 @@
 
 /// Key events handled on Tab 6 for list selection, filtering, deletion, and moves.
 use crossterm::event::KeyEvent;
-/// Layout partitioning aligned identically between `draw_hostlist_tab` and mouse hit-testing.
-use ratatui::layout::{Constraint, Direction, Layout, Position, Rect};
+/// Layout position and bounding rectangle types aligned with `draw_hostlist_tab`.
+use ratatui::layout::{Position, Rect};
 
 /// Wire request enum used to live-reload modified autohostlists on an attached daemon.
 use crate::control::Request;
 /// Symlink-safe hostlist/TOML editors shared with Web UI and Tab 3 list operations.
 use crate::tools::{expand_tilde, mutate_exclude_domains_toml, mutate_hostlist_file};
+/// Shared mouse two-column splitter and windowed row click mapper.
+use crate::tui::mouse::{click_windowed_row, split_header_and_columns};
 /// Centered plain-text prompt modal used only when *adding* a new domain (`a` / `b`).
 use crate::tui::prompt_modal::{PromptKind, PromptModal};
 /// Mutable top-level TUI state updated by Tab 6 interactions.
 use crate::tui::state::AppState;
 /// Shared Tab 3 TOML/domain state and persistent config commit helper.
 use crate::tui::tab_states::ConfigTabState;
-/// Shared side-effect action, inline text editing, cursor stepping, and window slicing helpers.
-use crate::tui::types::{
-    AppAction, TextInputOutcome, handle_inline_text_key, step_selection, visible_window,
-};
+/// Shared side-effect action, inline text editing, and cursor stepping helpers.
+use crate::tui::types::{AppAction, TextInputOutcome, handle_inline_text_key, step_selection};
 /// Shared TOML update/persist helper returning reload commands for `runner.rs`.
 use crate::tui::web_actions::commit_updated_toml;
 
@@ -501,6 +501,57 @@ fn mutate_autolist_paths(state: &mut AppState, domain: &str, add: bool) -> Resul
     if changed { Ok(()) } else { Err(format!("{domain} not found in Auto Hostlist")) }
 }
 
+/// Updates selection or focus inside one Tab 6 column (`cols[0]` or `cols[1]`) on click/scroll.
+fn apply_hostlist_col_mouse(
+    state: &mut AppState,
+    pos: Position,
+    rect: Rect,
+    focus: HostlistFocus,
+    is_left: bool,
+    scroll_dir: Option<isize>,
+)
+{
+    state
+        .hostlist
+        .focus = focus;
+    if let Some(dir) = scroll_dir
+    {
+        state
+            .hostlist
+            .move_selection(&state.config, dir);
+    }
+    else if is_left
+    {
+        let len = if focus == HostlistFocus::AutoHostlist
+        {
+            state
+                .hostlist
+                .filtered_auto(&state.config)
+                .len()
+        }
+        else
+        {
+            state
+                .hostlist
+                .filtered_blacklist(&state.config)
+                .len()
+        };
+        let sel = if focus == HostlistFocus::AutoHostlist
+        {
+            &mut state
+                .hostlist
+                .auto_sel
+        }
+        else
+        {
+            &mut state
+                .hostlist
+                .blacklist_sel
+        };
+        click_windowed_row(pos.y, rect, 1, len, sel);
+    }
+}
+
 /// Handles Tab 6 clicks (switching focused list and selecting rows) and mouse-wheel cursor scrolling.
 pub(crate) fn handle_hostlist_mouse(
     state: &mut AppState,
@@ -510,91 +561,13 @@ pub(crate) fn handle_hostlist_mouse(
     body: Rect,
 )
 {
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Min(8)])
-        .split(body);
-    let cols = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(56), Constraint::Percentage(44)])
-        .split(rows[1]);
-
+    let cols = split_header_and_columns(body, 56, 44);
     if cols[0].contains(pos)
     {
-        state
-            .hostlist
-            .focus = HostlistFocus::AutoHostlist;
-        if let Some(dir) = scroll_dir
-        {
-            state
-                .hostlist
-                .move_selection(&state.config, dir);
-        }
-        else if is_left && pos.y > cols[0].y && pos.y + 1 < cols[0].bottom()
-        {
-            let cap = usize::from(
-                cols[0]
-                    .height
-                    .saturating_sub(2),
-            )
-            .max(1);
-            let len = state
-                .hostlist
-                .filtered_auto(&state.config)
-                .len();
-            let (start, end) = visible_window(
-                len,
-                state
-                    .hostlist
-                    .auto_sel,
-                cap,
-            );
-            let idx = start + usize::from(pos.y - cols[0].y - 1);
-            if idx < end
-            {
-                state
-                    .hostlist
-                    .auto_sel = idx;
-            }
-        }
+        apply_hostlist_col_mouse(state, pos, cols[0], HostlistFocus::AutoHostlist, is_left, scroll_dir);
     }
     else if cols[1].contains(pos)
     {
-        state
-            .hostlist
-            .focus = HostlistFocus::Blacklist;
-        if let Some(dir) = scroll_dir
-        {
-            state
-                .hostlist
-                .move_selection(&state.config, dir);
-        }
-        else if is_left && pos.y > cols[1].y && pos.y + 1 < cols[1].bottom()
-        {
-            let cap = usize::from(
-                cols[1]
-                    .height
-                    .saturating_sub(2),
-            )
-            .max(1);
-            let len = state
-                .hostlist
-                .filtered_blacklist(&state.config)
-                .len();
-            let (start, end) = visible_window(
-                len,
-                state
-                    .hostlist
-                    .blacklist_sel,
-                cap,
-            );
-            let idx = start + usize::from(pos.y - cols[1].y - 1);
-            if idx < end
-            {
-                state
-                    .hostlist
-                    .blacklist_sel = idx;
-            }
-        }
+        apply_hostlist_col_mouse(state, pos, cols[1], HostlistFocus::Blacklist, is_left, scroll_dir);
     }
 }

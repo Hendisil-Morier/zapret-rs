@@ -1,7 +1,7 @@
 //! Tab 7 side-effectful `config.toml` save/reload/$EDITOR and mouse interaction helpers.
 
-/// Shared `ratatui` layout splitters aligned identically with `draw_settings_tab`.
-use ratatui::layout::{Constraint, Direction, Layout, Position, Rect};
+/// Layout position and bounding rectangle types aligned with `draw_settings_tab`.
+use ratatui::layout::{Position, Rect};
 
 /// Expansion of `~/` paths when preparing fallback startup settings.
 use crate::tools::expand_tilde;
@@ -10,14 +10,14 @@ use crate::tui::app_config::{ResolvedAppConfig, parse_app_config_str};
 use crate::tui::app_config_save::{ensure_default_app_config_file, save_settings_surgically_with_finder};
 /// Unprivileged `$VISUAL` / `$EDITOR` launcher reused for editing `config.toml`.
 use crate::tui::editor::{resolve_editor_command, spawn_unprivileged_editor};
+/// Shared mouse two-column splitter and windowed row click mapper.
+use crate::tui::mouse::{click_windowed_row, split_header_and_columns};
 /// Terminal alternate-screen session wrapper suspended cleanly while `$EDITOR` runs.
 use crate::tui::session::TerminalSession;
 /// Tab 7 table metrics and selectable option/keybind descriptors.
 use crate::tui::settings_tab::{KEYBIND_ENTRIES, SettingRow, SettingsFocus};
 /// Mutable top-level TUI state updated by Tab 7 actions.
 use crate::tui::state::AppState;
-/// Shared visible-window slice helper aligned with `draw_settings_tab`.
-use crate::tui::types::visible_window;
 
 /// Saves active Tab 7 settings, `[finder]` prefs, theme, and customized keybinds into `state.app_config_path`.
 pub(crate) fn save_app_config_from_settings(state: &mut AppState)
@@ -177,15 +177,7 @@ pub(crate) fn handle_settings_mouse(
     body: Rect,
 )
 {
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Min(8)])
-        .split(body);
-    let cols = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(40), Constraint::Percentage(60)])
-        .split(rows[1]);
-
+    let cols = split_header_and_columns(body, 40, 60);
     if cols[0].contains(pos)
     {
         state
@@ -219,28 +211,17 @@ pub(crate) fn handle_settings_mouse(
                 .settings
                 .move_selection(if dir < 0 { -1 } else { 1 });
         }
-        else if is_left && pos.y > cols[1].y + 1 && pos.y + 1 < cols[1].bottom()
+        else if is_left
         {
-            let cap = usize::from(
-                cols[1]
-                    .height
-                    .saturating_sub(3),
-            )
-            .max(1);
-            let (start, end) = visible_window(
+            click_windowed_row(
+                pos.y,
+                cols[1],
+                2,
                 KEYBIND_ENTRIES.len(),
-                state
+                &mut state
                     .settings
                     .keybind_sel,
-                cap,
             );
-            let idx = start + usize::from(pos.y - (cols[1].y + 2));
-            if idx < end
-            {
-                state
-                    .settings
-                    .keybind_sel = idx;
-            }
         }
     }
 }

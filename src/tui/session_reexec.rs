@@ -8,14 +8,14 @@ use std::path::PathBuf;
 /// Serialization helpers for preserving TUI form state across seamless `setcap` restarts.
 use serde::{Deserialize, Serialize};
 
-/// Domain scope, scan level, and tilde path expansion used during snapshot restore.
-use crate::tools::{DomainScope, ScanLevel, expand_tilde};
-/// Centralized `config.toml` snapshot and keybinding serializer across `exec()` restarts.
-use crate::tui::app_config::{parse_app_config_str, render_app_config_toml};
+/// Tilde path expansion used when restoring an alternate `nfqws2.toml` destination.
+use crate::tools::expand_tilde;
+/// Persistent Finder preferences, centralized `config.toml` codec, and keybinding serializer.
+use crate::tui::app_config::{FinderPrefs, parse_app_config_str, render_app_config_toml};
 /// Application state updated from restored snapshot payloads.
 use crate::tui::state::AppState;
-/// Navigation, IP mode, and deferred post-restart action types.
-use crate::tui::types::{ActiveTab, IpMode, PostCapsAction};
+/// Navigation tab and deferred post-restart action types.
+use crate::tui::types::{ActiveTab, PostCapsAction};
 
 /// Environment marker set across seamless post-`setcap` `exec()` restarts to avoid screen flash.
 pub(crate) const SEAMLESS_REEXEC_ENV: &str = "ZAPRET_RS_SEAMLESS_REEXEC";
@@ -32,20 +32,9 @@ pub(crate) struct ReexecSnapshot
     pub focus_idx: usize,
     /// Target domains typed by the user.
     pub domains_input: String,
-    /// HTTP (TCP 80) toggle.
-    pub proto_http: bool,
-    /// TLS 1.2 (TCP 443) toggle.
-    pub proto_tls12: bool,
-    /// TLS 1.3 (TCP 443) toggle.
-    pub proto_tls13: bool,
-    /// HTTP/3 QUIC (UDP 443) toggle.
-    pub proto_http3: bool,
-    /// Selected IP family mode.
-    pub ip_mode: IpMode,
-    /// Serialized scan thoroughness level (`"quick"`, `"standard"`, `"force"`).
-    pub level: String,
-    /// Stop-on-first-match toggle.
-    pub stop_on_first: bool,
+    /// Persisted Strategy Finder options captured via [`AppState::finder_prefs`].
+    #[serde(default)]
+    pub finder: FinderPrefs,
     /// Manual `nftables` toggle.
     pub no_nft: bool,
     /// Lua scripts directory field.
@@ -60,9 +49,6 @@ pub(crate) struct ReexecSnapshot
     /// Centralized `config.toml` target path preserved across seamless `exec()` restarts.
     #[serde(default)]
     pub app_config_path: Option<PathBuf>,
-    /// Selected Tab 1 domain scope preserved across seamless `exec()` restarts.
-    #[serde(default)]
-    pub domain_scope: DomainScope,
 }
 
 impl ReexecSnapshot
@@ -79,29 +65,7 @@ impl ReexecSnapshot
                 .finder
                 .domains_input
                 .clone(),
-            proto_http: state
-                .finder
-                .proto_http,
-            proto_tls12: state
-                .finder
-                .proto_tls12,
-            proto_tls13: state
-                .finder
-                .proto_tls13,
-            proto_http3: state
-                .finder
-                .proto_http3,
-            ip_mode: state
-                .finder
-                .ip_mode,
-            level: state
-                .finder
-                .level
-                .as_str()
-                .to_owned(),
-            stop_on_first: state
-                .finder
-                .stop_on_first,
+            finder: state.finder_prefs(),
             no_nft: state
                 .finder
                 .no_nft,
@@ -143,9 +107,6 @@ impl ReexecSnapshot
                     .app_config_path
                     .clone(),
             ),
-            domain_scope: state
-                .finder
-                .domain_scope,
         }
     }
 
@@ -181,43 +142,13 @@ impl ReexecSnapshot
         state
             .finder
             .domains_input = snap.domains_input;
-        state
-            .finder
-            .proto_http = snap.proto_http;
-        state
-            .finder
-            .proto_tls12 = snap.proto_tls12;
-        state
-            .finder
-            .proto_tls13 = snap.proto_tls13;
-        state
-            .finder
-            .proto_http3 = snap.proto_http3;
-        state
-            .finder
-            .ip_mode = snap.ip_mode;
-        state
-            .finder
-            .level = match snap
-            .level
-            .as_str()
-        {
-            "standard" => ScanLevel::Standard,
-            "force" => ScanLevel::Force,
-            _ => ScanLevel::Quick,
-        };
-        state
-            .finder
-            .stop_on_first = snap.stop_on_first;
+        state.apply_finder_prefs(snap.finder);
         state
             .finder
             .no_nft = snap.no_nft;
         state
             .finder
             .lua_dir_input = snap.lua_dir_input;
-        state
-            .finder
-            .domain_scope = snap.domain_scope;
         if snap.output_path
             != state
                 .finder

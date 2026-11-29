@@ -2,15 +2,17 @@
 
 /// Keyboard event modifiers and key codes handled while the prompt popup has focus.
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-/// `ratatui` overlay widgets (`Clear`, layout, bordered inputs, styled spans).
+/// `ratatui` overlay widgets, layout, bordered inputs, and styled spans.
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph, Wrap},
+    widgets::{Block, Borders, Paragraph, Wrap},
 };
 
+/// Shared popup chrome and cursor input box helpers reused across modals.
+use crate::tui::modal::{draw_cursor_input_box, draw_popup_chrome};
 /// Shared centered popup clamping and keycap badge styling helpers.
 use crate::tui::theme::{clamped_centered_rect, styled_key_hints};
 /// Active configurable TUI color palette.
@@ -108,8 +110,6 @@ impl PromptModal
 pub fn draw_prompt_modal(frame: &mut Frame, modal: &PromptModal, t: &Theme)
 {
     let popup = clamped_centered_rect(frame.area(), 76, 24, 12, 9);
-    frame.render_widget(Clear, popup);
-
     let (title, prompt, hint, border_col) = match modal.kind
     {
         PromptKind::BlacklistDomain => (
@@ -132,21 +132,7 @@ pub fn draw_prompt_modal(frame: &mut Frame, modal: &PromptModal, t: &Theme)
         ),
     };
 
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_style(
-            Style::default()
-                .fg(border_col)
-                .add_modifier(Modifier::BOLD),
-        )
-        .title(Span::styled(
-            title,
-            Style::default()
-                .fg(t.warn_bright)
-                .add_modifier(Modifier::BOLD),
-        ));
-    let inner = outer.inner(popup);
-    frame.render_widget(outer, popup);
+    let inner = draw_popup_chrome(frame, popup, title, border_col, t);
 
     let rows = Layout::default()
         .direction(Direction::Vertical)
@@ -162,9 +148,9 @@ pub fn draw_prompt_modal(frame: &mut Frame, modal: &PromptModal, t: &Theme)
         Paragraph::new(Span::styled(prompt, Style::default().fg(t.text))).wrap(Wrap { trim: true }),
         rows[0],
     );
-    let center_widget = if modal.kind == PromptKind::LaunchWebUi
+    if modal.kind == PromptKind::LaunchWebUi
     {
-        Paragraph::new(Line::from(vec![
+        let center_widget = Paragraph::new(Line::from(vec![
             Span::styled("Mode: ", Style::default().fg(t.muted)),
             Span::styled(
                 "[Enter] LAN / Phone ",
@@ -185,32 +171,22 @@ pub fn draw_prompt_modal(frame: &mut Frame, modal: &PromptModal, t: &Theme)
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(t.accent))
                 .title(Span::styled(" Bind Interface ", Style::default().fg(t.info))),
-        )
+        );
+        frame.render_widget(center_widget, rows[1]);
     }
     else
     {
-        Paragraph::new(Line::from(vec![
-            Span::styled(
-                modal
-                    .input
-                    .as_str(),
-                Style::default().fg(t.text),
-            ),
-            Span::styled(
-                "_",
-                Style::default()
-                    .fg(t.warn_bright)
-                    .add_modifier(Modifier::BOLD),
-            ),
-        ]))
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(t.accent))
-                .title(Span::styled(" Domain ", Style::default().fg(t.info))),
-        )
-    };
-    frame.render_widget(center_widget, rows[1]);
+        draw_cursor_input_box(
+            frame,
+            rows[1],
+            " Domain ",
+            t.accent,
+            modal
+                .input
+                .as_str(),
+            t,
+        );
+    }
 
     if let Some(err) = &modal.error
     {

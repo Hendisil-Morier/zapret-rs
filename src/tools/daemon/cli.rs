@@ -5,9 +5,6 @@ use std::ffi::OsString;
 /// Process exit status code allowing deterministic RAII cleanup before termination.
 use std::process::ExitCode;
 
-/// CLI parser trait used to interpret `nfqws2` command-line options from explicit argv iterators.
-use clap::Parser;
-
 /// CLI flag definitions parsed before dispatching Linux runtime execution.
 use crate::config::CliArgs;
 /// Linux daemon runtime startup and event loop runner.
@@ -16,6 +13,8 @@ use crate::tools::daemon::linux::run_daemon_linux;
 /// Windows WinDivert daemon runtime startup and event loop runner.
 #[cfg(windows)]
 use crate::tools::daemon::windows::run_daemon_windows;
+/// Shared CLI parse + exit mapper across multicall applets.
+use crate::tools::multicall::parse_cli_or_exit;
 /// Shared strategy finder CLI dispatch (`--strat-finder`).
 use crate::tools::strat::cli::{extract_strat_finder_args, run_strat_finder_cli};
 
@@ -36,15 +35,10 @@ where
     {
         return run_strat_finder_cli(sf_args);
     }
-    let cli = match CliArgs::try_parse_from(argv)
+    let cli = match parse_cli_or_exit::<CliArgs, _, _>(argv, 2)
     {
         Ok(cli) => cli,
-        Err(err) =>
-        {
-            let is_err = err.use_stderr();
-            let _ = err.print();
-            return if is_err { ExitCode::from(2) } else { ExitCode::SUCCESS };
-        }
+        Err(code) => return code,
     };
     #[cfg(target_os = "linux")]
     match run_daemon_linux(&cli)

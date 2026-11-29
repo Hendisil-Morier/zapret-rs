@@ -220,111 +220,128 @@ pub fn fix_ipv4_checksum(header: &mut [u8]) -> PEResult<()>
     Ok(())
 }
 
+/// Protocol-specific L4 checksum offset and pseudo-header/zero rules.
+#[derive(Clone, Copy)]
+struct L4CsumSpec
+{
+    /// IP protocol number folded into IPv4/IPv6 pseudo-headers.
+    proto: u8,
+    /// Byte offset of the 16-bit checksum field inside the L4 header.
+    offset: usize,
+    /// Whether IPv4 packets include an IPv4 pseudo-header (`false` for ICMPv4).
+    v4_pseudo: bool,
+    /// Converts computed `0x0000` checksums to `0xFFFF` per RFC 768 (UDP only).
+    zero_to_ffff: bool,
+}
+
+/// TCP L4 checksum specification (`IPPROTO_TCP`, offset 16).
+const TCP_SPEC: L4CsumSpec =
+    L4CsumSpec { proto: IPPROTO_TCP, offset: 16, v4_pseudo: true, zero_to_ffff: false };
+/// UDP L4 checksum specification (`IPPROTO_UDP`, offset 6, RFC 768 zero->0xFFFF).
+const UDP_SPEC: L4CsumSpec =
+    L4CsumSpec { proto: IPPROTO_UDP, offset: 6, v4_pseudo: true, zero_to_ffff: true };
+/// ICMP/ICMPv6 L4 checksum specification (`IPPROTO_ICMPV6`, offset 2, IPv6 pseudo-header only).
+const ICMP_SPEC: L4CsumSpec =
+    L4CsumSpec { proto: IPPROTO_ICMPV6, offset: 2, v4_pseudo: false, zero_to_ffff: false };
+
+/// Computes an L4 checksum across optional pseudo-header `pseudo`, `hdr`, and `payload` per `spec`.
+fn compute_l4_checksum(pseudo: Option<L3ChecksumTarget>, hdr: &[u8], payload: &[u8], spec: L4CsumSpec)
+-> u16
+{
+    let mut acc = ChecksumAccumulator::new();
+    match pseudo
+    {
+        Some(L3ChecksumTarget::V4 { src, dst }) =>
+        {
+            add_ipv4_pseudo_header(&mut acc, src, dst, spec.proto, hdr.len() + payload.len());
+        }
+        Some(L3ChecksumTarget::V6 { src, dst }) =>
+        {
+            add_ipv6_pseudo_header(&mut acc, src, dst, spec.proto, hdr.len() + payload.len());
+        }
+        None =>
+        {}
+    }
+    update_header_zeroing_csum(&mut acc, hdr, spec.offset);
+    acc.update(payload);
+    let csum = acc.finalize();
+    if spec.zero_to_ffff && csum == 0 { 0xFFFF } else { csum }
+}
+
+/// Validates L3/L4 headers and rewrites the 16-bit L4 checksum at `hdr[spec.offset..spec.offset+2]`.
+fn fix_l4_checksum(
+    hdr_valid: bool,
+    ip_hdr: &[u8],
+    hdr: &mut [u8],
+    payload: &[u8],
+    spec: L4CsumSpec,
+) -> PEResult<()>
+{
+    if !hdr_valid
+    {
+        return Err(PacketError::InvalidChecksumHeader);
+    }
+    let l3 = detect_l3_addrs(ip_hdr)?;
+    let pseudo = match (l3, spec.v4_pseudo)
+    {
+        (L3ChecksumTarget::V4 { .. }, false) => None,
+        (target, _) => Some(target),
+    };
+    let csum = compute_l4_checksum(pseudo, hdr, payload, spec);
+    hdr[spec.offset..spec.offset + 2].copy_from_slice(&csum.to_be_bytes());
+    Ok(())
+}
+
 /// Computes the TCP checksum for an IPv4 packet (`tcp_hdr` + `payload`), ignoring `th_sum`.
 pub fn tcp_ipv4_checksum(src: [u8; 4], dst: [u8; 4], tcp_hdr: &[u8], payload: &[u8]) -> u16
 {
-    let mut acc = ChecksumAccumulator::new();
-    add_ipv4_pseudo_header(&mut acc, src, dst, IPPROTO_TCP, tcp_hdr.len() + payload.len());
-    update_header_zeroing_csum(&mut acc, tcp_hdr, 16);
-    acc.update(payload);
-    acc.finalize()
+    compute_l4_checksum(Some(L3ChecksumTarget::V4 { src, dst }), tcp_hdr, payload, TCP_SPEC)
 }
 
 /// Computes the TCP checksum for an IPv6 packet (`tcp_hdr` + `payload`), ignoring `th_sum`.
 pub fn tcp_ipv6_checksum(src: [u8; 16], dst: [u8; 16], tcp_hdr: &[u8], payload: &[u8]) -> u16
 {
-    let mut acc = ChecksumAccumulator::new();
-    add_ipv6_pseudo_header(&mut acc, src, dst, IPPROTO_TCP, tcp_hdr.len() + payload.len());
-    update_header_zeroing_csum(&mut acc, tcp_hdr, 16);
-    acc.update(payload);
-    acc.finalize()
+    compute_l4_checksum(Some(L3ChecksumTarget::V6 { src, dst }), tcp_hdr, payload, TCP_SPEC)
 }
 
 /// Validates L3 (`ip_hdr`) and L4 (`tcp_hdr`) headers and updates `th_sum` in `tcp_hdr[16..18]`.
 pub fn fix_tcp_checksum(ip_hdr: &[u8], tcp_hdr: &mut [u8], payload: &[u8]) -> PEResult<()>
 {
-    if !check_tcp_header(tcp_hdr)
-    {
-        return Err(PacketError::InvalidChecksumHeader);
-    }
-    let csum = match detect_l3_addrs(ip_hdr)?
-    {
-        L3ChecksumTarget::V4 { src, dst } => tcp_ipv4_checksum(src, dst, tcp_hdr, payload),
-        L3ChecksumTarget::V6 { src, dst } => tcp_ipv6_checksum(src, dst, tcp_hdr, payload),
-    };
-    tcp_hdr[16..18].copy_from_slice(&csum.to_be_bytes());
-    Ok(())
+    fix_l4_checksum(check_tcp_header(tcp_hdr), ip_hdr, tcp_hdr, payload, TCP_SPEC)
 }
 
 /// Computes the UDP checksum for an IPv4 packet, converting `0x0000` to `0xFFFF` per RFC 768.
 pub fn udp_ipv4_checksum(src: [u8; 4], dst: [u8; 4], udp_hdr: &[u8], payload: &[u8]) -> u16
 {
-    let mut acc = ChecksumAccumulator::new();
-    add_ipv4_pseudo_header(&mut acc, src, dst, IPPROTO_UDP, udp_hdr.len() + payload.len());
-    update_header_zeroing_csum(&mut acc, udp_hdr, 6);
-    acc.update(payload);
-    let csum = acc.finalize();
-    if csum == 0 { 0xFFFF } else { csum }
+    compute_l4_checksum(Some(L3ChecksumTarget::V4 { src, dst }), udp_hdr, payload, UDP_SPEC)
 }
 
 /// Computes the UDP checksum for an IPv6 packet, converting `0x0000` to `0xFFFF` per RFC 768 / RFC 2460.
 pub fn udp_ipv6_checksum(src: [u8; 16], dst: [u8; 16], udp_hdr: &[u8], payload: &[u8]) -> u16
 {
-    let mut acc = ChecksumAccumulator::new();
-    add_ipv6_pseudo_header(&mut acc, src, dst, IPPROTO_UDP, udp_hdr.len() + payload.len());
-    update_header_zeroing_csum(&mut acc, udp_hdr, 6);
-    acc.update(payload);
-    let csum = acc.finalize();
-    if csum == 0 { 0xFFFF } else { csum }
+    compute_l4_checksum(Some(L3ChecksumTarget::V6 { src, dst }), udp_hdr, payload, UDP_SPEC)
 }
 
 /// Validates L3 (`ip_hdr`) and L4 (`udp_hdr`) headers and updates `uh_sum` in `udp_hdr[6..8]`.
 pub fn fix_udp_checksum(ip_hdr: &[u8], udp_hdr: &mut [u8], payload: &[u8]) -> PEResult<()>
 {
-    if !check_udp_header(udp_hdr)
-    {
-        return Err(PacketError::InvalidChecksumHeader);
-    }
-    let csum = match detect_l3_addrs(ip_hdr)?
-    {
-        L3ChecksumTarget::V4 { src, dst } => udp_ipv4_checksum(src, dst, udp_hdr, payload),
-        L3ChecksumTarget::V6 { src, dst } => udp_ipv6_checksum(src, dst, udp_hdr, payload),
-    };
-    udp_hdr[6..8].copy_from_slice(&csum.to_be_bytes());
-    Ok(())
+    fix_l4_checksum(check_udp_header(udp_hdr), ip_hdr, udp_hdr, payload, UDP_SPEC)
 }
 
 /// Computes the ICMPv4 checksum over `icmp_hdr` + `payload` without a pseudo-header.
 pub fn icmp_ipv4_checksum(icmp_hdr: &[u8], payload: &[u8]) -> u16
 {
-    let mut acc = ChecksumAccumulator::new();
-    update_header_zeroing_csum(&mut acc, icmp_hdr, 2);
-    acc.update(payload);
-    acc.finalize()
+    compute_l4_checksum(None, icmp_hdr, payload, ICMP_SPEC)
 }
 
 /// Computes the ICMPv6 checksum over the IPv6 pseudo-header, `icmp_hdr`, and `payload`.
 pub fn icmp_ipv6_checksum(src: [u8; 16], dst: [u8; 16], icmp_hdr: &[u8], payload: &[u8]) -> u16
 {
-    let mut acc = ChecksumAccumulator::new();
-    add_ipv6_pseudo_header(&mut acc, src, dst, IPPROTO_ICMPV6, icmp_hdr.len() + payload.len());
-    update_header_zeroing_csum(&mut acc, icmp_hdr, 2);
-    acc.update(payload);
-    acc.finalize()
+    compute_l4_checksum(Some(L3ChecksumTarget::V6 { src, dst }), icmp_hdr, payload, ICMP_SPEC)
 }
 
 /// Validates L3 (`ip_hdr`) and L4 (`icmp_hdr`) headers and updates `icmp_cksum` in `icmp_hdr[2..4]`.
 pub fn fix_icmp_checksum(ip_hdr: &[u8], icmp_hdr: &mut [u8], payload: &[u8]) -> PEResult<()>
 {
-    if !check_icmp_header(icmp_hdr)
-    {
-        return Err(PacketError::InvalidChecksumHeader);
-    }
-    let csum = match detect_l3_addrs(ip_hdr)?
-    {
-        L3ChecksumTarget::V4 { .. } => icmp_ipv4_checksum(icmp_hdr, payload),
-        L3ChecksumTarget::V6 { src, dst } => icmp_ipv6_checksum(src, dst, icmp_hdr, payload),
-    };
-    icmp_hdr[2..4].copy_from_slice(&csum.to_be_bytes());
-    Ok(())
+    fix_l4_checksum(check_icmp_header(icmp_hdr), ip_hdr, icmp_hdr, payload, ICMP_SPEC)
 }

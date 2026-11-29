@@ -11,8 +11,8 @@ use std::process::ExitCode;
 /// Per-probe curl timeout conversion.
 use std::time::Duration;
 
-/// `clap` CLI parser and error kind classification for `--help`/`--version`.
-use clap::{Parser, error::ErrorKind};
+/// `clap` CLI parser derive trait for [`StratFinderCli`].
+use clap::Parser;
 
 /// Application config model, Lua init entries, and hex/decimal fwmark parser.
 use crate::config::{AppConfig, LuaInitEntry, parse_u32_radix};
@@ -24,6 +24,8 @@ use crate::runtime::{
 };
 /// Embedded Lua script discovery and fallback extractor.
 use crate::tools::lua_bundle::{detect_lua_dir, resolve_lua_scripts};
+/// Shared CLI parse + exit mapper across multicall applets.
+use crate::tools::multicall::run_parsed_cli;
 /// Strategy catalog types and expansion function.
 use crate::tools::strat::catalog::{IpFamily, ProbeProtocol, ScanLevel, build_catalog};
 /// JSON and stdout scan report formatters.
@@ -548,22 +550,5 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    match StratFinderCli::try_parse_from(args)
-    {
-        Ok(cli) => match run_strat_finder(cli)
-        {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(err) =>
-            {
-                eprintln!("strat_finder error: {err}");
-                ExitCode::FAILURE
-            }
-        },
-        Err(err) =>
-        {
-            let is_info = matches!(err.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion);
-            let _ = err.print();
-            if is_info { ExitCode::SUCCESS } else { ExitCode::from(2) }
-        }
-    }
+    run_parsed_cli::<StratFinderCli, _, _, _, _>(args, "strat_finder error", run_strat_finder)
 }

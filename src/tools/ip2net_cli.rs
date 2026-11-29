@@ -12,6 +12,8 @@ use clap::Parser;
 
 /// `ip2net` parameter parser, IPv4/IPv6 grouping engine, and typed error enum.
 use crate::tools::ip2net::{Ip2NetConfig, Ip2NetError, Ip2NetFamily, run_ip2net};
+/// Shared CLI parser wrapper preserving `ip2net`'s exit code `1` on flag errors.
+use crate::tools::multicall::parse_cli_or_exit;
 
 /// Command-line flags accepted by the `ip2net` companion utility.
 #[derive(Debug, Parser)]
@@ -45,15 +47,10 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    let cli = match Ip2NetCli::try_parse_from(args)
+    let cli = match parse_cli_or_exit::<Ip2NetCli, _, _>(args, 1)
     {
         Ok(cli) => cli,
-        Err(err) =>
-        {
-            let is_err = err.use_stderr();
-            let _ = err.print();
-            return if is_err { ExitCode::from(1) } else { ExitCode::SUCCESS };
-        }
+        Err(code) => return code,
     };
 
     let family = if cli.ipv6 && !cli.ipv4 { Ip2NetFamily::Ipv6 } else { Ip2NetFamily::Ipv4 };

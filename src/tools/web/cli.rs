@@ -15,11 +15,13 @@ use std::thread;
 /// Main wait loop cadence.
 use std::time::Duration;
 
-/// CLI parser and informational exit handling (`--help`/`--version`).
-use clap::{Parser, error::ErrorKind as ClapErrorKind};
+/// CLI parser derive trait for [`WebCli`].
+use clap::Parser;
 
 /// Cooperative shutdown signal flag shared with `SIGINT`/`SIGTERM` handlers.
 use crate::runtime::{install_signal_handlers, quit_flag};
+/// Shared CLI parse + exit mapper across multicall applets.
+use crate::tools::multicall::run_parsed_cli;
 /// Session auth validator guarding non-loopback bindings.
 use crate::tools::web::auth::WebAuth;
 /// HTTP/SSE listener launcher wrapped by [`run_web`].
@@ -128,22 +130,5 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    match WebCli::try_parse_from(args)
-    {
-        Ok(cli) => match run_web(cli)
-        {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(err) =>
-            {
-                eprintln!("zapret-rs web error: {err}");
-                ExitCode::FAILURE
-            }
-        },
-        Err(err) =>
-        {
-            let is_info = matches!(err.kind(), ClapErrorKind::DisplayHelp | ClapErrorKind::DisplayVersion);
-            let _ = err.print();
-            if is_info { ExitCode::SUCCESS } else { ExitCode::from(2) }
-        }
-    }
+    run_parsed_cli::<WebCli, _, _, _, _>(args, "zapret-rs web error", run_web)
 }

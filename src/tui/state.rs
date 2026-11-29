@@ -160,53 +160,15 @@ impl AppState
     /// Extracts persistent Tab 1 scan preferences into a [`FinderPrefs`] snapshot.
     pub fn finder_prefs(&self) -> FinderPrefs
     {
-        FinderPrefs {
-            proto_http: self
-                .finder
-                .proto_http,
-            proto_tls12: self
-                .finder
-                .proto_tls12,
-            proto_tls13: self
-                .finder
-                .proto_tls13,
-            proto_http3: self
-                .finder
-                .proto_http3,
-            ip_mode: self
-                .finder
-                .ip_mode,
-            level: self
-                .finder
-                .level,
-            stop_on_first: self
-                .finder
-                .stop_on_first,
-            domain_scope: self
-                .finder
-                .domain_scope,
-        }
+        self.finder
+            .to_prefs()
     }
 
     /// Applies persisted [`FinderPrefs`] onto the active Tab 1 form state.
     pub fn apply_finder_prefs(&mut self, prefs: FinderPrefs)
     {
         self.finder
-            .proto_http = prefs.proto_http;
-        self.finder
-            .proto_tls12 = prefs.proto_tls12;
-        self.finder
-            .proto_tls13 = prefs.proto_tls13;
-        self.finder
-            .proto_http3 = prefs.proto_http3;
-        self.finder
-            .ip_mode = prefs.ip_mode;
-        self.finder
-            .level = prefs.level;
-        self.finder
-            .stop_on_first = prefs.stop_on_first;
-        self.finder
-            .domain_scope = prefs.domain_scope;
+            .apply_prefs(prefs);
     }
 
     /// Persists active Tab 1 scan preferences surgically into `self.app_config_path`.

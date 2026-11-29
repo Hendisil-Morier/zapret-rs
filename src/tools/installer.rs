@@ -22,6 +22,8 @@ use clap::Parser;
 use crate::tools::installer_sys::{apply_net_caps, install_systemd_service, uninstall_systemd_service};
 /// Bundled Lua script extraction into `<prefix>/share/zapret-rs/lua`.
 use crate::tools::lua_bundle::extract_bundled_lua;
+/// Shared CLI parse + error-exit runner shared across multicall subcommands.
+use crate::tools::multicall::run_parsed_cli;
 /// Current invoking user's real home directory resolution (handling `sudo`).
 use crate::tools::strat::interactive::resolve_user_home;
 
@@ -398,25 +400,7 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    let cli = match InstallCli::try_parse_from(args)
-    {
-        Ok(cli) => cli,
-        Err(err) =>
-        {
-            let is_err = err.use_stderr();
-            let _ = err.print();
-            return if is_err { ExitCode::from(2) } else { ExitCode::SUCCESS };
-        }
-    };
-    match perform_install(&cli)
-    {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(err) =>
-        {
-            eprintln!("install error: {err}");
-            ExitCode::FAILURE
-        }
-    }
+    run_parsed_cli::<InstallCli, _, _, _, _>(args, "install error", |cli| perform_install(&cli))
 }
 
 /// Parses `zapret-rs uninstall` CLI flags and removes installed artifacts.
@@ -425,23 +409,5 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    let cli = match UninstallCli::try_parse_from(args)
-    {
-        Ok(cli) => cli,
-        Err(err) =>
-        {
-            let is_err = err.use_stderr();
-            let _ = err.print();
-            return if is_err { ExitCode::from(2) } else { ExitCode::SUCCESS };
-        }
-    };
-    match perform_uninstall(&cli)
-    {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(err) =>
-        {
-            eprintln!("uninstall error: {err}");
-            ExitCode::FAILURE
-        }
-    }
+    run_parsed_cli::<UninstallCli, _, _, _, _>(args, "uninstall error", |cli| perform_uninstall(&cli))
 }

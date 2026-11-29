@@ -69,13 +69,13 @@ pub use strat::{
     ProbeOutcome, ProbeProtocol, ProbeRequest, ProgressEvent, STRAT_FINDER_NFT_TABLE, ScanConfig, ScanLevel,
     ScanReport, StratFinderCli, StrategyApplier, StrategyMatch, StrategySpec, TargetScanResult,
     TomlRenderOptions, UnsupportedFirewallBackend, active_firewall_backend, build_catalog,
-    build_nft_cleanup_cmd, classify_curl_output, collect_config_port_ranges, collect_config_ports,
-    configured_autohostlist_paths, default_output_config_path, expand_tilde, extract_exclude_domains,
-    extract_hostlist_domains, extract_strat_finder_args, format_resolve_arg, is_nft_perm_denied,
-    is_spoof_redirect, merge_nfqws2_toml, mutate_exclude_domains_toml, mutate_hostlist_file,
-    normalize_domain, parse_clean_domain, prioritize_sticky, prompt_interactive_wizard, rank_matches,
-    read_hostlist_lines, render_nfqws2_toml, render_nfqws2_toml_scoped, run_scan, run_strat_finder,
-    run_strat_finder_cli, select_minimal_cover, sudo_needs_password, write_config_nofollow,
+    build_nft_cleanup_cmd, build_scan_base_config, classify_curl_output, collect_config_port_ranges,
+    collect_config_ports, configured_autohostlist_paths, default_output_config_path, expand_tilde,
+    extract_exclude_domains, extract_hostlist_domains, extract_strat_finder_args, format_resolve_arg,
+    is_nft_perm_denied, is_spoof_redirect, merge_nfqws2_toml, mutate_exclude_domains_toml,
+    mutate_hostlist_file, normalize_domain, parse_clean_domain, prioritize_sticky, prompt_interactive_wizard,
+    rank_matches, read_hostlist_lines, render_nfqws2_toml, render_nfqws2_toml_scoped, run_scan,
+    run_strat_finder, run_strat_finder_cli, select_minimal_cover, sudo_needs_password, write_config_nofollow,
 };
 /// Public API re-exports for Windows WinDivert filter [`FirewallBackend`].
 #[cfg(windows)]

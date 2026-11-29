@@ -111,23 +111,23 @@ impl FinderState
             .unwrap_or_else(default_output_config_path)
             .display()
             .to_string();
-        Self {
+        let mut state = Self {
             focus_idx: 0,
             editing_text: false,
             text_cursor: 0,
             text_scroll: 0,
             domains_input: String::new(),
-            proto_http: prefs.proto_http,
-            proto_tls12: prefs.proto_tls12,
-            proto_tls13: prefs.proto_tls13,
-            proto_http3: prefs.proto_http3,
-            ip_mode: prefs.ip_mode,
-            level: prefs.level,
-            stop_on_first: prefs.stop_on_first,
+            proto_http: true,
+            proto_tls12: true,
+            proto_tls13: true,
+            proto_http3: true,
+            ip_mode: IpMode::V4,
+            level: ScanLevel::Quick,
+            stop_on_first: true,
             no_nft,
             lua_dir_input,
             output_path,
-            domain_scope: prefs.domain_scope,
+            domain_scope: DomainScope::ScannedOnly,
             qnum: DEFAULT_STRAT_QNUM,
             fwmark: DEFAULT_DESYNC_FWMARK,
             status: FinderStatus::Idle,
@@ -138,7 +138,37 @@ impl FinderState
             cover: Vec::new(),
             logs: VecDeque::new(),
             hover: FinderHoverState::default(),
+        };
+        state.apply_prefs(prefs);
+        state
+    }
+
+    /// Extracts persistent scan preferences into a [`FinderPrefs`] snapshot.
+    pub fn to_prefs(&self) -> FinderPrefs
+    {
+        FinderPrefs {
+            proto_http: self.proto_http,
+            proto_tls12: self.proto_tls12,
+            proto_tls13: self.proto_tls13,
+            proto_http3: self.proto_http3,
+            ip_mode: self.ip_mode,
+            level: self.level,
+            stop_on_first: self.stop_on_first,
+            domain_scope: self.domain_scope,
         }
+    }
+
+    /// Applies persisted [`FinderPrefs`] fields onto this [`FinderState`].
+    pub fn apply_prefs(&mut self, prefs: FinderPrefs)
+    {
+        self.proto_http = prefs.proto_http;
+        self.proto_tls12 = prefs.proto_tls12;
+        self.proto_tls13 = prefs.proto_tls13;
+        self.proto_http3 = prefs.proto_http3;
+        self.ip_mode = prefs.ip_mode;
+        self.level = prefs.level;
+        self.stop_on_first = prefs.stop_on_first;
+        self.domain_scope = prefs.domain_scope;
     }
 }
 

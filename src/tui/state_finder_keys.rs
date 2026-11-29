@@ -393,6 +393,45 @@ impl AppState
         AppAction::None
     }
 
+    /// Returns a mutable reference to the focused Tab 1 boolean toggle, if any.
+    fn focused_bool_mut(&mut self) -> Option<&mut bool>
+    {
+        match self.focused_field()
+        {
+            FinderField::ProtoHttp => Some(
+                &mut self
+                    .finder
+                    .proto_http,
+            ),
+            FinderField::ProtoTls12 => Some(
+                &mut self
+                    .finder
+                    .proto_tls12,
+            ),
+            FinderField::ProtoTls13 => Some(
+                &mut self
+                    .finder
+                    .proto_tls13,
+            ),
+            FinderField::ProtoHttp3 => Some(
+                &mut self
+                    .finder
+                    .proto_http3,
+            ),
+            FinderField::StopOnFirst => Some(
+                &mut self
+                    .finder
+                    .stop_on_first,
+            ),
+            FinderField::NoNft => Some(
+                &mut self
+                    .finder
+                    .no_nft,
+            ),
+            _ => None,
+        }
+    }
+
     /// Toggles the focused Strategy Finder option or enters text-editing mode for text fields.
     pub(crate) fn activate_focused_finder_field(&mut self)
     {
@@ -411,43 +450,20 @@ impl AppState
                     .to_owned();
             return;
         }
+        if let Some(flag) = self.focused_bool_mut()
+        {
+            *flag = !*flag;
+            return;
+        }
         match self.focused_field()
         {
-            FinderField::ProtoHttp =>
-            {
-                self.finder
-                    .proto_http = !self
-                    .finder
-                    .proto_http
-            }
-            FinderField::ProtoTls12 =>
-            {
-                self.finder
-                    .proto_tls12 = !self
-                    .finder
-                    .proto_tls12
-            }
-            FinderField::ProtoTls13 =>
-            {
-                self.finder
-                    .proto_tls13 = !self
-                    .finder
-                    .proto_tls13
-            }
-            FinderField::ProtoHttp3 =>
-            {
-                self.finder
-                    .proto_http3 = !self
-                    .finder
-                    .proto_http3
-            }
             FinderField::IpMode =>
             {
                 self.finder
                     .ip_mode = self
                     .finder
                     .ip_mode
-                    .next()
+                    .next();
             }
             FinderField::Level =>
             {
@@ -461,27 +477,13 @@ impl AppState
                     ScanLevel::Force => ScanLevel::Quick,
                 };
             }
-            FinderField::StopOnFirst =>
-            {
-                self.finder
-                    .stop_on_first = !self
-                    .finder
-                    .stop_on_first
-            }
-            FinderField::NoNft =>
-            {
-                self.finder
-                    .no_nft = !self
-                    .finder
-                    .no_nft
-            }
             FinderField::DomainScope =>
             {
                 self.finder
                     .domain_scope = self
                     .finder
                     .domain_scope
-                    .next()
+                    .next();
             }
             _ =>
             {}

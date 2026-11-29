@@ -14,8 +14,8 @@ use std::thread::{self, JoinHandle};
 #[cfg(any(target_os = "linux", windows))]
 use std::time::Duration;
 
-/// Configuration models parsed for live scanning and live `nfqws2` execution.
-use crate::config::{AppConfig, LuaInitEntry};
+/// Configuration model parsed for live `nfqws2` execution.
+use crate::config::AppConfig;
 /// Core stateful DPI desync engine and packet loop bound by Tab 2.
 #[cfg(any(target_os = "linux", windows))]
 use crate::desync::DesyncEngine;
@@ -219,15 +219,7 @@ where
     let join = thread::Builder::new()
         .name("tui-strat-scan".to_owned())
         .spawn(move || {
-            let mut base_cfg = AppConfig { qnum, fwmark, ..AppConfig::default() };
-            base_cfg
-                .ipcache
-                .hostname = true;
-            base_cfg.lua_init = lua_scripts
-                .iter()
-                .cloned()
-                .map(LuaInitEntry::File)
-                .collect();
+            let base_cfg = crate::tools::build_scan_base_config(qnum, fwmark, &lua_scripts);
             let mut worker = match InProcessWorkerHandle::spawn(base_cfg, &NEVER_STOP)
             {
                 Ok(w) => w,

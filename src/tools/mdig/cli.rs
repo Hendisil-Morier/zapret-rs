@@ -20,6 +20,8 @@ use crate::tools::mdig::backend::{LibcResolver, MdigConfig};
 use crate::tools::mdig::dns::{MdigDnsError, build_dns_query, read_and_parse_dns_reply};
 /// `mdig` multi-threaded domain resolution worker pool and synchronized output writers.
 use crate::tools::mdig::resolver::{MdigOutputs, run_mdig_resolver};
+/// Shared CLI parser wrapper preserving `mdig`'s exit code `1` on flag errors.
+use crate::tools::multicall::parse_cli_or_exit;
 
 /// Command-line flags accepted by the `mdig` companion utility.
 #[derive(Debug, Parser)]
@@ -143,15 +145,10 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    let cli = match MdigCli::try_parse_from(args)
+    let cli = match parse_cli_or_exit::<MdigCli, _, _>(args, 1)
     {
         Ok(cli) => cli,
-        Err(err) =>
-        {
-            let is_err = err.use_stderr();
-            let _ = err.print();
-            return if is_err { ExitCode::from(1) } else { ExitCode::SUCCESS };
-        }
+        Err(code) => return code,
     };
 
     if cli.dns_parse_query

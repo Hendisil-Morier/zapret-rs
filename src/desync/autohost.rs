@@ -9,7 +9,7 @@ use std::path::Path;
 /// Single-thread reference counting for shared [`CtrackEntry`] and [`PacketSender`] handles.
 use std::rc::Rc;
 
-/// Profile thresholds and L7 protocol identifiers attached to failure debug entries.
+/// Profile thresholds, L7 protocol identifiers attached to failure entries.
 use crate::config::{DesyncProfile, L7Payload, L7Proto};
 /// Conntrack entry and frozen position snapshots checked by failure heuristics.
 use crate::conntrack::{CtrackEntry, CtrackPositions};
@@ -19,10 +19,10 @@ use crate::desync::auto_confirm::{AutoConfirmRequest, AutoConfirmWorker};
 use crate::desync::profile_state::ProfileRuntime;
 /// Source/destination IP extraction shared with `verdict`.
 use crate::desync::verdict::extract_endpoint_ip;
-/// Autohostlist failure counters, trigger predicates, and self-append helpers.
+/// Autohostlist failure counters, settings, trigger predicates, and self-append helpers.
 use crate::lists::{
-    AutoHostlistAction, AutoHostlistRecordCtx, check_tcp_incoming_trigger, check_tcp_retrans_trigger,
-    check_udp_trigger, record_autohost_failure, reset_autohost_failure,
+    AutoHostlistAction, AutoHostlistRecordCtx, AutoHostlistSettings, check_tcp_incoming_trigger,
+    check_tcp_retrans_trigger, check_udp_trigger, record_autohost_failure, reset_autohost_failure,
 };
 /// TCP protocol number, header base size, and `TH_RST` control flag constant.
 use crate::packet::constants::{IPPROTO_TCP, TCP_BASE_LEN, TH_RST};
@@ -222,12 +222,13 @@ pub(crate) fn handle_tcp_retrans_fail(
 }
 
 /// Evaluates incoming server TCP RST / HTTP 302-307 redirect failure triggers (`dpi_desync_tcp_packet_play`).
-pub(crate) fn handle_tcp_incoming_fail(
+/// Evaluates `eval` under the tracked `CtrackEntry` borrow when an autohostlist target is active.
+fn run_autohost_check<F>(
     ctrack: Option<&Rc<RefCell<CtrackEntry>>>,
-    dis: &DissectedPacket,
-    l7payload: L7Payload,
     target: Option<&AutohostFailTarget<'_>>,
-)
+    eval: F,
+) where
+    F: FnOnce(&mut CtrackEntry, &AutoHostlistSettings) -> Option<bool>,
 {
     let (Some(entry_rc), Some(tgt)) = (ctrack, target)
     else
@@ -242,20 +243,10 @@ pub(crate) fn handle_tcp_incoming_fail(
     {
         return;
     }
-    let Some(tcp) = &dis.tcp
-    else
-    {
-        return;
-    };
-
     let (trigger, hostname, host_is_ip, l7proto) = {
         let mut entry = entry_rc.borrow_mut();
-        let trigger = check_tcp_incoming_trigger(
+        let trigger = eval(
             &mut entry,
-            tcp.flags,
-            dis.payload
-                .as_deref(),
-            l7payload,
             &tgt.profile
                 .lists
                 .hostlist_auto_settings,
@@ -274,8 +265,32 @@ pub(crate) fn handle_tcp_incoming_fail(
             entry.l7proto,
         )
     };
-
     apply_autohost_outcome(tgt, hostname.as_deref(), host_is_ip, l7proto, trigger);
+}
+
+/// Evaluates incoming server->client TCP packets for DPI failure triggers and promotes failing hosts.
+pub(crate) fn handle_tcp_incoming_fail(
+    ctrack: Option<&Rc<RefCell<CtrackEntry>>>,
+    dis: &DissectedPacket,
+    l7payload: L7Payload,
+    target: Option<&AutohostFailTarget<'_>>,
+)
+{
+    let Some(tcp) = &dis.tcp
+    else
+    {
+        return;
+    };
+    run_autohost_check(ctrack, target, |entry, settings| {
+        check_tcp_incoming_trigger(
+            entry,
+            tcp.flags,
+            dis.payload
+                .as_deref(),
+            l7payload,
+            settings,
+        )
+    });
 }
 
 /// Evaluates unidirectional UDP packet thresholds for autohostlist promotion (`process_udp_fail`).
@@ -285,48 +300,12 @@ pub(crate) fn handle_udp_fail(
     target: Option<&AutohostFailTarget<'_>>,
 )
 {
-    let (Some(entry_rc), Some(tgt)) = (ctrack, target)
-    else
-    {
-        return;
-    };
-    if tgt.server
-        || tgt
-            .runtime
-            .autolist
-            .is_none()
-    {
-        return;
-    }
-
-    let (trigger, hostname, host_is_ip, l7proto) = {
-        let mut entry = entry_rc.borrow_mut();
+    run_autohost_check(ctrack, target, |entry, settings| {
         let snapshot = tpos_override
             .copied()
             .unwrap_or(entry.pos);
-        let trigger = check_udp_trigger(
-            &mut entry,
-            &snapshot,
-            &tgt.profile
-                .lists
-                .hostlist_auto_settings,
-        );
-        (
-            trigger,
-            trigger
-                .is_some()
-                .then(|| {
-                    entry
-                        .hostname
-                        .clone()
-                })
-                .flatten(),
-            entry.hostname_is_ip,
-            entry.l7proto,
-        )
-    };
-
-    apply_autohost_outcome(tgt, hostname.as_deref(), host_is_ip, l7proto, trigger);
+        check_udp_trigger(entry, &snapshot, settings)
+    });
 }
 
 /// Records an autohostlist failure against `target` and promotes `host` when threshold is reached.

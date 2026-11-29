@@ -15,8 +15,10 @@ use crate::tui::mouse_tabs::{
 use crate::tui::settings_actions::handle_settings_mouse;
 /// Application state mutated on click or wheel scroll.
 use crate::tui::state::AppState;
-/// Navigation and action enums reused by top-level mouse hit-testing.
-use crate::tui::types::{ActiveTab, AppAction, step_selection};
+/// Shared two-column layout splitter aligned with Tab 6 and Tab 7 renderers.
+use crate::tui::theme::split_banner_and_two_columns;
+/// Navigation, action, and visible-window helpers reused by mouse hit-testing.
+use crate::tui::types::{ActiveTab, AppAction, step_selection, visible_window};
 
 /// Maps a left click or wheel scroll event at `(mouse.column, mouse.row)` onto `state`.
 ///
@@ -278,4 +280,30 @@ pub(super) fn scroll_log_n(scroll: &mut u16, len: usize, dir: isize, steps: u16)
     {
         scroll.saturating_sub(steps)
     };
+}
+
+/// Maps a list/table body click at `pos_y` through `visible_window` (`header_rows` top rows skipped).
+pub(crate) fn click_windowed_row(pos_y: u16, rect: Rect, header_rows: u16, len: usize, selected: &mut usize)
+{
+    if len == 0 || pos_y < rect.y + header_rows || pos_y + 1 >= rect.bottom()
+    {
+        return;
+    }
+    let capacity = usize::from(
+        rect.height
+            .saturating_sub(header_rows + 1),
+    )
+    .max(1);
+    let (start, end) = visible_window(len, *selected, capacity);
+    let idx = start + usize::from(pos_y - (rect.y + header_rows));
+    if idx < end
+    {
+        *selected = idx;
+    }
+}
+
+/// Splits a 3-row header + two-column body layout (`[left_pct, right_pct]`) matching Tab 6/7 panes.
+pub(crate) fn split_header_and_columns(body: Rect, left_pct: u16, right_pct: u16) -> [Rect; 2]
+{
+    split_banner_and_two_columns(body, left_pct, right_pct).1
 }

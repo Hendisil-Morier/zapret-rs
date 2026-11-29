@@ -18,12 +18,9 @@ use std::time::Duration;
 /// CLI arguments, config resolution, and Lua startup entry variants.
 use crate::config::{AppConfig, CliArgs, LuaInitEntry, resolve_config};
 /// Unix control socket server, telemetry hub, and directory helpers.
-use crate::control::{
-    ControlServer, ControlServerConfig, DaemonStatusMeta, TelemetryHub, prepare_control_socket_dir,
-    resolve_control_socket_path,
-};
+use crate::control::{ControlServer, TelemetryHub, prepare_control_socket_dir, resolve_control_socket_path};
 /// Core stateful DPI desync engine, list-file validation, and control command/reload helpers.
-use crate::desync::{DesyncEngine, collect_profile_names, drain_hub_commands, verify_config_list_files};
+use crate::desync::{DesyncEngine, drain_hub_commands, verify_config_list_files};
 /// Linux NFQUEUE interception listener and configuration.
 use crate::intercepter::{QueueCatcher, QueueConfig};
 /// Packet sender trait, Linux raw socket sender, and socket error variants.
@@ -33,19 +30,17 @@ use crate::runtime::{
     PidFileGuard, apply_chdir, daemonize, drop_privileges_for, install_signal_handlers, prepare_writable_dir,
     quit_flag, resolve_identity, retain_net_capabilities_for, take_reload_requested,
 };
-/// Shared packet counters and L3/L4/L7 packet record builder for control subscribers.
-use crate::telemetry::{PacketCounters, build_packet_record};
-/// Monotonic boottime clock, scheduled timer pool, and `--intercept=0` execution loop.
-use crate::timer::{TimerPool, boottime_ms, duration_until, run_no_intercept_callbacks};
+/// Shared daemon control, timer-loop, port-range, and packet-dispatch helpers.
+use crate::tools::daemon::common::{
+    collect_engine_port_ranges, dispatch_daemon_packet, run_engine_no_intercept_loop,
+    start_control_session_common, tick_engine_timers,
+};
 /// Shared daemon startup and event-loop error type.
 use crate::tools::daemon::error::DaemonError;
 /// OS-agnostic firewall handle and range-aware port collection helpers.
 use crate::tools::strat::firewall::{FirewallHandle, collect_config_port_ranges};
 /// Temporary `nftables` firewall guard backend used by `--nft`.
 use crate::tools::strat::nft::NftFirewallBackend;
-
-/// Maximum poll timeout when the control socket is active so commands execute promptly.
-const CONTROL_LOOP_TIMEOUT_CAP: Duration = Duration::from_millis(50);
 
 /// Checks that every `LuaInitEntry::File` script can be opened before `--dry-run` exits or loops begin.
 fn verify_lua_init_files(entries: &[LuaInitEntry]) -> Result<(), DaemonError>
@@ -115,28 +110,7 @@ fn next_loop_timeout(
 ) -> Option<Duration>
 {
     poll_signals_and_commands(engine, hub, config, config_dir, Some(fw_guard));
-    let now = boottime_ms();
-    let deadline = {
-        let eng = engine.borrow();
-        eng.runtime()
-            .do_gc(now);
-        TimerPool::run_expired(
-            eng.runtime()
-                .timer_pool(),
-            eng.runtime()
-                .lua(),
-            now,
-        )
-    };
-    let wait = duration_until(deadline, boottime_ms());
-    if hub.is_some()
-    {
-        Some(wait.map_or(CONTROL_LOOP_TIMEOUT_CAP, |d| d.min(CONTROL_LOOP_TIMEOUT_CAP)))
-    }
-    else
-    {
-        wait
-    }
+    tick_engine_timers(engine, hub.is_some())
 }
 
 /// Refreshes managed `zapret_strat_finder` ports non-interactively after a live `reload_config`.
@@ -147,13 +121,7 @@ fn refresh_auto_nft_ports(
     fw_guard: &mut Option<Box<dyn FirewallHandle>>,
 )
 {
-    let mut cfg = AppConfig { qnum, fwmark, ..AppConfig::default() };
-    cfg.profiles = engine
-        .profiles()
-        .iter()
-        .map(|p| (**p).clone())
-        .collect();
-    let (tcp, udp) = collect_config_port_ranges(&cfg);
+    let (tcp, udp) = collect_engine_port_ranges(qnum, fwmark, engine);
     match NftFirewallBackend::default().install_ranges_non_interactive(qnum, fwmark, &tcp, &udp)
     {
         Ok(new_guard) =>
@@ -217,30 +185,18 @@ fn start_control_session(
     {
         return Ok((None, None));
     };
-    let meta = DaemonStatusMeta {
-        version: env!("CARGO_PKG_VERSION").to_owned(),
-        pid: std::process::id(),
-        qnum: config.qnum,
-        fwmark: config.fwmark,
-        intercept: config.intercept,
-        profile_names: collect_profile_names(engine.profiles()),
-        config_path: config_path.map(|p| {
-            p.display()
-                .to_string()
-        }),
-    };
-    let hub = TelemetryHub::new(Arc::new(PacketCounters::default()), meta, config.control_pass_sample);
-    let srv_cfg = ControlServerConfig::new(path.to_path_buf(), env!("CARGO_PKG_VERSION"));
-    let srv = ControlServer::start(srv_cfg, Arc::clone(&hub))?;
+    let (hub, srv) = start_control_session_common(path, config, engine, config_path)?;
     if config.debug
+        && let Some(ref server) = srv
     {
         eprintln!(
             "nfqws2: control socket listening at {}",
-            srv.socket_path()
+            server
+                .socket_path()
                 .display()
         );
     }
-    Ok((Some(hub), Some(srv)))
+    Ok((hub, srv))
 }
 
 /// Runs the Linux no-intercept event loop driving timers, signals, and control-socket commands.
@@ -255,39 +211,9 @@ fn run_linux_no_intercept_loop(
 {
     prepare_daemon_runtime(config, pid_guard)?;
     let (hub, srv) = start_control_session(control_socket_path, config, &engine.borrow(), config_path)?;
-    run_no_intercept_callbacks(
-        quit_flag(),
-        || poll_signals_and_commands(engine, hub.as_deref(), config, config_dir, None),
-        || {
-            engine
-                .borrow()
-                .runtime()
-                .timer_pool()
-                .borrow()
-                .is_empty()
-        },
-        || {
-            engine
-                .borrow()
-                .runtime()
-                .timer_pool()
-                .borrow_mut()
-                .next_deadline_ms()
-        },
-        || {
-            let eng = engine.borrow();
-            let now = boottime_ms();
-            eng.runtime()
-                .do_gc(now);
-            TimerPool::run_expired(
-                eng.runtime()
-                    .timer_pool(),
-                eng.runtime()
-                    .lua(),
-                now,
-            )
-        },
-    );
+    run_engine_no_intercept_loop(engine, || {
+        poll_signals_and_commands(engine, hub.as_deref(), config, config_dir, None);
+    });
     if let Some(ctrl) = srv
     {
         ctrl.shutdown();
@@ -313,28 +239,7 @@ fn run_linux_intercept_loop(
     let loop_result = catcher.run_until(
         quit_flag(),
         || next_loop_timeout(engine, hub.as_deref(), config, config_dir, &mut fw_guard),
-        |pkt| {
-            if let Some(ref active_hub) = hub
-            {
-                let (decision, outcome) = engine
-                    .borrow()
-                    .process_packet_traced(pkt);
-                let (seq, verdict) = active_hub
-                    .counters()
-                    .record_outcome(&outcome);
-                if active_hub.should_publish(verdict)
-                {
-                    active_hub.publish_packet(build_packet_record(seq, pkt, &outcome));
-                }
-                decision
-            }
-            else
-            {
-                engine
-                    .borrow()
-                    .process_packet(pkt)
-            }
-        },
+        |pkt| dispatch_daemon_packet(engine, hub.as_deref(), pkt),
     );
     drop(fw_guard);
     if let Some(ctrl) = srv

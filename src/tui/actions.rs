@@ -167,27 +167,51 @@ pub(crate) fn poll_pending_scan(
     }
 }
 
+/// Runs a privileged network operation (`start_finder_scan` / `start_live_daemon`), opening caps or `sudo` modals cleanly.
+fn run_with_caps_and_sudo<T, S>(
+    state: &mut AppState,
+    caps_action: PostCapsAction,
+    sudo_purpose: ModalPurpose,
+    starter: S,
+) -> Option<Result<T, String>>
+where
+    S: FnOnce(
+        &mut AppState,
+        &mut dyn FnMut(u16, u32, &[u16], &[u16]) -> std::io::Result<Box<dyn crate::tools::FirewallHandle>>,
+    ) -> Result<T, String>,
+{
+    if !state
+        .status
+        .has_net_caps
+    {
+        state.open_caps_modal_for(Some(caps_action));
+        return None;
+    }
+    let mut need_sudo = false;
+    let res = starter(state, &mut |q, m, t, u| install_nft_non_interactive(q, m, t, u, &mut need_sudo));
+    if need_sudo
+    {
+        let preview = format!("sudo nft -f -  (table inet {STRAT_FINDER_NFT_TABLE})");
+        state.modal = Some(AuthModal::open(sudo_purpose, preview));
+        return None;
+    }
+    Some(res)
+}
+
 /// Attempts to start a strategy scan; opens the floating auth modal if caps or `sudo` auth are missing.
 ///
 /// If `has_net_caps` is unset, opens the capability grant modal with `PostCapsAction::StartScan`
 /// so the scan is retried automatically after `setcap` succeeds.
 pub(crate) fn try_start_scan(state: &mut AppState, active_scan: &mut Option<ActiveScan>)
 {
-    if !state
-        .status
-        .has_net_caps
+    let Some(res) =
+        run_with_caps_and_sudo(state, PostCapsAction::StartScan, ModalPurpose::SudoForScan, |s, f| {
+            start_finder_scan(s, f)
+        })
+    else
     {
-        state.open_caps_modal_for(Some(PostCapsAction::StartScan));
         return;
-    }
-    let mut need_sudo = false;
-    let res = start_finder_scan(state, |q, m, t, u| install_nft_non_interactive(q, m, t, u, &mut need_sudo));
-    if need_sudo
-    {
-        let preview = format!("sudo nft -f -  (table inet {STRAT_FINDER_NFT_TABLE})");
-        state.modal = Some(AuthModal::open(ModalPurpose::SudoForScan, preview));
-        return;
-    }
+    };
     match res
     {
         Ok(scan) =>
@@ -248,21 +272,14 @@ pub(crate) fn try_start_or_attach(state: &mut AppState, session_tab2: &mut Optio
 /// so the launch is retried automatically after `setcap` succeeds.
 fn try_start_local_daemon(state: &mut AppState, session_tab2: &mut Option<Tab2Session>)
 {
-    if !state
-        .status
-        .has_net_caps
+    let Some(res) =
+        run_with_caps_and_sudo(state, PostCapsAction::StartDaemon, ModalPurpose::SudoForDaemon, |s, f| {
+            start_live_daemon(s, f)
+        })
+    else
     {
-        state.open_caps_modal_for(Some(PostCapsAction::StartDaemon));
         return;
-    }
-    let mut need_sudo = false;
-    let res = start_live_daemon(state, |q, m, t, u| install_nft_non_interactive(q, m, t, u, &mut need_sudo));
-    if need_sudo
-    {
-        let preview = format!("sudo nft -f -  (table inet {STRAT_FINDER_NFT_TABLE})");
-        state.modal = Some(AuthModal::open(ModalPurpose::SudoForDaemon, preview));
-        return;
-    }
+    };
     match res
     {
         Ok(daemon) => *session_tab2 = Some(Tab2Session::Local(daemon)),
