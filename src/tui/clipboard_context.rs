@@ -398,7 +398,7 @@ fn paste_into_finder(state: &mut AppState, clean: &str) -> bool
     state
         .finder
         .text_cursor = new_cursor;
-    state.dismiss_finder_hover();
+    state.reset_hint();
     state.status_banner = "Pasted into field.".to_owned();
     true
 }

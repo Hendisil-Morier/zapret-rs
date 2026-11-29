@@ -1,14 +1,14 @@
 //! Tab 1 Strategy Finder key handling, scan configuration builder, and event application.
 
-/// Default probe timeout and clock instant for focus-dwell help popups.
-use std::time::{Duration, Instant};
+/// Default probe timeout for Strategy Finder candidate requests.
+use std::time::Duration;
 
 /// Strategy catalog, active OS firewall backend, scan settings, and domain normalization.
 use crate::tools::{ProbeProtocol, ScanConfig, active_firewall_backend, normalize_domain};
 /// Application state updated by Strategy Finder actions and worker progress events.
 use crate::tui::state::AppState;
-/// Navigation, dwell delay, panel focus, and background scan event types.
-use crate::tui::types::{ActiveTab, FINDER_HOVER_DELAY, FinderFocus, FinderStatus, ScanUiEvent};
+/// Background scan lifecycle status and event stream variants.
+use crate::tui::types::{FinderStatus, ScanUiEvent};
 
 impl AppState
 {
@@ -211,70 +211,6 @@ impl AppState
                 self.status_banner = format!("Scan error: {err}");
                 self.push_finder_log(format!("[error] {err}"));
             }
-        }
-    }
-
-    /// Hides the option tooltip and restarts the 1-second dwell timer from now.
-    pub fn reset_finder_hover(&mut self)
-    {
-        self.finder
-            .hover
-            .open = false;
-        self.finder
-            .hover
-            .since = Some(Instant::now());
-        self.reset_hint();
-    }
-
-    /// Hides the option tooltip and pauses the dwell timer until the user interacts again.
-    pub fn dismiss_finder_hover(&mut self)
-    {
-        self.finder
-            .hover
-            .open = false;
-        self.finder
-            .hover
-            .since = None;
-    }
-
-    /// Opens the Tab 1 option explanation popup once focus rests idle for [`FINDER_HOVER_DELAY`].
-    pub fn poll_finder_hover(&mut self, now: Instant)
-    {
-        if self.tab != ActiveTab::Finder
-            || self
-                .focus
-                .finder
-                != FinderFocus::Setup
-            || self
-                .modal
-                .is_some()
-            || self.help_open
-            || self
-                .finder
-                .editing_text
-            || self
-                .finder
-                .status
-                == FinderStatus::Scanning
-        {
-            self.finder
-                .hover
-                .open = false;
-            return;
-        }
-        if !self
-            .finder
-            .hover
-            .open
-            && let Some(since) = self
-                .finder
-                .hover
-                .since
-            && now.saturating_duration_since(since) >= FINDER_HOVER_DELAY
-        {
-            self.finder
-                .hover
-                .open = true;
         }
     }
 }

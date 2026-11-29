@@ -108,7 +108,6 @@ pub(crate) const KEYBIND_ENTRIES: &[KeybindEntrySpec] = kb_specs!(
     finder.stop_scan,
     finder.save_toml,
     finder.open_run_tab,
-    finder.dismiss_hover,
     run.start_stop,
     run.stop_or_detach,
     run.restart,

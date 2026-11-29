@@ -57,7 +57,7 @@ pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent, area: Rect) -
         if is_left
         {
             state.help_open = false;
-            state.reset_finder_hover();
+            state.reset_hint();
         }
         return AppAction::None;
     }
@@ -225,7 +225,7 @@ fn handle_header_click(state: &mut AppState, col: u16, header_area: Rect)
             state
                 .finder
                 .editing_text = false;
-            state.reset_finder_hover();
+            state.reset_hint();
             return;
         }
         x = x.saturating_add(width + 1);
@@ -257,7 +257,7 @@ fn handle_footer_click(state: &mut AppState, col: u16, footer_area: Rect) -> App
     if (help_start..help_end).contains(&rel)
     {
         state.help_open = true;
-        state.dismiss_finder_hover();
+        state.reset_hint();
         return AppAction::None;
     }
     let banner_start = help_end + 5;

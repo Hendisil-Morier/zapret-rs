@@ -7,10 +7,10 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 /// Headless in-memory `ratatui` terminal backend for deterministic UI rendering tests.
 use ratatui::{Terminal, backend::TestBackend, style::Color};
 
-/// TUI state, theme helpers, focus enums, and frame renderer under test.
+/// TUI state, theme helpers, focus enums, dwell delay, and frame renderer under test.
 use zapret_rs::tui::{
-    ActiveTab, AppState, FinderField, Theme, draw_app, theme,
-    types::{ConfigFocus, FINDER_HOVER_DELAY, FinderFocus, RunFocus},
+    ActiveTab, AppState, DEFAULT_HINT_DWELL_MS, FinderField, Theme, draw_app, theme,
+    types::{ConfigFocus, FinderFocus, RunFocus},
 };
 
 /// Creates a plain unmodified [`KeyEvent`] for `code`.
@@ -204,72 +204,64 @@ fn theme_syntax_highlighters_and_buffer_palette_apply_distinct_colors()
 #[test]
 fn finder_option_tooltip_opens_after_one_second_dwell_and_resets_on_navigation()
 {
+    let delay = std::time::Duration::from_millis(DEFAULT_HINT_DWELL_MS);
     let mut state = AppState::new(None, None, false);
     let t0 = state
-        .finder
-        .hover
+        .hints
         .since
         .expect("initial hover timestamp armed");
-    state.poll_finder_hover(t0);
+    state.poll_hint(t0);
     assert!(
         !state
-            .finder
-            .hover
-            .open,
+            .hints
+            .visible,
         "tooltip must stay closed immediately"
     );
 
-    state.poll_finder_hover(t0 + FINDER_HOVER_DELAY);
+    state.poll_hint(t0 + delay);
     assert!(
         state
-            .finder
-            .hover
-            .open,
+            .hints
+            .visible,
         "tooltip must open after 1s dwell"
     );
     let first_popup = render_to_string(&state, 120, 32);
     assert!(first_popup.contains("? Target Domains"));
-    assert!(first_popup.contains("[Esc] hide"));
+    assert!(first_popup.contains("[Esc] Hide"));
 
     // Navigating down closes the tooltip immediately and re-arms the 1s timer on the next option.
     state.handle_key(key(KeyCode::Down));
     assert_eq!(state.focused_field(), FinderField::ProtoHttp);
     assert!(
         !state
-            .finder
-            .hover
-            .open
+            .hints
+            .visible
     );
     let t1 = state
-        .finder
-        .hover
+        .hints
         .since
         .expect("hover re-armed on move");
-    state.poll_finder_hover(t1 + FINDER_HOVER_DELAY);
+    state.poll_hint(t1 + delay);
     let second_popup = render_to_string(&state, 120, 32);
     assert!(second_popup.contains("? HTTP (TCP 80)"));
 
-    // Pressing Esc dismisses the tooltip and pauses re-opening until further interaction.
+    // Pressing Esc hides hints for the session and suppresses dwell reopening until restored.
     state.handle_key(key(KeyCode::Esc));
     assert!(
         !state
-            .finder
-            .hover
-            .open
+            .hints
+            .visible
     );
     assert!(
         state
-            .finder
-            .hover
-            .since
-            .is_none()
+            .hints
+            .session_muted
     );
-    state.poll_finder_hover(t1 + FINDER_HOVER_DELAY * 5);
+    state.poll_hint(t1 + delay * 5);
     assert!(
         !state
-            .finder
-            .hover
-            .open
+            .hints
+            .visible
     );
 }
 

@@ -324,4 +324,21 @@ impl HintState
                 .mode
                 == HintsMode::Auto
     }
+
+    /// Returns `true` while an automatic dwell countdown is armed and awaiting trigger.
+    pub(crate) fn has_pending_dwell(&self) -> bool
+    {
+        !self.visible
+            && self.should_arm_auto()
+            && self
+                .since
+                .is_some()
+            && self
+                .target
+                .is_some_and(|id| {
+                    !self
+                        .prefs
+                        .is_dismissed(id)
+                })
+    }
 }

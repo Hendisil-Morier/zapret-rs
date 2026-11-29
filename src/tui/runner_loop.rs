@@ -68,10 +68,6 @@ pub(crate) struct TuiSessionHandles
 /// Polls active background workers and periodic tab refreshes once per UI tick; returns `true` on state change.
 pub(crate) fn tick_tui_workers(state: &mut AppState, rt: &mut TuiSessionHandles) -> bool
 {
-    let prev_hover = state
-        .finder
-        .hover
-        .open;
     let prev_hint = (
         state
             .hints
@@ -112,15 +108,9 @@ pub(crate) fn tick_tui_workers(state: &mut AppState, rt: &mut TuiSessionHandles)
     }
     poll_daemon_cycle(&mut rt.cycle, state, &mut rt.tab2_session);
     poll_speed_test(&mut rt.speed_job, state, &mut rt.tab2_session);
-    state.poll_finder_hover(Instant::now());
     state.poll_hint(Instant::now());
     status_updated
         || autolist_changed
-        || prev_hover
-            != state
-                .finder
-                .hover
-                .open
         || prev_hint
             != (
                 state
@@ -158,15 +148,9 @@ pub(crate) fn has_active_background_work(state: &AppState, rt: &TuiSessionHandle
             .status_probe
             .is_running()
         || state.tab == ActiveTab::Hostlist
-        || (state
-            .finder
-            .hover
-            .since
-            .is_some()
-            && !state
-                .finder
-                .hover
-                .open)
+        || state
+            .hints
+            .has_pending_dwell()
 }
 
 /// Dispatches one terminal event and returns `(quit_requested, redraw_needed)`.

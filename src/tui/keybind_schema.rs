@@ -253,8 +253,6 @@ keybind_section! {
         save_toml: save_toml = ["s"],
         /// Jumps to Tab 2 (`Run`) with the active configuration ready.
         open_run_tab: open_run_tab = ["a"],
-        /// Dismisses the floating Strategy Finder option tooltip.
-        dismiss_hover: dismiss_hover = ["Esc"],
     }
 }
 

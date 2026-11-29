@@ -293,14 +293,8 @@ impl AppState
             return false;
         }
         let target = active_hint_id(self);
-        let opened = self
-            .hints
-            .toggle(target, Instant::now());
-        if opened
-        {
-            self.dismiss_finder_hover();
-        }
-        opened
+        self.hints
+            .toggle(target, Instant::now())
     }
 
     /// Handles `Esc`, permanent dismiss (`D`), or toggle key presses while a hint popup is visible.
@@ -314,15 +308,8 @@ impl AppState
             return None;
         }
         if key.code == KeyCode::Esc
-            || (self.tab == ActiveTab::Finder
-                && self
-                    .keybinds
-                    .finder
-                    .dismiss_hover
-                    .contains(key))
         {
             self.dismiss_hint_for_session();
-            self.dismiss_finder_hover();
             return Some(AppAction::None);
         }
         if self
@@ -332,7 +319,6 @@ impl AppState
             .contains(key)
         {
             self.dismiss_hint_forever();
-            self.dismiss_finder_hover();
             return Some(AppAction::SaveHintsPrefs);
         }
         if self

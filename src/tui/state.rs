@@ -308,7 +308,7 @@ impl AppState
                             .pending_merge = None;
                         self.status_banner = "Kept new scan config only (press 's' to save).".to_owned();
                     }
-                    self.reset_finder_hover();
+                    self.reset_hint();
                     AppAction::None
                 }
                 ModalKeyResult::Submit if purpose == ModalPurpose::ConfirmSpeedTest =>
@@ -328,7 +328,7 @@ impl AppState
                         self.set_active_toml(prev);
                     }
                     self.status_banner = "Kept existing config (discarded new scan).".to_owned();
-                    self.reset_finder_hover();
+                    self.reset_hint();
                     AppAction::None
                 }
             };
@@ -370,7 +370,7 @@ impl AppState
                     .contains(key)
             {
                 self.help_open = false;
-                self.reset_finder_hover();
+                self.reset_hint();
             }
             return AppAction::None;
         }

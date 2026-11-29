@@ -65,7 +65,7 @@ pub(super) fn handle_finder_mouse(
                         state
                             .finder
                             .editing_text = false;
-                        state.reset_finder_hover();
+                        state.reset_hint();
                     }
                 }
                 else
@@ -93,7 +93,7 @@ pub(super) fn handle_finder_mouse(
         state
             .focus
             .finder = FinderFocus::Results;
-        state.reset_finder_hover();
+        state.reset_hint();
         if let Some(dir) = scroll_dir
         {
             state
@@ -140,7 +140,7 @@ pub(super) fn handle_finder_mouse(
         state
             .focus
             .finder = FinderFocus::Log;
-        state.reset_finder_hover();
+        state.reset_hint();
         if let Some(dir) = scroll_dir
         {
             scroll_log_n(

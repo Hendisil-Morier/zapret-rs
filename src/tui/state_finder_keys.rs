@@ -41,7 +41,7 @@ impl AppState
         };
         self.finder
             .text_scroll = 0;
-        self.reset_finder_hover();
+        self.reset_hint();
     }
 
     /// Handles vertical/page navigation for whichever Tab 1 panel currently owns focus.
@@ -125,7 +125,7 @@ impl AppState
                         self.finder
                             .text_scroll = cap;
                     }
-                    self.reset_finder_hover();
+                    self.reset_hint();
                     true
                 }
                 else
@@ -240,7 +240,7 @@ impl AppState
             self.finder
                 .editing_text = false;
             self.status_banner = "Field updated.".to_owned();
-            self.reset_finder_hover();
+            self.reset_hint();
             return AppAction::None;
         }
         let pos = self
@@ -251,7 +251,7 @@ impl AppState
         {
             self.finder
                 .editing_text = false;
-            self.reset_finder_hover();
+            self.reset_hint();
             return AppAction::None;
         };
         let next_cursor = match code
@@ -387,19 +387,6 @@ impl AppState
             .keybinds
             .finder;
         if self
-            .finder
-            .status
-            != FinderStatus::Scanning
-            && self
-                .finder
-                .hover
-                .open
-            && f.dismiss_hover
-                .contains(key)
-        {
-            self.dismiss_finder_hover();
-        }
-        else if self
             .focus
             .finder
             == FinderFocus::Setup
@@ -430,7 +417,7 @@ impl AppState
             && f.start_scan
                 .contains(key)
         {
-            self.dismiss_finder_hover();
+            self.reset_hint();
             return AppAction::StartScan;
         }
         else if self
@@ -446,7 +433,7 @@ impl AppState
             .save_toml
             .contains(key)
         {
-            self.dismiss_finder_hover();
+            self.reset_hint();
             return AppAction::SaveConfig;
         }
         else if f
@@ -468,7 +455,7 @@ impl AppState
                     .run
                     .start_stop
                     .primary_label();
-                self.reset_finder_hover();
+                self.reset_hint();
                 self.status_banner = format!(
                     "Active config ready on Run tab. Press '{start_lbl}' to start {}.",
                     crate::tui::tabs::ENGINE_LABEL
@@ -520,7 +507,7 @@ impl AppState
     /// Toggles the focused Strategy Finder option or enters text-editing mode for text fields.
     pub(crate) fn activate_focused_finder_field(&mut self)
     {
-        self.reset_finder_hover();
+        self.reset_hint();
         if let Some(len) = self
             .focused_text_buf_mut()
             .map(|buf| buf.len())
@@ -529,7 +516,6 @@ impl AppState
                 .editing_text = true;
             self.finder
                 .text_cursor = len;
-            self.dismiss_finder_hover();
             self.status_banner =
                 "Editing field: Left/Right move cursor, Home/End jump, Del deletes forward, Enter/Esc done."
                     .to_owned();
