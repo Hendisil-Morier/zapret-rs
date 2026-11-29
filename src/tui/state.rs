@@ -16,6 +16,10 @@ use crate::tui::app_config::{FinderPrefs, ResolvedAppConfig, default_app_config_
 use crate::tui::app_config_save::save_finder_prefs_only;
 /// Application clipboard shortcut detector mapping `Ctrl+v` / `Ctrl+y` cleanly before mode dispatch.
 use crate::tui::clipboard_context::has_paste_target;
+/// Compiled and user-overridden contextual hint copy catalog.
+use crate::tui::hints::HintCatalog;
+/// Runtime contextual hint state and `[hints]` preferences from `config.toml`.
+use crate::tui::hints_state::{HintState, HintsPrefs};
 /// Tab 6 interactive Auto Hostlist and Blacklist manager state.
 use crate::tui::hostlist_tab::HostlistTabState;
 /// Live packet inspector state for Tab 2.
@@ -81,6 +85,8 @@ pub struct AppState
     pub hostlist: HostlistTabState,
     /// Tab 7 interactive `config.toml` settings, theme, and live keybinding manager state.
     pub settings: SettingsTabState,
+    /// Shared TUI-wide contextual hint visibility, dwell clock, and catalog state.
+    pub hints: HintState,
 }
 
 impl AppState
@@ -95,6 +101,7 @@ impl AppState
             no_nft,
             control_socket: None,
             finder: FinderPrefs::default(),
+            hints: HintsPrefs::default(),
             theme: Theme::neon(),
             keybinds: Keybinds::default(),
         };
@@ -104,6 +111,14 @@ impl AppState
     /// Builds TUI state from pre-resolved centralized `config.toml`, CLI overrides, and warnings.
     pub fn from_startup_config(resolved: ResolvedAppConfig, warning: Option<String>) -> Self
     {
+        let hints_override = resolved
+            .hints
+            .resolved_override_path(
+                resolved
+                    .app_config_path
+                    .parent(),
+            );
+        let (catalog, hints_warning) = HintCatalog::load_with_override(Some(&hints_override));
         let finder = FinderState::from_startup(
             resolved.nfqws2_config,
             resolved.lua_dir,
@@ -136,6 +151,7 @@ impl AppState
             status: StatusTabState::default(),
             hostlist: HostlistTabState::default(),
             settings: SettingsTabState::default(),
+            hints: HintState::from_startup(resolved.hints, catalog),
         };
         state
             .run
@@ -150,7 +166,7 @@ impl AppState
             state.set_active_toml(text);
             state.status_banner = format!("Loaded {}", cfg_path.display());
         }
-        if let Some(warn) = warning
+        if let Some(warn) = warning.or(hints_warning)
         {
             state.status_banner = warn;
         }
@@ -292,7 +308,7 @@ impl AppState
                             .pending_merge = None;
                         self.status_banner = "Kept new scan config only (press 's' to save).".to_owned();
                     }
-                    self.reset_finder_hover();
+                    self.reset_hint();
                     AppAction::None
                 }
                 ModalKeyResult::Submit if purpose == ModalPurpose::ConfirmSpeedTest =>
@@ -312,7 +328,7 @@ impl AppState
                         self.set_active_toml(prev);
                     }
                     self.status_banner = "Kept existing config (discarded new scan).".to_owned();
-                    self.reset_finder_hover();
+                    self.reset_hint();
                     AppAction::None
                 }
             };
@@ -354,7 +370,7 @@ impl AppState
                     .contains(key)
             {
                 self.help_open = false;
-                self.reset_finder_hover();
+                self.reset_hint();
             }
             return AppAction::None;
         }
@@ -384,6 +400,10 @@ impl AppState
                 .editing_option
         {
             return self.handle_settings_key(key);
+        }
+        if let Some(hint_act) = self.handle_active_hint_popup_key(key)
+        {
+            return hint_act;
         }
         if let Some(action) = self.handle_global_key(key)
         {

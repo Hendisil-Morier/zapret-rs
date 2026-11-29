@@ -44,13 +44,13 @@ The TUI has seven tabs (switch with `1`–`7`, or cycle with `H` / `L`):
 4. **Speed Test (`4`):** Measure connection speed before and after enabling your active bypass rules.
 5. **Status (`5`):** Inspect live operational health checks (`[OK]` / `[WARN]` / `[ERR]`) for privileges, packet driver (`WinDivert` or `NFQUEUE`/`nftables`), Lua scripts, `curl`, DNS resolver (`n` to cycle DoH/DNS presets, `a` to apply), config, daemon IPC, strategy scan, and speed test (`r` to refresh, `d` to export `zapret-rs-debug.txt`).
 6. **Hostlist (`6`):** Browse, search (`/`), add (`a`/`b`), remove directly (`d`/`Delete`), and move (`x`) domains or IPs between Auto Hostlist and Blacklist.
-7. **Settings (`7`):** Configure `~/.config/zapret-rs/config.toml` interactively — choose a theme preset, edit `nfqws2_config` / `lua_dir` / `control_socket`, toggle `no_nft`, live-rebind any global or per-tab keybinding (`Enter`), and save sparsely (`s`) while preserving comments and `import` entries.
+7. **Settings (`7`):** Configure `~/.config/zapret-rs/config.toml` interactively — choose a theme preset, edit `nfqws2_config` / `lua_dir` / `control_socket`, toggle `no_nft`, configure contextual hints (`Auto` / `Manual` / `Off`) and restore dismissed hints, live-rebind any global or per-tab keybinding (`Enter`), and save sparsely (`s`) while preserving comments and `import` entries.
 
-Press `?` at any time to see the keybindings for the current tab.
+Press `?` at any time to see the keybindings for the current tab, or `F1` to toggle contextual field hints (`Esc` hides hints for the current session; `D` hides the active hint permanently).
 
 ### Centralized TUI Settings (`config.toml`)
 
-User UI preferences (`nfqws2_config`, `[theme]`, `[keybinds.*]`, and modular `import = "./theme.toml"` fragments) live in `~/.config/zapret-rs/config.toml`, kept separate from generated DPI profiles in `nfqws2.toml`. Passing `--config <file>` auto-detects centralized `config.toml` vs. standalone `nfqws2.toml`, and `--nfqws2-config <path>` explicitly overrides the daemon profile path.
+User UI preferences (`nfqws2_config`, `[finder]`, `[hints]`, `[theme]`, `[keybinds.*]`, and modular `import = "./theme.toml"` fragments) live in `~/.config/zapret-rs/config.toml`, kept separate from generated DPI profiles in `nfqws2.toml`. Passing `--config <file>` auto-detects centralized `config.toml` vs. standalone `nfqws2.toml`, and `--nfqws2-config <path>` explicitly overrides the daemon profile path. Built-in hint descriptions compile from [`config/hints.toml`](config/hints.toml) and can be partially customized or translated in `~/.config/zapret-rs/hints.toml`.
 
 ## Command-Line Mode
 

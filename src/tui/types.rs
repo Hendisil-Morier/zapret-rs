@@ -1,8 +1,5 @@
 //! Data types, navigation enums, and worker events for the `zapret-rs` TUI.
 
-/// Timing primitives for tracking 1-second Strategy Finder focus dwell tooltips.
-use std::time::{Duration, Instant};
-
 /// Serialization support for preserving navigation state across seamless `setcap` restarts.
 use serde::{Deserialize, Serialize};
 
@@ -66,91 +63,6 @@ impl FinderField
     pub const fn is_text(self) -> bool
     {
         matches!(self, Self::Domains | Self::LuaDir | Self::OutputPath)
-    }
-
-    /// Returns a concise `(title, explanation)` pair displayed in the focus-dwell help popup.
-    pub const fn description(self) -> (&'static str, &'static str)
-    {
-        match self
-        {
-            Self::Domains => (
-                "Target Domains",
-                "Comma- or space-separated hostnames to test (e.g. example.com). Omit https:// and press Enter to edit. Use Left/Right arrows to move the cursor, Home/End to jump, Delete to remove the char under the cursor.",
-            ),
-            Self::ProtoHttp => (
-                "HTTP (TCP 80)",
-                "Probes plaintext HTTP on port 80 and searches HTTP DPI desync techniques such as methodeol or host splitting.",
-            ),
-            Self::ProtoTls12 => (
-                "TLS 1.2 (TCP 443)",
-                "Probes HTTPS TLS 1.2 ClientHello handshakes on TCP port 443 to find working SNI/record desync strategies.",
-            ),
-            Self::ProtoTls13 => (
-                "TLS 1.3 (TCP 443)",
-                "Probes HTTPS TLS 1.3 ClientHello handshakes on TCP port 443, including split and multidisorder variants.",
-            ),
-            Self::ProtoHttp3 => (
-                "HTTP/3 QUIC (UDP 443)",
-                "Probes HTTP/3 QUIC Initial packets on UDP port 443 when supported by curl, testing UDP DPI desync methods.",
-            ),
-            Self::IpMode => (
-                "IP Version",
-                "Cycles target address families between IPv4 (4), IPv6 (6), and dual-stack (46). Press Enter or Space to switch.",
-            ),
-            Self::Level => (
-                "Scan Level",
-                "Sets catalog depth: quick runs top strategies fast, standard widens variants, and force tries every strategy.",
-            ),
-            Self::StopOnFirst => (
-                "Stop On First",
-                "When checked ([x]), stops sweeping a target once one strategy works; uncheck ([ ]) to measure every candidate.",
-            ),
-            Self::NoNft => (
-                if cfg!(windows) { "Manual Filter" } else { "Manual nft (--no-nft)" },
-                if cfg!(windows)
-                {
-                    "When unchecked ([ ]), opens WinDivert packet interception automatically. Check ([x]) to skip filter setup during scans."
-                }
-                else
-                {
-                    "When unchecked ([ ]), installs temporary nftables queue rules automatically. Check ([x]) to supply rules yourself."
-                },
-            ),
-            Self::LuaDir => (
-                "Lua Directory",
-                "Folder containing zapret-lib.lua and zapret-antidpi.lua referenced by generated nfqws2.toml files.",
-            ),
-            Self::OutputPath => (
-                "Config Path",
-                "Destination nfqws2.toml path written on save ('s') and loaded by Tab 2 and Tab 3 (supports ~/ expansion).",
-            ),
-            Self::DomainScope => (
-                "Domain Scope",
-                "Scanned Only restricts profiles to listed domains; All Domains applies to all sites on those ports; Auto Hostlist learns blocked domains automatically.",
-            ),
-        }
-    }
-}
-
-/// Focus dwell duration on a Strategy Finder row before opening its explanation popup.
-pub const FINDER_HOVER_DELAY: Duration = Duration::from_secs(1);
-
-/// Tracks how long focus has rested on the active [`FinderField`] for contextual help display.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FinderHoverState
-{
-    /// Instant when focus settled on the current option (`None` while dismissed or paused).
-    pub since: Option<Instant>,
-    /// `true` while the floating explanation tooltip is visible on Tab 1.
-    pub open: bool,
-}
-
-impl Default for FinderHoverState
-{
-    /// Arms the 1-second hover timer on startup so resting on the initial option shows its hint.
-    fn default() -> Self
-    {
-        Self { since: Some(Instant::now()), open: false }
     }
 }
 
@@ -336,6 +248,8 @@ pub enum AppAction
     ReloadLists,
     /// Write sparse theme, keybind, and startup path changes to centralized `config.toml` from Tab 7.
     SaveAppConfig,
+    /// Persist sparse `[hints]` dismissals or mode updates to centralized `config.toml`.
+    SaveHintsPrefs,
     /// Reload centralized `config.toml` from disk in Tab 7 (`l`).
     ReloadAppConfig,
     /// Suspend the TUI to open centralized `config.toml` in `$VISUAL` / `$EDITOR` from Tab 7 (`e`).

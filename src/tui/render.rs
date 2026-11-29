@@ -9,6 +9,8 @@ use ratatui::{
     widgets::{Paragraph, Tabs},
 };
 
+/// Contextual TUI hint overlay renderer shared across all tabs.
+use crate::tui::hints_ui::draw_hint_popup;
 /// Live packet detail modal overlay renderer.
 use crate::tui::inspect_ui::draw_packet_detail_modal;
 /// Tab 3 Config & Diagnostics rendering helper.
@@ -56,6 +58,12 @@ pub fn draw_app(frame: &mut Frame, state: &AppState)
         ActiveTab::Settings => draw_settings_tab(frame, chunks[1], state),
     }
     draw_footer(frame, chunks[2], state);
+    if state
+        .hints
+        .visible
+    {
+        draw_hint_popup(frame, chunks[1], state);
+    }
     if state.tab == ActiveTab::Run
         && state
             .inspector

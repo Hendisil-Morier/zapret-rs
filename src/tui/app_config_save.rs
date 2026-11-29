@@ -9,6 +9,8 @@ use crate::tools::{default_output_config_path, detect_lua_dir, expand_tilde};
 use crate::tui::app_config::{FinderPrefs, ResolvedAppConfig, parse_app_config_str, save_app_config_to_path};
 /// Path expansion and imported fragment classification helpers.
 use crate::tui::app_config_import::resolve_import_path;
+/// Runtime contextual hint preferences serialized sparsely into `[hints]`.
+use crate::tui::hints_state::HintsPrefs;
 /// Keybinding schema compared against built-in defaults before serializing.
 use crate::tui::keybind_schema::Keybinds;
 /// Palette slot formatter and built-in baseline preset lookup.
@@ -63,11 +65,11 @@ fn serialize_toml_table<T: serde::Serialize + ?Sized>(value: &T) -> Option<toml:
         .cloned()
 }
 
-/// Builds a minimal `[finder]` TOML table containing only fields differing from defaults.
-pub(crate) fn sparse_finder_table(finder: &FinderPrefs) -> Option<toml::Table>
+/// Builds a minimal TOML table containing only fields of `value` differing from `T::default()`.
+pub(crate) fn sparse_diff_table<T: serde::Serialize + Default>(value: &T) -> Option<toml::Table>
 {
-    let cur = serialize_toml_table(finder)?;
-    let def = serialize_toml_table(&FinderPrefs::default())?;
+    let cur = serialize_toml_table(value)?;
+    let def = serialize_toml_table(&T::default())?;
     let mut out = toml::Table::new();
     for (k, v) in cur
     {
@@ -79,17 +81,20 @@ pub(crate) fn sparse_finder_table(finder: &FinderPrefs) -> Option<toml::Table>
     (!out.is_empty()).then_some(out)
 }
 
-/// Serializes `[finder]` wrapped under its section header when `finder` differs from defaults.
-fn format_finder_block(finder: &FinderPrefs) -> Result<Option<String>, String>
+/// Serializes `[section]` wrapped under its header when `value` differs from `T::default()`.
+fn format_sparse_section<T: serde::Serialize + Default>(
+    section: &str,
+    value: &T,
+) -> Result<Option<String>, String>
 {
-    let Some(tbl) = sparse_finder_table(finder)
+    let Some(tbl) = sparse_diff_table(value)
     else
     {
         return Ok(None);
     };
     let mut wrap = toml::Table::new();
-    wrap.insert("finder".to_owned(), toml::Value::Table(tbl));
-    let s = toml::to_string_pretty(&wrap).map_err(|e| format!("serialize [finder] failed: {e}"))?;
+    wrap.insert(section.to_owned(), toml::Value::Table(tbl));
+    let s = toml::to_string_pretty(&wrap).map_err(|e| format!("serialize [{section}] failed: {e}"))?;
     Ok(Some(
         s.trim_end()
             .to_owned(),
@@ -129,14 +134,24 @@ pub(crate) fn sparse_keybinds_table(keybinds: &Keybinds) -> Option<toml::Table>
     (!out.is_empty()).then_some(out)
 }
 
-/// Formats active settings concisely (omitting defaults, uncustomized keybinds, and default Finder prefs).
+/// Optional `[finder]` and `[hints]` preference sections passed into sparse config saves.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PersistentPrefs<'a>
+{
+    /// Tab 1 Finder options (`None` preserves existing `[finder]` on surgical updates).
+    pub finder: Option<&'a FinderPrefs>,
+    /// Contextual hint preferences (`None` preserves existing `[hints]` on surgical updates).
+    pub hints: Option<&'a HintsPrefs>,
+}
+
+/// Formats active settings concisely using grouped `[finder]` and `[hints]` preferences.
 #[allow(clippy::too_many_arguments)]
-pub fn render_sparse_app_config_with_finder(
+pub fn render_sparse_app_config_with_prefs(
     nfqws2_config: Option<&str>,
     lua_dir: Option<&str>,
     no_nft: bool,
     control_socket: Option<&Path>,
-    finder: Option<&FinderPrefs>,
+    prefs: PersistentPrefs<'_>,
     theme: Option<Theme>,
     import_path: Option<&str>,
     keybinds: &Keybinds,
@@ -174,10 +189,15 @@ pub fn render_sparse_app_config_with_finder(
             ),
         );
     }
-    if let Some(f) = finder
-        && let Some(tbl) = sparse_finder_table(f)
+    if let Some(f) = prefs.finder
+        && let Some(tbl) = sparse_diff_table(f)
     {
         root.insert("finder".to_owned(), toml::Value::Table(tbl));
+    }
+    if let Some(h) = prefs.hints
+        && let Some(tbl) = sparse_diff_table(h)
+    {
+        root.insert("hints".to_owned(), toml::Value::Table(tbl));
     }
     if let Some(t) = theme
     {
@@ -189,6 +209,31 @@ pub fn render_sparse_app_config_with_finder(
     }
     let body = toml::to_string_pretty(&root).map_err(|err| format!("serialize config.toml failed: {err}"))?;
     Ok(format!("{SPARSE_HEADER}{body}"))
+}
+
+/// Formats active settings concisely (omitting defaults, uncustomized keybinds, and default Finder prefs).
+#[allow(clippy::too_many_arguments)]
+pub fn render_sparse_app_config_with_finder(
+    nfqws2_config: Option<&str>,
+    lua_dir: Option<&str>,
+    no_nft: bool,
+    control_socket: Option<&Path>,
+    finder: Option<&FinderPrefs>,
+    theme: Option<Theme>,
+    import_path: Option<&str>,
+    keybinds: &Keybinds,
+) -> Result<String, String>
+{
+    render_sparse_app_config_with_prefs(
+        nfqws2_config,
+        lua_dir,
+        no_nft,
+        control_socket,
+        PersistentPrefs { finder, hints: None },
+        theme,
+        import_path,
+        keybinds,
+    )
 }
 
 /// Formats active settings concisely (omitting defaults and uncustomized keybinds).
@@ -260,15 +305,15 @@ pub fn ensure_default_app_config_file(resolved: &ResolvedAppConfig, active_lua_d
         .err()
 }
 
-/// Saves Tab 7 settings sparsely (preserving `[finder]` unless `finder` is passed explicitly).
+/// Saves Tab 7 settings sparsely (preserving omitted `[finder]` / `[hints]` sections unless passed).
 #[allow(clippy::too_many_arguments)]
-pub fn save_settings_surgically_with_finder(
+pub fn save_settings_surgically_with_prefs(
     app_cfg_path: &Path,
     nfqws2_config: &str,
     lua_dir: &str,
     no_nft: bool,
     control_socket: Option<&Path>,
-    finder: Option<&FinderPrefs>,
+    prefs: PersistentPrefs<'_>,
     theme: Theme,
     keybinds: &Keybinds,
 ) -> Result<String, String>
@@ -276,12 +321,12 @@ pub fn save_settings_surgically_with_finder(
     let Ok(existing) = std::fs::read_to_string(app_cfg_path)
     else
     {
-        let fresh = render_sparse_app_config_with_finder(
+        let fresh = render_sparse_app_config_with_prefs(
             Some(nfqws2_config),
             Some(lua_dir),
             no_nft,
             control_socket,
-            finder,
+            prefs,
             Some(theme),
             None,
             keybinds,
@@ -322,10 +367,15 @@ pub fn save_settings_surgically_with_finder(
         control_socket,
     );
 
-    if let Some(f) = finder
+    if let Some(f) = prefs.finder
     {
-        let finder_block = format_finder_block(f)?;
+        let finder_block = format_sparse_section("finder", f)?;
         updated = replace_sections(&updated, |h| h == "finder", finder_block.as_deref());
+    }
+    if let Some(h) = prefs.hints
+    {
+        let hints_block = format_sparse_section("hints", h)?;
+        updated = replace_sections(&updated, |hdr| hdr == "hints", hints_block.as_deref());
     }
 
     if write_inline_theme
@@ -358,6 +408,31 @@ pub fn save_settings_surgically_with_finder(
     Ok(format!("Saved {}{}", app_cfg_path.display(), note))
 }
 
+/// Saves Tab 7 settings sparsely (preserving `[finder]` unless `finder` is passed explicitly).
+#[allow(clippy::too_many_arguments)]
+pub fn save_settings_surgically_with_finder(
+    app_cfg_path: &Path,
+    nfqws2_config: &str,
+    lua_dir: &str,
+    no_nft: bool,
+    control_socket: Option<&Path>,
+    finder: Option<&FinderPrefs>,
+    theme: Theme,
+    keybinds: &Keybinds,
+) -> Result<String, String>
+{
+    save_settings_surgically_with_prefs(
+        app_cfg_path,
+        nfqws2_config,
+        lua_dir,
+        no_nft,
+        control_socket,
+        PersistentPrefs { finder, hints: None },
+        theme,
+        keybinds,
+    )
+}
+
 /// Saves Tab 7 settings sparsely, preserving comments, `import` lines, `[finder]`, and `theme.toml`.
 pub fn save_settings_surgically(
     app_cfg_path: &Path,
@@ -381,14 +456,18 @@ pub fn save_settings_surgically(
     )
 }
 
-/// Persists only the `[finder]` section inside `app_cfg_path` while preserving all other sections.
-pub(crate) fn save_finder_prefs_only(app_cfg_path: &Path, finder: &FinderPrefs) -> Result<(), String>
+/// Persists only one sparse `[section]` block inside `app_cfg_path`, preserving all other sections.
+fn save_section_only<T: serde::Serialize + Default>(
+    app_cfg_path: &Path,
+    section: &str,
+    value: &T,
+) -> Result<(), String>
 {
-    let finder_block = format_finder_block(finder)?;
+    let section_block = format_sparse_section(section, value)?;
     let Ok(existing) = std::fs::read_to_string(app_cfg_path)
     else
     {
-        let Some(block) = finder_block
+        let Some(block) = section_block
         else
         {
             return Ok(());
@@ -396,13 +475,25 @@ pub(crate) fn save_finder_prefs_only(app_cfg_path: &Path, finder: &FinderPrefs) 
         let content = format!("{SPARSE_HEADER}{block}\n");
         return save_app_config_to_path(app_cfg_path, &content);
     };
-    let updated = replace_sections(&existing, |h| h == "finder", finder_block.as_deref());
+    let updated = replace_sections(&existing, |h| h == section, section_block.as_deref());
     if updated == existing
     {
         return Ok(());
     }
     parse_app_config_str(&updated, app_cfg_path.to_path_buf(), app_cfg_path.parent())?;
     save_app_config_to_path(app_cfg_path, &updated)
+}
+
+/// Persists only the `[finder]` section inside `app_cfg_path` while preserving all other sections.
+pub(crate) fn save_finder_prefs_only(app_cfg_path: &Path, finder: &FinderPrefs) -> Result<(), String>
+{
+    save_section_only(app_cfg_path, "finder", finder)
+}
+
+/// Persists only the `[hints]` section inside `app_cfg_path` while preserving all other sections.
+pub fn save_hints_prefs_only(app_cfg_path: &Path, hints: &HintsPrefs) -> Result<(), String>
+{
+    save_section_only(app_cfg_path, "hints", hints)
 }
 
 /// Checks whether `existing` imports a standalone theme file directly (`import = "./theme.toml"`).

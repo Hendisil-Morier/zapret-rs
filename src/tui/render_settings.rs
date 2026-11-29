@@ -170,10 +170,16 @@ fn draw_options_column(frame: &mut Frame, area: Rect, state: &AppState)
             };
             let (label, val) = option_label_and_value(state, row, selected);
             let bg = if selected { t.highlight_bg } else { Color::Reset };
-            let val_col = if row == SettingRow::NoNft
+            let val_col = if (row == SettingRow::NoNft
                 && state
                     .finder
-                    .no_nft
+                    .no_nft)
+                || (row == SettingRow::HintsMode
+                    && state
+                        .hints
+                        .prefs
+                        .mode
+                        == crate::tui::hints_state::HintsMode::Off)
             {
                 t.warn_bright
             }
@@ -299,6 +305,26 @@ fn option_label_and_value(state: &AppState, row: SettingRow, selected: bool) -> 
                             .to_string()
                     },
                 ),
+        ),
+        SettingRow::HintsMode => (
+            "hints.mode",
+            state
+                .hints
+                .prefs
+                .mode
+                .label()
+                .to_owned(),
+        ),
+        SettingRow::ResetHints => (
+            "hints.dismissed",
+            format!(
+                "{} hidden (Enter resets)",
+                state
+                    .hints
+                    .prefs
+                    .dismissed
+                    .len()
+            ),
         ),
     }
 }

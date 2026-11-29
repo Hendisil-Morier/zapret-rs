@@ -39,6 +39,19 @@ macro_rules! keybind_section {
                 }
             }
         }
+
+        impl $Name {
+            /// Looks up a single field binding in this section by its TOML key name.
+            pub fn field_binding(&self, name: &str) -> Option<&KeyList> {
+                [
+                    $(
+                        (stringify!($field), &self.$field),
+                    )+
+                ]
+                .into_iter()
+                .find_map(|(k, v)| (k == name).then_some(v))
+            }
+        }
     };
 }
 
@@ -69,11 +82,58 @@ pub struct Keybinds
     pub settings: SettingsKeybinds,
 }
 
+impl Keybinds
+{
+    /// Looks up a keybinding list by its canonical `"section.field"` identifier.
+    pub fn lookup(&self, id: &str) -> Option<&KeyList>
+    {
+        let (sec, field) = id.split_once('.')?;
+        match sec
+        {
+            "global" => self
+                .global
+                .field_binding(field),
+            "nav" => self
+                .nav
+                .field_binding(field),
+            "finder" => self
+                .finder
+                .field_binding(field),
+            "run" => self
+                .run
+                .field_binding(field),
+            "inspector" => self
+                .inspector
+                .field_binding(field),
+            "config" => self
+                .config
+                .field_binding(field),
+            "speed" => self
+                .speed
+                .field_binding(field),
+            "status" => self
+                .status
+                .field_binding(field),
+            "hostlist" => self
+                .hostlist
+                .field_binding(field),
+            "settings" => self
+                .settings
+                .field_binding(field),
+            _ => None,
+        }
+    }
+}
+
 keybind_section! {
     /// Global navigation, help, theme, and Web UI keybindings.
     pub struct GlobalKeybinds {
         /// Opens or closes the contextual `?` keybindings popup.
         help: help = ["?"],
+        /// Opens, closes, or restores the contextual field hint popup (`F1`).
+        toggle_hint: toggle_hint = ["F1"],
+        /// Permanently hides the active contextual hint in `config.toml` (`D`).
+        dismiss_hint_forever: dismiss_hint_forever = ["D"],
         /// Exits the TUI cleanly (or dismisses the help overlay).
         quit: quit = ["q", "Ctrl+c"],
         /// Opens the capability/administrator setup prompt when capture privileges are missing.
@@ -193,8 +253,6 @@ keybind_section! {
         save_toml: save_toml = ["s"],
         /// Jumps to Tab 2 (`Run`) with the active configuration ready.
         open_run_tab: open_run_tab = ["a"],
-        /// Dismisses the floating Strategy Finder option tooltip.
-        dismiss_hover: dismiss_hover = ["Esc"],
     }
 }
 

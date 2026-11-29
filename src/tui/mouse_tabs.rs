@@ -5,8 +5,8 @@ use ratatui::layout::{Constraint, Direction, Layout, Position, Rect};
 
 /// Shared hit-testing, row selection, and wheel-scrolling helpers from the top-level mouse module.
 use crate::tui::mouse::{click_windowed_row, hit_substring, scroll_log_n, scroll_pane_n};
-/// Shared Tab 2 controller card height matching the renderer for accurate hit-testing.
-use crate::tui::render_run::run_controller_height;
+/// Shared Tab 2 vertical pane splitter aligned with `draw_run_tab`.
+use crate::tui::render_run::split_run_tab_rows;
 /// Application state mutated on click or wheel scroll.
 use crate::tui::state::AppState;
 /// Navigation, action, focus, selection, and window helpers reused by mouse handlers.
@@ -65,7 +65,7 @@ pub(super) fn handle_finder_mouse(
                         state
                             .finder
                             .editing_text = false;
-                        state.reset_finder_hover();
+                        state.reset_hint();
                     }
                 }
                 else
@@ -93,7 +93,7 @@ pub(super) fn handle_finder_mouse(
         state
             .focus
             .finder = FinderFocus::Results;
-        state.reset_finder_hover();
+        state.reset_hint();
         if let Some(dir) = scroll_dir
         {
             state
@@ -140,7 +140,7 @@ pub(super) fn handle_finder_mouse(
         state
             .focus
             .finder = FinderFocus::Log;
-        state.reset_finder_hover();
+        state.reset_hint();
         if let Some(dir) = scroll_dir
         {
             scroll_log_n(
@@ -167,16 +167,7 @@ pub(super) fn handle_run_mouse(
     body: Rect,
 ) -> AppAction
 {
-    let ctrl_h = run_controller_height(state, body.width);
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(ctrl_h),
-            Constraint::Length(3),
-            Constraint::Min(6),
-            Constraint::Length(5),
-        ])
-        .split(body);
+    let rows = split_run_tab_rows(state, body);
 
     if is_left
         && rows[0].contains(pos)

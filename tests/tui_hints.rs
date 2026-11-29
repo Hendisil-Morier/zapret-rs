@@ -1,0 +1,576 @@
+//! Unit and contract tests for `config/hints.toml`, `HintCatalog` overrides, and `{key:...}` placeholders.
+
+#![cfg(feature = "tui")]
+
+/// Temporary filesystem directory helper for testing `~/.config/zapret-rs/hints.toml` overrides.
+use std::fs;
+/// Monotonic counter keeping temporary override directories isolated across parallel tests.
+use std::sync::atomic::{AtomicU64, Ordering};
+/// Monotonic timer offsets testing dwell activation and dismissal transitions deterministically.
+use std::time::{Duration, Instant};
+
+/// Synthetic keyboard and mouse events driving `AppState` hint interactions in integration tests.
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+/// Headless terminal buffer verifying rendered hint overlay text and clickable footer chips.
+use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+
+/// TUI config parser/saver helpers verified alongside `[hints]` persistence tests.
+use zapret_rs::tui::app_config::parse_app_config_str;
+use zapret_rs::tui::app_config_save::{
+    PersistentPrefs, render_sparse_app_config_with_prefs, save_hints_prefs_only,
+    save_settings_surgically_with_prefs,
+};
+/// Contextual hint catalog, runtime visibility state, keybind lookup, renderer, and mouse helpers.
+use zapret_rs::tui::{
+    AppAction, AppState, DEFAULT_HINTS_TOML, HintCatalog, HintId, HintState, HintsMode, HintsPrefs, Keybinds,
+    Theme, active_hint_id, draw_app, mouse::handle_mouse_event, resolve_key_placeholders,
+};
+
+/// Generates a unique temporary directory under `$TMPDIR` for test isolation.
+fn unique_temp_dir(prefix: &str) -> std::path::PathBuf
+{
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("{prefix}_{}_{n}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+/// Ensures every [`HintId`] maps 1:1 to a non-empty entry in compiled `config/hints.toml`.
+#[test]
+fn embedded_hints_cover_all_ids_with_non_empty_copy()
+{
+    let mut strict = HintCatalog::embedded();
+    strict
+        .merge_toml_str(DEFAULT_HINTS_TOML)
+        .expect("compiled config/hints.toml should parse cleanly");
+
+    for &id in HintId::ALL
+    {
+        assert_eq!(HintId::from_key(id.key()), Some(id), "key roundtrip failed for {id:?}");
+        let entry = strict
+            .get(id)
+            .unwrap_or_else(|| panic!("missing entry for hint id `{}` in config/hints.toml", id.key()));
+        assert!(
+            !entry
+                .title
+                .trim()
+                .is_empty(),
+            "empty title for hint `{}`",
+            id.key()
+        );
+        assert!(
+            !entry
+                .body
+                .trim()
+                .is_empty(),
+            "empty body for hint `{}`",
+            id.key()
+        );
+    }
+}
+
+/// Ensures every `{key:...}` token in `config/hints.toml` points to a valid `Keybinds` field.
+#[test]
+fn embedded_hints_reference_only_valid_keybind_placeholders()
+{
+    let kb = Keybinds::default();
+    let catalog = HintCatalog::embedded();
+
+    for &id in HintId::ALL
+    {
+        let entry = catalog
+            .get(id)
+            .expect("hint entry present");
+        let mut rest = entry
+            .body
+            .as_str();
+        while let Some(start) = rest.find("{key:")
+        {
+            let tail = &rest[start + 5..];
+            let end = tail
+                .find('}')
+                .unwrap_or_else(|| panic!("unclosed placeholder in hint `{}`", id.key()));
+            let key_id = tail[..end].trim();
+            assert!(
+                kb.lookup(key_id)
+                    .is_some(),
+                "hint `{}` references unknown keybind `{key_id}`",
+                id.key()
+            );
+            rest = &tail[end + 1..];
+        }
+    }
+}
+
+/// Verifies partial user overrides replace only specified fields while preserving defaults elsewhere.
+#[test]
+fn user_override_file_overlays_partial_fields_cleanly()
+{
+    let dir = unique_temp_dir("zapret_hints_ok");
+    let path = dir.join("hints.toml");
+    fs::write(
+        &path,
+        "[finder.domains]\nbody = \"Custom test domains copy\"\n\n[settings.theme]\ntitle = \"Palette\"\n",
+    )
+    .expect("write test hints.toml");
+
+    let (catalog, warning) = HintCatalog::load_with_override(Some(&path));
+    assert!(warning.is_none(), "unexpected warning: {warning:?}");
+
+    let domains = catalog
+        .get(HintId::FinderDomains)
+        .expect("finder.domains present");
+    assert_eq!(domains.title, "Target Domains");
+    assert_eq!(domains.body, "Custom test domains copy");
+
+    let theme = catalog
+        .get(HintId::SettingsTheme)
+        .expect("settings.theme present");
+    assert_eq!(theme.title, "Palette");
+    assert!(
+        theme
+            .body
+            .contains("{key:settings.rebind}")
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Verifies malformed or unknown-key user override files fall back to defaults with a warning.
+#[test]
+fn invalid_user_override_falls_back_with_warning()
+{
+    let dir = unique_temp_dir("zapret_hints_bad");
+    let path = dir.join("hints.toml");
+    fs::write(&path, "[unknown.section]\ntitle = \"Oops\"\n").expect("write invalid hints.toml");
+
+    let (catalog, warning) = HintCatalog::load_with_override(Some(&path));
+    assert!(warning.is_some(), "expected warning for unknown hint key");
+    let embedded = HintCatalog::embedded();
+    assert_eq!(catalog.get(HintId::FinderDomains), embedded.get(HintId::FinderDomains));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Verifies `{key:section.field}` expands live remapped keys cleanly and borrows unchanged text.
+#[test]
+fn key_placeholder_interpolation_uses_active_keybinds()
+{
+    let unchanged = resolve_key_placeholders("Plain descriptive copy", &Keybinds::default());
+    assert!(matches!(unchanged, std::borrow::Cow::Borrowed(_)));
+
+    let kb: Keybinds = toml::from_str("[finder]\nsave_toml = \"Ctrl+s\"\n").expect("parse Keybinds");
+
+    let rendered =
+        resolve_key_placeholders("Save via {key:finder.save_toml}; keep {key:missing.action}", &kb);
+    assert_eq!(rendered.as_ref(), "Save via Ctrl+s; keep {key:missing.action}");
+}
+
+/// Verifies `[hints]` TOML deserializes strictly and saves sparsely without clobbering existing sections.
+#[test]
+fn hints_prefs_parse_strictly_and_save_surgically()
+{
+    let dir = unique_temp_dir("zapret_hints_cfg");
+    let cfg_path = dir.join("config.toml");
+    fs::write(&cfg_path, "# Keep custom header\nno_nft = true\n\n[finder]\nlevel = \"force\"\n")
+        .expect("write initial config.toml");
+
+    let mut hints = HintsPrefs::default();
+    let default_rendered = render_sparse_app_config_with_prefs(
+        None,
+        None,
+        false,
+        None,
+        PersistentPrefs { finder: None, hints: Some(&hints) },
+        None,
+        None,
+        &Keybinds::default(),
+    )
+    .expect("render default sparse config");
+    assert!(!default_rendered.contains("[hints]"), "default [hints] should be omitted");
+
+    hints.mode = HintsMode::Manual;
+    hints.dismiss_forever(HintId::FinderDomains);
+    save_settings_surgically_with_prefs(
+        &cfg_path,
+        "",
+        "",
+        true,
+        None,
+        PersistentPrefs { finder: None, hints: Some(&hints) },
+        Theme::neon(),
+        &Keybinds::default(),
+    )
+    .expect("surgical save with hints");
+
+    let saved = fs::read_to_string(&cfg_path).expect("read updated config.toml");
+    assert!(saved.contains("# Keep custom header"));
+    assert!(saved.contains("[finder]"));
+    assert!(saved.contains("[hints]"));
+    assert!(saved.contains("mode = \"manual\""));
+    assert!(saved.contains("finder.domains"));
+
+    let (parsed, _) = parse_app_config_str(&saved, cfg_path.clone(), Some(dir.as_path())).expect("reparse");
+    assert_eq!(
+        parsed
+            .hints
+            .mode,
+        HintsMode::Manual
+    );
+    assert!(
+        parsed
+            .hints
+            .is_dismissed(HintId::FinderDomains)
+    );
+
+    let bad = "[hints]\nunknown_key = true\n";
+    assert!(parse_app_config_str(bad, cfg_path.clone(), None).is_err());
+
+    hints.reset_dismissed();
+    hints.mode = HintsMode::Auto;
+    save_hints_prefs_only(&cfg_path, &hints).expect("clear [hints] when restored to defaults");
+    let after_reset = fs::read_to_string(&cfg_path).expect("read config after hints reset");
+    assert!(!after_reset.contains("[hints]"));
+    assert!(after_reset.contains("[finder]"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Verifies `HintState` dwell timer, session mute, permanent dismissal, and on-demand toggle transitions.
+#[test]
+fn hint_state_lifecycle_transitions_respect_mute_and_dismissal()
+{
+    let mut state = HintState::default();
+    let t0 = Instant::now();
+    state.reset_dwell(Some(HintId::FinderDomains), t0);
+
+    state.poll(Some(HintId::FinderDomains), false, t0 + Duration::from_millis(900));
+    assert!(!state.visible);
+
+    state.poll(Some(HintId::FinderDomains), false, t0 + Duration::from_millis(1050));
+    assert!(state.visible);
+    assert!(!state.manual_open);
+
+    state.dismiss_for_session();
+    assert!(!state.visible);
+    assert!(state.session_muted);
+    state.reset_dwell(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(2));
+    state.poll(Some(HintId::FinderProtoHttp), false, t0 + Duration::from_secs(5));
+    assert!(!state.visible, "session mute suppresses automatic dwell popups");
+
+    assert!(state.toggle(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(6)));
+    assert!(state.visible);
+    assert!(!state.session_muted, "explicit toggle restores session hints");
+    assert_eq!(state.dismiss_current_forever(), Some(HintId::FinderProtoHttp));
+    assert!(
+        state
+            .prefs
+            .is_dismissed(HintId::FinderProtoHttp)
+    );
+
+    state.reset_dwell(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(7));
+    state.poll(Some(HintId::FinderProtoHttp), false, t0 + Duration::from_secs(10));
+    assert!(!state.visible, "permanently dismissed field stays hidden on dwell");
+
+    assert!(state.toggle(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(11)));
+    assert!(state.visible, "explicit toggle can peek even dismissed fields");
+    assert!(!state.toggle(Some(HintId::FinderProtoHttp), t0 + Duration::from_secs(12)));
+    assert!(!state.visible);
+}
+
+/// Verifies `F1` toggle, `Esc` session mute, `D` permanent dismissal, and modal/editor suppression on `AppState`.
+#[test]
+fn app_state_hint_hotkeys_route_toggle_session_mute_and_permanent_dismiss()
+{
+    let mut state = AppState::new(None, None, false);
+    assert!(
+        !state
+            .hints
+            .visible
+    );
+
+    assert_eq!(state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE)), AppAction::None);
+    assert!(
+        state
+            .hints
+            .visible
+    );
+    assert_eq!(
+        state
+            .hints
+            .target,
+        Some(HintId::FinderDomains)
+    );
+
+    assert_eq!(state.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)), AppAction::None);
+    assert!(
+        !state
+            .hints
+            .visible
+    );
+    assert!(
+        state
+            .hints
+            .session_muted
+    );
+    assert!(
+        state
+            .status_banner
+            .contains("F1")
+    );
+
+    assert_eq!(state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE)), AppAction::None);
+    assert!(
+        state
+            .hints
+            .visible
+    );
+    assert!(
+        !state
+            .hints
+            .session_muted
+    );
+
+    assert_eq!(
+        state.handle_key(KeyEvent::new(KeyCode::Char('D'), KeyModifiers::SHIFT)),
+        AppAction::SaveHintsPrefs
+    );
+    assert!(
+        !state
+            .hints
+            .visible
+    );
+    assert!(
+        state
+            .hints
+            .prefs
+            .is_dismissed(HintId::FinderDomains)
+    );
+
+    state
+        .finder
+        .editing_text = true;
+    state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+    assert!(
+        !state
+            .hints
+            .visible,
+        "inline text editing suppresses hints"
+    );
+}
+
+/// Renders `state` into a `TestBackend` grid of `(width, height)` and returns per-row strings.
+fn render_rows(state: &AppState, width: u16, height: u16) -> Vec<String>
+{
+    let backend = TestBackend::new(width, height);
+    let mut terminal = Terminal::new(backend).expect("test terminal");
+    terminal
+        .draw(|f| draw_app(f, state))
+        .expect("draw frame");
+    let buf = terminal
+        .backend()
+        .buffer();
+    (0..height)
+        .map(|y| {
+            (0..width)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect()
+}
+
+/// Locates column/row `(x, y)` of the first cell matching `needle` in rendered rows.
+fn find_text_coords(rows: &[String], needle: &str) -> Option<(u16, u16)>
+{
+    rows.iter()
+        .enumerate()
+        .find_map(|(y, row)| {
+            let byte_idx = row.find(needle)?;
+            let char_col = row[..byte_idx]
+                .chars()
+                .count();
+            Some((u16::try_from(char_col).ok()?, u16::try_from(y).ok()?))
+        })
+}
+
+/// Dispatches a left mouse click at `(x, y)` inside `(width, height)`.
+fn click_at(state: &mut AppState, x: u16, y: u16, width: u16, height: u16) -> AppAction
+{
+    handle_mouse_event(
+        state,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: x,
+            row: y,
+            modifiers: KeyModifiers::NONE,
+        },
+        Rect::new(0, 0, width, height),
+    )
+}
+
+/// Verifies `draw_hint_popup` renders `[Esc] Hide`, `[D] Never`, `[Mute All]` chips and handles clicks.
+#[test]
+fn rendered_hint_popup_handles_hide_never_and_mute_all_mouse_clicks()
+{
+    let mut state = AppState::new(None, None, false);
+    state
+        .finder
+        .focus_idx = 8; // NoNft includes live privilege note
+    state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+    assert!(
+        state
+            .hints
+            .visible
+    );
+
+    let rows = render_rows(&state, 120, 32);
+    let screen = rows.join("\n");
+    assert!(screen.contains("? Manual Packet Filter"));
+    assert!(screen.contains("Status:"));
+    assert!(screen.contains("[Esc] Hide"));
+    assert!(screen.contains("[D] Never"));
+    assert!(screen.contains("[Mute All]"));
+
+    let (hx, hy) = find_text_coords(&rows, "[Esc] Hide").expect("locate [Hide] chip");
+    assert_eq!(click_at(&mut state, hx, hy, 120, 32), AppAction::None);
+    assert!(
+        !state
+            .hints
+            .visible
+    );
+    assert!(
+        state
+            .hints
+            .session_muted
+    );
+
+    state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+    let rows2 = render_rows(&state, 120, 32);
+    let (nx, ny) = find_text_coords(&rows2, "[D] Never").expect("locate [Never] chip");
+    assert_eq!(click_at(&mut state, nx, ny, 120, 32), AppAction::SaveHintsPrefs);
+    assert!(
+        !state
+            .hints
+            .visible
+    );
+    assert!(
+        state
+            .hints
+            .prefs
+            .is_dismissed(HintId::FinderNoNft)
+    );
+
+    state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+    let rows3 = render_rows(&state, 120, 32);
+    let (mx, my) = find_text_coords(&rows3, "[Mute All]").expect("locate [Mute All] chip");
+    assert_eq!(click_at(&mut state, mx, my, 120, 32), AppAction::SaveHintsPrefs);
+    assert_eq!(
+        state
+            .hints
+            .prefs
+            .mode,
+        HintsMode::Off
+    );
+    assert!(
+        !state
+            .hints
+            .visible
+    );
+}
+
+/// Verifies hint popup renders within narrow viewports without panicking or overflowing bounds.
+#[test]
+fn narrow_viewport_hint_popup_clamps_cleanly()
+{
+    let mut state = AppState::new(None, None, false);
+    state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+    let rows = render_rows(&state, 52, 16);
+    assert!(
+        rows.join("\n")
+            .contains("Target Domains")
+    );
+}
+
+/// Verifies contextual hints resolve and render across Tabs 2, 3, 4, 5, and 6, while filter edits suppress them.
+#[test]
+fn multi_tab_hint_targets_resolve_and_respect_inline_filter_suppression()
+{
+    let mut state = AppState::new(None, None, false);
+    let cases = [
+        ('2', Some(HintId::RunInspector), "? Packet Inspector"),
+        ('3', Some(HintId::ConfigToml), "? nfqws2.toml Preview"),
+        ('4', Some(HintId::SpeedSummary), "? Before / After Speed Check"),
+        ('6', Some(HintId::HostlistAuto), "? Auto Hostlist"),
+    ];
+    for (tab_key, expected_id, expected_title) in cases
+    {
+        state.handle_key(KeyEvent::new(KeyCode::Char(tab_key), KeyModifiers::NONE));
+        assert_eq!(active_hint_id(&state), expected_id);
+        state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+        assert!(
+            state
+                .hints
+                .visible
+        );
+        let screen = render_rows(&state, 120, 32).join("\n");
+        assert!(screen.contains(expected_title), "missing `{expected_title}` for tab `{tab_key}`");
+    }
+
+    // Tab 6 inline `/` filter suppresses contextual hints until dismissed.
+    state.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE));
+    assert!(
+        state
+            .hostlist
+            .filter_editing
+    );
+    state.poll_hint(std::time::Instant::now());
+    assert!(
+        !state
+            .hints
+            .visible
+    );
+    state.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+
+    // Tab 5 Status collects component rows and maps each selected row dynamically.
+    state.handle_key(KeyEvent::new(KeyCode::Char('5'), KeyModifiers::NONE));
+    assert!(
+        !state
+            .status
+            .checks
+            .is_empty()
+    );
+    let first_id = active_hint_id(&state).expect("status first check hint");
+    state.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    assert_ne!(active_hint_id(&state), Some(first_id));
+    state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+    assert!(
+        state
+            .hints
+            .visible
+    );
+}
+
+/// Verifies the `[?] Keys` help modal renders updated `toggle_hint` and `dismiss_hint_forever` bindings.
+#[test]
+fn help_modal_displays_hint_toggle_and_dismiss_keybinds()
+{
+    let mut state = AppState::new(None, None, false);
+    state.handle_key(KeyEvent::new(KeyCode::Char('?'), KeyModifiers::NONE));
+    assert!(state.help_open);
+    let screen = render_rows(&state, 120, 32).join("\n");
+    assert!(screen.contains("[F1] Hints"));
+    assert!(screen.contains("[D] Dismiss Active Hint"));
+}
+
+/// Ensures `HintId::ALL` contiguous ranges used by `hints_context` stay aligned with tab slices.
+#[test]
+fn hint_id_slice_ranges_remain_aligned()
+{
+    assert_eq!(HintId::ALL[0], HintId::FinderDomains);
+    assert_eq!(HintId::ALL[11], HintId::FinderDomainScope);
+    assert_eq!(HintId::ALL[19], HintId::StatusPrivileges);
+    assert_eq!(HintId::ALL[28], HintId::StatusSpeedTest);
+    assert_eq!(HintId::ALL[31], HintId::SettingsTheme);
+    assert_eq!(HintId::ALL[37], HintId::SettingsResetHints);
+}

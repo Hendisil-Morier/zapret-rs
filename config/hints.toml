@@ -1,0 +1,191 @@
+# Built-in contextual help hints for zapret-rs TUI (`config/hints.toml`).
+#
+# Copy this file to `~/.config/zapret-rs/hints.toml` and keep only the
+# `[section.field]` entries you want to customize or translate. Any omitted
+# fields fall back to the compiled defaults inside the zapret-rs binary.
+# Placeholder tokens such as `{key:finder.save_toml}` expand dynamically
+# from your active keybindings in `~/.config/zapret-rs/config.toml`.
+
+# ---------------------------------------------------------------------------
+# Tab 1: Strategy Finder
+# ---------------------------------------------------------------------------
+
+[finder.domains]
+title = "Target Domains"
+body = "Comma- or space-separated hostnames to test (e.g. example.com). Omit https:// and press {key:finder.activate} to edit, Left/Right to move, Home/End to jump, Del to delete ahead."
+
+[finder.proto_http]
+title = "HTTP (TCP 80)"
+body = "Probes plaintext HTTP on port 80 and searches HTTP DPI desync techniques such as methodeol or host splitting."
+
+[finder.proto_tls12]
+title = "TLS 1.2 (TCP 443)"
+body = "Probes HTTPS TLS 1.2 ClientHello handshakes on TCP port 443 to find working SNI or record desync strategies."
+
+[finder.proto_tls13]
+title = "TLS 1.3 (TCP 443)"
+body = "Probes HTTPS TLS 1.3 ClientHello handshakes on TCP port 443, including split and multidisorder variants."
+
+[finder.proto_http3]
+title = "HTTP/3 QUIC (UDP 443)"
+body = "Probes HTTP/3 QUIC Initial packets on UDP port 443 when supported by curl, testing UDP DPI desync methods."
+
+[finder.ip_mode]
+title = "IP Version"
+body = "Cycles target address families between IPv4 (4), IPv6 (6), and dual-stack (46). Press {key:finder.activate} to switch."
+
+[finder.level]
+title = "Scan Level"
+body = "Sets catalog depth: quick runs top strategies fast, standard widens variants, and force tries every candidate."
+
+[finder.stop_on_first]
+title = "Stop On First"
+body = "When checked ([x]), stops sweeping a target once one strategy passes; uncheck ([ ]) to measure every candidate."
+
+[finder.no_nft]
+title = "Manual Packet Filter"
+body = "Unchecked ([ ]) lets zapret-rs manage temporary nftables queues on Linux or WinDivert on Windows. Check ([x]) during scans if you supply packet capture rules manually."
+
+[finder.lua_dir]
+title = "Lua Directory"
+body = "Folder containing zapret-lib.lua and zapret-antidpi.lua referenced by generated nfqws2.toml files."
+
+[finder.output_path]
+title = "Config Path"
+body = "Destination nfqws2.toml path written on {key:finder.save_toml} and loaded by Tab 2 and Tab 3 (supports ~/ expansion)."
+
+[finder.domain_scope]
+title = "Domain Scope"
+body = "Scanned Only restricts profiles to listed domains; All Domains applies to all sites on those ports; Auto Hostlist learns blocked domains automatically."
+
+[finder.results]
+title = "Scan Results"
+body = "Shows per-target passing strategies and probe counts. Press {key:finder.activate} or d to open full failure reasons and matched actions, or {key:global.copy_web_passcode} to copy."
+
+[finder.log]
+title = "Live Scan Log"
+body = "Streams probe progress, tool warnings, and sweep verdicts. Scroll with {key:nav.up}/{key:nav.down} or {key:nav.page_up}/{key:nav.page_down}, or jump to the live tail with {key:nav.end}."
+
+# ---------------------------------------------------------------------------
+# Tab 2: Run Daemon & Packet Inspector
+# ---------------------------------------------------------------------------
+
+[run.inspector]
+title = "Packet Inspector"
+body = "Shows live NFQUEUE/WinDivert verdicts and desync rewrites. Press {key:inspector.filter_cycle} to cycle verdicts, {key:inspector.filter_edit} for expressions (ip=, port=, proto=, verdict=), {key:inspector.pause} to pause, {key:inspector.detail} for hex details."
+
+[run.log]
+title = "Daemon Log"
+body = "Displays live nfqws2 engine output, attach status, and reload events. Scroll with {key:nav.up}/{key:nav.down} or press {key:nav.end} to snap back to live output."
+
+# ---------------------------------------------------------------------------
+# Tab 3: Config & Diagnostics
+# ---------------------------------------------------------------------------
+
+[config.toml]
+title = "nfqws2.toml Preview"
+body = "Shows active DPI profile configuration and validation state. Press {key:config.edit} to open $EDITOR, {key:config.save} to write disk changes, {key:config.reload} to reload, or {key:config.push} when attached."
+
+[config.nft]
+title = "Temporary Packet Filter"
+body = "Previews the nftables rules (Linux) or WinDivert filter (Windows) applied for the active nfqws2.toml queues and ports."
+
+# ---------------------------------------------------------------------------
+# Tab 4: Speed Test
+# ---------------------------------------------------------------------------
+
+[speed.summary]
+title = "Before / After Speed Check"
+body = "Stops any running engine to measure baseline curl latency/throughput, restarts the active config, and re-probes scoped domains to detect fixes or regressions. Press {key:speed.start} to run."
+
+# ---------------------------------------------------------------------------
+# Tab 5: Status & Diagnostics
+# ---------------------------------------------------------------------------
+
+[status.privileges]
+title = "Capture Privileges"
+body = "Checks CAP_NET_ADMIN/CAP_NET_RAW on Linux or Administrator access on Windows required for packet queues. Press {key:global.caps_modal} to grant capabilities when missing."
+
+[status.packet_driver]
+title = "Packet Driver"
+body = "Verifies nftables queue support on Linux or WinDivert kernel driver availability on Windows."
+
+[status.lua_scripts]
+title = "Lua Scripts"
+body = "Checks resolved Lua directory contents for core zapret-lib.lua and zapret-antidpi.lua strategy scripts."
+
+[status.probe_curl]
+title = "Probe Tooling (curl)"
+body = "Confirms curl binary presence and HTTP/3 QUIC feature support used by Strategy Finder and Speed Test probes."
+
+[status.dns_resolver]
+title = "DNS / DoH Resolver"
+body = "Shows active system DNS and DNS-over-HTTPS status. Press {key:status.next_dns} to cycle resolver presets and {key:status.apply_dns} to apply."
+
+[status.config]
+title = "Active Profile Config"
+body = "Reports whether Target Output Path holds a valid, parseable nfqws2.toml profile list ready for Tab 2."
+
+[status.daemon_ipc]
+title = "Daemon & Control IPC"
+body = "Checks systemd unit state, detected control sockets, and whether Tab 2 can attach to an existing background daemon."
+
+[status.web_ui]
+title = "Embedded Web UI"
+body = "Shows whether the local companion HTTP control panel is running. Press {key:global.web_ui} to launch or stop it, and {key:global.copy_web_passcode} to copy the passcode."
+
+[status.strategy_scan]
+title = "Last Strategy Scan"
+body = "Summarizes the most recent Tab 1 discovery run coverage across selected domains and protocols."
+
+[status.speed_test]
+title = "Last Speed Comparison"
+body = "Summarizes the most recent Tab 4 before/after throughput check and whether targets improved or regressed."
+
+# ---------------------------------------------------------------------------
+# Tab 6: Auto Hostlist & Blacklist
+# ---------------------------------------------------------------------------
+
+[hostlist.auto]
+title = "Auto Hostlist"
+body = "Domains automatically learned by nfqws2 failure detection or added manually ({key:hostlist.add_auto}). Move false positives to Blacklist with {key:hostlist.move_entry} or delete with {key:hostlist.delete}."
+
+[hostlist.blacklist]
+title = "Blacklist (Excluded Domains)"
+body = "Domains skipped by DPI desync profiles so direct traffic passes untouched. Add with {key:hostlist.add_blacklist}, delete with {key:hostlist.delete}, or restore to Auto Hostlist with {key:hostlist.move_entry}."
+
+# ---------------------------------------------------------------------------
+# Tab 7: Settings (config.toml)
+# ---------------------------------------------------------------------------
+
+[settings.theme]
+title = "Color Theme"
+body = "Cycles built-in palette presets immediately on {key:settings.rebind} (and writes to imported theme.toml or [theme] in config.toml on {key:settings.save})."
+
+[settings.nfqws2_config]
+title = "Default nfqws2 Config Path"
+body = "Overrides the default nfqws2.toml path loaded on startup across Finder, Config, and Run tabs. Press {key:settings.rebind} to edit inline."
+
+[settings.lua_dir]
+title = "Default Lua Directory"
+body = "Overrides auto-detected zapret Lua script folder paths on startup. Clear to fall back to built-in system or bundled detection."
+
+[settings.no_nft]
+title = "Default Manual Filter (--no-nft)"
+body = "Sets whether Tab 1 and Tab 2 start with temporary nftables/WinDivert setup skipped by default."
+
+[settings.control_socket]
+title = "Default Control Socket"
+body = "Optional Unix socket or loopback IPC address checked on Tab 2 for automatic daemon attach."
+
+[settings.hints_mode]
+title = "Contextual Hint Popups"
+body = "Cycles popup behavior between Auto (1s focus dwell), Manual ({key:global.toggle_hint} only), and Off (disabled across sessions)."
+
+[settings.reset_hints]
+title = "Reset Dismissed Hints"
+body = "Clears permanently hidden field hints from [hints].dismissed and re-enables session popups so contextual help appears again."
+
+[settings.keybinds]
+title = "Keybindings Table"
+body = "Lists every configurable shortcut as section.field. Press {key:settings.rebind} to capture a new key chord, or {key:settings.reset} to restore the default."

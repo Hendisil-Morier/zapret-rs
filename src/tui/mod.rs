@@ -20,6 +20,14 @@ pub mod daemon_launch;
 pub mod debug_report;
 /// Unprivileged `$VISUAL`/`$EDITOR` launcher and starter TOML builder for Tab 3.
 pub mod editor;
+/// Contextual TUI hint catalog embedded from `config/hints.toml` with optional user overrides.
+pub mod hints;
+/// Active focus-to-hint resolution and `AppState` contextual hint lifecycle methods.
+pub mod hints_context;
+/// Runtime contextual hint dwell/visibility state and `[hints]` `config.toml` preferences.
+pub mod hints_state;
+/// Edge-aware floating contextual hint overlay renderer and synchronized mouse chip clicks.
+pub(crate) mod hints_ui;
 /// Tab 6 interactive Auto Hostlist and Blacklist selection, deletion, and transfer handlers.
 pub mod hostlist_tab;
 /// Live packet inspector record decoding, state, and verdict filter model.
@@ -117,6 +125,14 @@ pub mod workers;
 pub use crate::telemetry::{PacketCounters, PacketRecord, PacketVerdict, build_packet_record};
 /// Re-exported centralized app configuration loader, persistent Finder prefs, and keybind types.
 pub use app_config::{FinderPrefs, ResolvedAppConfig};
+/// Re-exported contextual hint catalog types, identifiers, and keybind placeholder resolver.
+pub use hints::{
+    DEFAULT_HINTS_TOML, HintCatalog, HintEntry, HintId, default_hints_override_path, resolve_key_placeholders,
+};
+/// Re-exported contextual hint focus mapper helper.
+pub use hints_context::active_hint_id;
+/// Re-exported runtime contextual hint visibility state and `[hints]` config schema.
+pub use hints_state::{DEFAULT_HINT_DWELL_MS, HintState, HintsMode, HintsPrefs};
 /// Re-exported Tab 6 interactive Auto Hostlist focus and selection state.
 pub use hostlist_tab::{HostlistFocus, HostlistTabState};
 /// Re-exported live packet inspector state and verdict filter helpers.

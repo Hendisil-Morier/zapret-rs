@@ -34,7 +34,14 @@ impl AppState
                 .contains(key)
         {
             self.help_open = true;
-            self.dismiss_finder_hover();
+            self.reset_hint();
+            return Some(AppAction::None);
+        }
+        if !detail_open
+            && g.toggle_hint
+                .contains(key)
+        {
+            self.toggle_hint();
             return Some(AppAction::None);
         }
         if g.quit
@@ -110,7 +117,7 @@ impl AppState
                 return Some(AppAction::StopWebUi);
             }
             self.prompt_modal = Some(PromptModal::open(PromptKind::LaunchWebUi));
-            self.dismiss_finder_hover();
+            self.reset_hint();
             return Some(AppAction::None);
         }
         if g.copy_web_passcode
@@ -158,7 +165,7 @@ impl AppState
         {
             self.refresh_autohostlist();
         }
-        self.reset_finder_hover();
+        self.reset_hint();
         AppAction::None
     }
 
@@ -180,7 +187,7 @@ impl AppState
             self.focus
                 .cycle(self.tab, forward);
         }
-        self.reset_finder_hover();
+        self.reset_hint();
         AppAction::None
     }
 

@@ -4,7 +4,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// `nfqws2.toml` default path, Lua directory auto-detection, and `~/` path helper.
-use crate::tools::{default_output_config_path, detect_lua_dir, expand_tilde};
+use crate::tools::{default_output_config_path, expand_tilde};
 /// Complete remappable keybinding table updated live from Tab 7.
 use crate::tui::keybind_schema::Keybinds;
 /// Single key binding chord constructed from live terminal [`KeyEvent`] capture.
@@ -39,13 +39,24 @@ pub enum SettingRow
     NoNft,
     /// Optional Unix control socket override for daemon attach mode.
     ControlSocket,
+    /// Contextual hint popup display mode (`Auto (1s dwell)`, `Manual (keybind)`, `Off`).
+    HintsMode,
+    /// Action row clearing permanently dismissed field hints and restoring session hints.
+    ResetHints,
 }
 
 impl SettingRow
 {
     /// Ordered option rows rendered in Tab 7's left pane.
-    pub const ALL: [Self; 5] =
-        [Self::ThemePreset, Self::Nfqws2Config, Self::LuaDir, Self::NoNft, Self::ControlSocket];
+    pub const ALL: [Self; 7] = [
+        Self::ThemePreset,
+        Self::Nfqws2Config,
+        Self::LuaDir,
+        Self::NoNft,
+        Self::ControlSocket,
+        Self::HintsMode,
+        Self::ResetHints,
+    ];
 }
 
 /// Descriptor binding one named `"section.field"` entry in [`Keybinds`] to read/write accessors.
@@ -61,14 +72,16 @@ pub(crate) struct KeybindEntrySpec
 
 /// Generates static read/write descriptors across every field of [`Keybinds`].
 macro_rules! kb_specs {
-    ( $( $sec:ident . $field:ident ),+ $(,)? ) => {
+    ( $( $sec:ident : [ $( $field:ident ),+ $(,)? ] ),+ $(,)? ) => {
         &[
             $(
-                KeybindEntrySpec {
-                    id: concat!(stringify!($sec), ".", stringify!($field)),
-                    get: |kb| &kb.$sec.$field,
-                    set: |kb, val| kb.$sec.$field = val,
-                },
+                $(
+                    KeybindEntrySpec {
+                        id: concat!(stringify!($sec), ".", stringify!($field)),
+                        get: |kb| &kb.$sec.$field,
+                        set: |kb, val| kb.$sec.$field = val,
+                    },
+                )+
             )+
         ]
     };
@@ -76,71 +89,36 @@ macro_rules! kb_specs {
 
 /// Ordered keybinding rows displayed and interactively remapped in Tab 7.
 pub(crate) const KEYBIND_ENTRIES: &[KeybindEntrySpec] = kb_specs!(
-    global.help,
-    global.quit,
-    global.caps_modal,
-    global.tab_1,
-    global.tab_2,
-    global.tab_3,
-    global.tab_4,
-    global.tab_5,
-    global.tab_6,
-    global.tab_7,
-    global.prev_tab,
-    global.next_tab,
-    global.next_panel,
-    global.prev_panel,
-    global.web_ui,
-    global.copy_web_passcode,
-    global.open_web_ui,
-    nav.up,
-    nav.down,
-    nav.left,
-    nav.right,
-    nav.page_up,
-    nav.page_down,
-    nav.home,
-    nav.end,
-    finder.activate,
-    finder.start_scan,
-    finder.stop_scan,
-    finder.save_toml,
-    finder.open_run_tab,
-    finder.dismiss_hover,
-    run.start_stop,
-    run.stop_or_detach,
-    run.restart,
-    run.reload,
-    run.stop_attached,
-    run.clear,
-    inspector.filter_cycle,
-    inspector.filter_edit,
-    inspector.pause,
-    inspector.detail,
-    inspector.close_detail,
-    config.edit,
-    config.push,
-    config.save,
-    config.reload,
-    speed.start,
-    speed.cancel,
-    speed.clear,
-    status.refresh,
-    status.export_debug,
-    status.next_dns,
-    status.apply_dns,
-    hostlist.filter,
-    hostlist.clear_filter,
-    hostlist.add_auto,
-    hostlist.add_blacklist,
-    hostlist.delete,
-    hostlist.move_entry,
-    hostlist.reload,
-    settings.save,
-    settings.reload,
-    settings.edit,
-    settings.rebind,
-    settings.reset,
+    global: [
+        help,
+        toggle_hint,
+        dismiss_hint_forever,
+        quit,
+        caps_modal,
+        tab_1,
+        tab_2,
+        tab_3,
+        tab_4,
+        tab_5,
+        tab_6,
+        tab_7,
+        prev_tab,
+        next_tab,
+        next_panel,
+        prev_panel,
+        web_ui,
+        copy_web_passcode,
+        open_web_ui,
+    ],
+    nav: [up, down, left, right, page_up, page_down, home, end],
+    finder: [activate, start_scan, stop_scan, save_toml, open_run_tab],
+    run: [start_stop, stop_or_detach, restart, reload, stop_attached, clear],
+    inspector: [filter_cycle, filter_edit, pause, detail, close_detail],
+    config: [edit, push, save, reload],
+    speed: [start, cancel, clear],
+    status: [refresh, export_debug, next_dns, apply_dns],
+    hostlist: [filter, clear_filter, add_auto, add_blacklist, delete, move_entry, reload],
+    settings: [save, reload, edit, rebind, reset],
 );
 
 /// Interactive state for Tab 7 (`Settings`).
@@ -413,6 +391,8 @@ impl AppState
                 self.settings
                     .editing_option = true;
             }
+            Some(SettingRow::HintsMode) => self.cycle_hints_mode_setting(),
+            Some(SettingRow::ResetHints) => self.reset_dismissed_hints_setting(),
             None =>
             {}
         }
@@ -478,80 +458,6 @@ impl AppState
                     .dirty = true;
             }
             _ =>
-            {}
-        }
-    }
-
-    /// Resets the highlighted `SettingRow` or `KeybindEntrySpec` back to its built-in default.
-    fn reset_selected_setting_or_keybind(&mut self)
-    {
-        if self
-            .settings
-            .focus
-            == SettingsFocus::Keybinds
-        {
-            if let Some(spec) = KEYBIND_ENTRIES.get(
-                self.settings
-                    .keybind_sel,
-            )
-            {
-                let defaults = Keybinds::default();
-                let def_val = (spec.get)(&defaults).clone();
-                let lbl = def_val.joined_label();
-                (spec.set)(&mut self.keybinds, def_val);
-                self.settings
-                    .dirty = true;
-                self.status_banner = format!("Reset '{}' to [{lbl}].", spec.id);
-            }
-            return;
-        }
-        match SettingRow::ALL
-            .get(
-                self.settings
-                    .option_sel,
-            )
-            .copied()
-        {
-            Some(SettingRow::ThemePreset) =>
-            {
-                self.theme = crate::tui::Theme::neon();
-                self.settings
-                    .dirty = true;
-            }
-            Some(SettingRow::Nfqws2Config) =>
-            {
-                self.finder
-                    .output_path = default_output_config_path()
-                    .display()
-                    .to_string();
-                self.settings
-                    .dirty = true;
-            }
-            Some(SettingRow::LuaDir) =>
-            {
-                self.finder
-                    .lua_dir_input = detect_lua_dir(None).map_or_else(String::new, |p| {
-                    p.display()
-                        .to_string()
-                });
-                self.settings
-                    .dirty = true;
-            }
-            Some(SettingRow::NoNft) =>
-            {
-                self.finder
-                    .no_nft = false;
-                self.settings
-                    .dirty = true;
-            }
-            Some(SettingRow::ControlSocket) =>
-            {
-                self.run
-                    .control_socket_override = None;
-                self.settings
-                    .dirty = true;
-            }
-            None =>
             {}
         }
     }

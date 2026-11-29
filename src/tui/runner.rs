@@ -27,6 +27,8 @@ use crate::tui::actions::{
 use crate::tui::app_config::{
     StartupConfigRequest, ensure_default_app_config_file, resolve_startup_app_config,
 };
+/// Surgical `[hints]` persistence helper invoked on permanent hint opt-out.
+use crate::tui::app_config_save::save_hints_prefs_only;
 /// Context-aware clipboard copy and bracketed/`Ctrl+v` paste handlers.
 use crate::tui::clipboard_context::{copy_context_selection, paste_clipboard_into_state};
 /// Stop-then-start daemon restart launcher.
@@ -377,6 +379,18 @@ pub(crate) fn handle_tui_key_action(
             forward_remote_reload(state, &rt.tab2_session, req);
         }
         AppAction::SaveAppConfig => save_app_config_from_settings(state),
+        AppAction::SaveHintsPrefs =>
+        {
+            if let Err(err) = save_hints_prefs_only(
+                &state.app_config_path,
+                &state
+                    .hints
+                    .prefs,
+            )
+            {
+                state.status_banner = format!("Save [hints] failed: {err}");
+            }
+        }
         AppAction::ReloadAppConfig => reload_app_config_from_disk(state),
         AppAction::EditAppConfig => edit_app_config_in_editor(state, &mut rt.session),
         AppAction::SubmitModal =>

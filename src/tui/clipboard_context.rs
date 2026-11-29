@@ -240,7 +240,16 @@ fn copyable_settings_text(state: &AppState) -> Option<(&'static str, String)>
                             .to_string(),
                     )
                 }),
-            Some(SettingRow::NoNft) | None => None,
+            Some(SettingRow::HintsMode) => Some((
+                "hints mode",
+                state
+                    .hints
+                    .prefs
+                    .mode
+                    .label()
+                    .to_owned(),
+            )),
+            Some(SettingRow::NoNft | SettingRow::ResetHints) | None => None,
         },
         SettingsFocus::Keybinds => KEYBIND_ENTRIES
             .get(
@@ -398,7 +407,7 @@ fn paste_into_finder(state: &mut AppState, clean: &str) -> bool
     state
         .finder
         .text_cursor = new_cursor;
-    state.dismiss_finder_hover();
+    state.reset_hint();
     state.status_banner = "Pasted into field.".to_owned();
     true
 }

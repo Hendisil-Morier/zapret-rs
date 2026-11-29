@@ -13,8 +13,8 @@ use ratatui::{Terminal, backend::TestBackend};
 /// Surgical `config.toml` writer and parser helpers under test.
 use zapret_rs::tui::app_config::parse_app_config_str;
 use zapret_rs::tui::app_config_save::save_settings_surgically;
-/// Shared TUI state, Tab 7 enums, and top-level renderer.
-use zapret_rs::tui::{ActiveTab, AppAction, AppState, SettingsFocus, draw_app};
+/// Shared TUI state, Tab 7 enums, hint modes, and top-level renderer.
+use zapret_rs::tui::{ActiveTab, AppAction, AppState, HintId, HintsMode, SettingsFocus, draw_app};
 
 /// Builds an unmodified [`KeyEvent`] for `code`.
 fn key(code: KeyCode) -> KeyEvent
@@ -308,4 +308,70 @@ fn finder_prefs_persist_sparsely_in_config_toml_and_reload()
     );
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// Verifies Tab 7 `hints.mode` cycling, `hints.dismissed` reset, and contextual Tab 7 hints.
+#[test]
+fn tab7_settings_cycles_hints_mode_and_resets_dismissed_hints()
+{
+    let mut state = AppState::new(None, None, false);
+    state
+        .hints
+        .prefs
+        .dismiss_forever(HintId::FinderDomains);
+    state
+        .hints
+        .session_muted = true;
+    state.handle_key(key(KeyCode::Char('7')));
+    assert_eq!(state.tab, ActiveTab::Settings);
+
+    for _ in 0..5
+    {
+        state.handle_key(key(KeyCode::Down));
+    }
+    assert_eq!(
+        state
+            .settings
+            .option_sel,
+        5
+    );
+    state.handle_key(key(KeyCode::Enter));
+    assert_eq!(
+        state
+            .hints
+            .prefs
+            .mode,
+        HintsMode::Manual
+    );
+    assert!(
+        !state
+            .hints
+            .session_muted
+    );
+    assert!(
+        state
+            .settings
+            .dirty
+    );
+
+    state.handle_key(key(KeyCode::F(1)));
+    let screen = render_to_string(&state);
+    assert!(screen.contains("? Contextual Hint Popups"));
+    assert!(screen.contains("Manual (keybind)"));
+
+    state.handle_key(key(KeyCode::Down));
+    assert_eq!(
+        state
+            .settings
+            .option_sel,
+        6
+    );
+    state.handle_key(key(KeyCode::Enter));
+    assert!(
+        state
+            .hints
+            .prefs
+            .dismissed
+            .is_empty()
+    );
 }

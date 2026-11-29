@@ -70,7 +70,9 @@ fn push_global_keybinds(lines: &mut Vec<Line<'static>>, state: &AppState)
         .has_net_caps
     {
         format!(
-            "[{tab_nav}] Tabs  [{panel_nav}] Panel  [{}] Web UI  [{}] Caps  [{}] Help  [{}] Quit",
+            "[{tab_nav}] Tabs  [{panel_nav}] Panel  [{}] Hints  [{}] Web UI  [{}] Caps  [{}] Help  [{}] Quit",
+            g.toggle_hint
+                .primary_label(),
             g.web_ui
                 .primary_label(),
             g.caps_modal
@@ -84,7 +86,9 @@ fn push_global_keybinds(lines: &mut Vec<Line<'static>>, state: &AppState)
     else
     {
         format!(
-            "[{tab_nav}] Tabs  [{panel_nav}] Focus Panel  [{}] Web UI  [{}] Help  [{}] Quit",
+            "[{tab_nav}] Tabs  [{panel_nav}] Focus Panel  [{}] Hints  [{}] Web UI  [{}] Help  [{}] Quit",
+            g.toggle_hint
+                .primary_label(),
             g.web_ui
                 .primary_label(),
             g.help
@@ -98,10 +102,12 @@ fn push_global_keybinds(lines: &mut Vec<Line<'static>>, state: &AppState)
         .is_some()
     {
         let extra = format!(
-            "[{}] Open Web UI   [{}] Copy Passcode   [Ctrl+y] Copy Selection   [Ctrl+v] Paste   [{}] Stop Web UI",
+            "[{}] Open Web UI   [{}] Copy Passcode   [{}] Mute Hint   [Ctrl+y] Copy   [Ctrl+v] Paste   [{}] Stop Web UI",
             g.open_web_ui
                 .primary_label(),
             g.copy_web_passcode
+                .primary_label(),
+            g.dismiss_hint_forever
                 .primary_label(),
             g.web_ui
                 .primary_label(),
@@ -111,8 +117,10 @@ fn push_global_keybinds(lines: &mut Vec<Line<'static>>, state: &AppState)
     else
     {
         let extra = format!(
-            "[{} / Ctrl+y] Copy Selection   [Ctrl+v / Shift+Ins] Paste into active input",
+            "[{} / Ctrl+y] Copy Selection   [Ctrl+v / Shift+Ins] Paste   [{}] Dismiss Active Hint",
             g.copy_web_passcode
+                .primary_label(),
+            g.dismiss_hint_forever
                 .primary_label(),
         );
         push_help_section(lines, "Global", false, &[global_row, extra], t);

@@ -27,7 +27,7 @@ use crate::tui::status_check::ComponentCheck;
 /// Cached slow external probe results populated asynchronously off the UI thread.
 use crate::tui::status_probe::StatusProbeCache;
 /// Live daemon / remote attach status and Strategy Finder enums.
-use crate::tui::types::{FinderHoverState, FinderStatus, IpMode, RunStatus};
+use crate::tui::types::{FinderStatus, IpMode, RunStatus};
 
 /// Tab 1 (`Strategy Finder`) form inputs, scan configuration, progress, results, and log state.
 #[derive(Debug, Clone)]
@@ -83,8 +83,6 @@ pub struct FinderState
     pub cover: Vec<CoveredProfile>,
     /// Recent strategy finder log messages.
     pub logs: VecDeque<String>,
-    /// Dwell timer and visibility state for Tab 1's 1-second option explanation tooltip.
-    pub hover: FinderHoverState,
     /// `true` while Tab 1's centered Result Detail popup is open.
     pub result_detail_open: bool,
     /// Vertical line scroll offset inside the Result Detail popup's strategy breakdown.
@@ -143,7 +141,6 @@ impl FinderState
             targets: Vec::new(),
             cover: Vec::new(),
             logs: VecDeque::new(),
-            hover: FinderHoverState::default(),
             result_detail_open: false,
             result_detail_scroll: 0,
         };
