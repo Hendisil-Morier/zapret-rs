@@ -39,6 +39,19 @@ macro_rules! keybind_section {
                 }
             }
         }
+
+        impl $Name {
+            /// Looks up a single field binding in this section by its TOML key name.
+            pub fn field_binding(&self, name: &str) -> Option<&KeyList> {
+                [
+                    $(
+                        (stringify!($field), &self.$field),
+                    )+
+                ]
+                .into_iter()
+                .find_map(|(k, v)| (k == name).then_some(v))
+            }
+        }
     };
 }
 
@@ -67,6 +80,49 @@ pub struct Keybinds
     pub hostlist: HostlistKeybinds,
     /// Keys specific to Tab 7 (`Settings`).
     pub settings: SettingsKeybinds,
+}
+
+impl Keybinds
+{
+    /// Looks up a keybinding list by its canonical `"section.field"` identifier.
+    pub fn lookup(&self, id: &str) -> Option<&KeyList>
+    {
+        let (sec, field) = id.split_once('.')?;
+        match sec
+        {
+            "global" => self
+                .global
+                .field_binding(field),
+            "nav" => self
+                .nav
+                .field_binding(field),
+            "finder" => self
+                .finder
+                .field_binding(field),
+            "run" => self
+                .run
+                .field_binding(field),
+            "inspector" => self
+                .inspector
+                .field_binding(field),
+            "config" => self
+                .config
+                .field_binding(field),
+            "speed" => self
+                .speed
+                .field_binding(field),
+            "status" => self
+                .status
+                .field_binding(field),
+            "hostlist" => self
+                .hostlist
+                .field_binding(field),
+            "settings" => self
+                .settings
+                .field_binding(field),
+            _ => None,
+        }
+    }
 }
 
 keybind_section! {
