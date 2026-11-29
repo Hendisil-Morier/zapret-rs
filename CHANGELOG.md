@@ -4,6 +4,12 @@ All notable changes to `zapret-rs` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-11-29
+
+### Added
+
+- **Tab 1 Result Detail Modal (`src/tui/render_finder_detail.rs`, `src/tui/state_finder_keys.rs`, `src/tui/mouse.rs`, `src/tui/mouse_tabs.rs`, `src/tui/clipboard_context.rs`):** Added a centered Result Detail popup for Strategy Finder `Results` rows, opened via `Enter`, `d`, or a second click on an already-selected row (`click_windowed_row`), displaying untruncated baseline failures, candidate counts, and scrollable matched strategy actions (`Up`/`Down`/wheel scroll, `y`/`Ctrl+y` full-record copy, `Esc`/`d`/`Enter`/click close), sharing centered shell rendering via `render_detail_modal_shell` (`src/tui/theme.rs`, `src/tui/inspect_ui.rs`).
+
 ## [2.2.2] - 2026-11-29
 
 ### Fixed

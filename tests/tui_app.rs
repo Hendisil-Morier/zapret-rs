@@ -15,6 +15,8 @@ use zapret_rs::tools::{
     CoveredProfile, IpFamily, ProbeOutcome, ProbeProtocol, ScanLevel, ScanReport, StrategyMatch,
     TargetScanResult, TomlRenderOptions, build_catalog, render_nfqws2_toml,
 };
+/// Finder panel focus enum for switching focus onto the Tab 1 `Results` table.
+use zapret_rs::tui::types::FinderFocus;
 /// TUI state, floating modal, frame renderer, and action/event enums under test.
 use zapret_rs::tui::{
     ActiveTab, AppAction, AppState, AuthModal, FinderField, FinderStatus, IpMode, ModalPurpose, RunStatus,
@@ -351,4 +353,73 @@ fn tui_h_and_l_cycle_top_level_tabs_cyclically()
     assert_eq!(state.tab, ActiveTab::Finder);
     assert_eq!(state.handle_key(key(KeyCode::Char('L'))), AppAction::None);
     assert_eq!(state.tab, ActiveTab::Run);
+}
+
+/// Verifies Tab 1 `Results` detail modal opens via `Enter`/`d`, renders full baseline & strategies,
+/// suppresses background `?` help, scrolls cleanly, and closes via `Esc`.
+#[test]
+fn finder_result_detail_modal_opens_scrolls_renders_and_closes()
+{
+    let mut state = AppState::new(None, None, false);
+    let specs = build_catalog(ProbeProtocol::Tls12, ScanLevel::Quick, IpFamily::V4);
+    let best = specs[0].clone();
+    state
+        .finder
+        .targets = vec![TargetScanResult {
+        domain: "store.steampowered.com".to_owned(),
+        proto: ProbeProtocol::Tls12,
+        ipv: IpFamily::V4,
+        baseline: ProbeOutcome::Failed {
+            code: 6,
+            detail: "curl: (6) Could not resolve host: store.steampowered.com".to_owned(),
+        },
+        skipped_unblocked: false,
+        tested_count: 14,
+        matches: vec![StrategyMatch { strategy: best.clone(), latency_ms: 956 }],
+    }];
+    state
+        .focus
+        .finder = FinderFocus::Results;
+
+    assert_eq!(state.handle_key(key(KeyCode::Enter)), AppAction::None);
+    assert!(
+        state
+            .finder
+            .result_detail_open
+    );
+
+    // Suppresses `?` global help while detail modal is open.
+    state.handle_key(key(KeyCode::Char('?')));
+    assert!(!state.help_open);
+
+    state.handle_key(key(KeyCode::Down));
+    assert_eq!(
+        state
+            .finder
+            .result_detail_scroll,
+        1
+    );
+    state.handle_key(key(KeyCode::Up));
+    assert_eq!(
+        state
+            .finder
+            .result_detail_scroll,
+        0
+    );
+
+    let screen = render_to_string(&state, 120, 32);
+    assert!(screen.contains("Result Detail: store.steampowered.com (tls12/ipv4)"));
+    assert!(screen.contains("DNS resolve failed"));
+    assert!(screen.contains("Could not resolve"));
+    assert!(screen.contains("store.steampowered.com"));
+    assert!(screen.contains(&best.id));
+    assert!(screen.contains("Matched Strategies (1)"));
+    assert!(screen.contains("[Esc / d / Enter] Close"));
+
+    state.handle_key(key(KeyCode::Esc));
+    assert!(
+        !state
+            .finder
+            .result_detail_open
+    );
 }

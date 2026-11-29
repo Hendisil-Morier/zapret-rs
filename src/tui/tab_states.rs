@@ -85,6 +85,10 @@ pub struct FinderState
     pub logs: VecDeque<String>,
     /// Dwell timer and visibility state for Tab 1's 1-second option explanation tooltip.
     pub hover: FinderHoverState,
+    /// `true` while Tab 1's centered Result Detail popup is open.
+    pub result_detail_open: bool,
+    /// Vertical line scroll offset inside the Result Detail popup's strategy breakdown.
+    pub result_detail_scroll: usize,
 }
 
 impl FinderState
@@ -140,6 +144,8 @@ impl FinderState
             cover: Vec::new(),
             logs: VecDeque::new(),
             hover: FinderHoverState::default(),
+            result_detail_open: false,
+            result_detail_scroll: 0,
         };
         state.apply_prefs(prefs);
         state

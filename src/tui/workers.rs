@@ -323,6 +323,12 @@ where
         .clear();
     state
         .finder
+        .result_detail_open = false;
+    state
+        .finder
+        .result_detail_scroll = 0;
+    state
+        .finder
         .progress_done = 0;
     state
         .finder

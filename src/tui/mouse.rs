@@ -73,6 +73,29 @@ pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent, area: Rect) -
         }
         return AppAction::None;
     }
+    if state.tab == ActiveTab::Finder
+        && state
+            .finder
+            .result_detail_open
+    {
+        if let Some(dir) = scroll_dir
+        {
+            let cur = state
+                .finder
+                .result_detail_scroll;
+            state
+                .finder
+                .result_detail_scroll = if dir < 0 { cur.saturating_sub(1) } else { cur.saturating_add(1) };
+        }
+        else if is_left
+        {
+            state
+                .finder
+                .result_detail_open = false;
+            state.status_banner = "Closed result detail.".to_owned();
+        }
+        return AppAction::None;
+    }
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -283,23 +306,35 @@ pub(super) fn scroll_log_n(scroll: &mut u16, len: usize, dir: isize, steps: u16)
 }
 
 /// Maps a list/table body click at `pos_y` through `visible_window` (`header_rows` top rows skipped).
-pub(crate) fn click_windowed_row(pos_y: u16, rect: Rect, header_rows: u16, len: usize, selected: &mut usize)
+///
+/// Returns `true` when the click hit the already-selected row (enabling second-click detail inspection).
+pub(crate) fn click_windowed_row(
+    pos_y: u16,
+    rect: Rect,
+    header_rows: u16,
+    len: usize,
+    selected: &mut usize,
+) -> bool
 {
     if len == 0 || pos_y < rect.y + header_rows || pos_y + 1 >= rect.bottom()
     {
-        return;
+        return false;
     }
     let capacity = usize::from(
         rect.height
             .saturating_sub(header_rows + 1),
     )
     .max(1);
-    let (start, end) = visible_window(len, *selected, capacity);
+    let clamped = (*selected).min(len - 1);
+    let (start, end) = visible_window(len, clamped, capacity);
     let idx = start + usize::from(pos_y - (rect.y + header_rows));
     if idx < end
     {
+        let already = idx == clamped;
         *selected = idx;
+        return already;
     }
+    false
 }
 
 /// Splits a 3-row header + two-column body layout (`[left_pct, right_pct]`) matching Tab 6/7 panes.

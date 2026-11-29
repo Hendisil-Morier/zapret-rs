@@ -13,8 +13,10 @@ use ratatui::{
 use crate::tui::inspect_ui::draw_packet_detail_modal;
 /// Tab 3 Config & Diagnostics rendering helper.
 use crate::tui::render_config::draw_config_tab;
-/// Tab 1 Strategy Finder rendering helper.
+/// Tab 1 Strategy Finder panel rendering helper.
 use crate::tui::render_finder::draw_finder_tab;
+/// Tab 1 `Result Detail` centered modal overlay renderer.
+use crate::tui::render_finder_detail::draw_finder_result_detail_modal;
 /// Tab 6 interactive Auto Hostlist and Blacklist rendering helper.
 use crate::tui::render_hostlist::draw_hostlist_tab;
 /// Tab 2 (`Run nfqws2`) rendering helper.
@@ -63,6 +65,36 @@ pub fn draw_app(frame: &mut Frame, state: &AppState)
             .selected_record()
     {
         draw_packet_detail_modal(frame, rec, &state.theme);
+    }
+    if state.tab == ActiveTab::Finder
+        && state
+            .finder
+            .result_detail_open
+        && !state
+            .finder
+            .targets
+            .is_empty()
+    {
+        let idx = state
+            .focus
+            .finder_results_sel
+            .min(
+                state
+                    .finder
+                    .targets
+                    .len()
+                    - 1,
+            );
+        draw_finder_result_detail_modal(
+            frame,
+            &state
+                .finder
+                .targets[idx],
+            state
+                .finder
+                .result_detail_scroll,
+            &state.theme,
+        );
     }
     if state.help_open
     {

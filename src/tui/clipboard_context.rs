@@ -74,8 +74,37 @@ fn copyable_finder_text(state: &AppState) -> Option<(&'static str, String)>
                             )
                         },
                     );
-                (
-                    "scan result",
+                let text = if state
+                    .finder
+                    .result_detail_open
+                {
+                    let all: Vec<String> = t
+                        .matches
+                        .iter()
+                        .map(|m| {
+                            format!(
+                                "{} ({}ms)",
+                                m.strategy
+                                    .id,
+                                m.latency_ms
+                            )
+                        })
+                        .collect();
+                    format!(
+                        "{} ({}/{}) | tested={} | baseline={} | matches=[{}]",
+                        t.domain,
+                        t.proto
+                            .as_str(),
+                        t.ipv
+                            .as_str(),
+                        t.tested_count,
+                        t.baseline
+                            .summary(),
+                        all.join(", "),
+                    )
+                }
+                else
+                {
                     format!(
                         "{} ({}/{}): {best}",
                         t.domain,
@@ -83,8 +112,9 @@ fn copyable_finder_text(state: &AppState) -> Option<(&'static str, String)>
                             .as_str(),
                         t.ipv
                             .as_str()
-                    ),
-                )
+                    )
+                };
+                ("scan result", text)
             }),
         FinderFocus::Log => (!state
             .finder

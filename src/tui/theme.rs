@@ -2,10 +2,11 @@
 
 /// `ratatui` layout, color, text modifier, and styling primitives.
 use ratatui::{
+    Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders},
+    widgets::{Block, Borders, Clear},
 };
 
 /// Active configurable color palette slots.
@@ -47,6 +48,33 @@ pub fn clamped_centered_rect(area: Rect, max_w: u16, min_w: u16, max_h: u16, min
         )
         .max(min_h.min(area.height));
     centered_rect(area, w, h)
+}
+
+/// Renders a centered 3-row detail modal frame (`meta` / `body` / `hint`) and returns `([rows], key_style)`.
+pub(crate) fn render_detail_modal_shell(
+    frame: &mut Frame,
+    title: String,
+    accent: Color,
+    theme: &Theme,
+) -> ([Rect; 3], Style)
+{
+    let popup = clamped_centered_rect(frame.area(), 82, 40, 20, 12);
+    frame.render_widget(Clear, popup);
+    let outer = panel_block(title, accent, accent).border_style(
+        Style::default()
+            .fg(accent)
+            .add_modifier(Modifier::BOLD),
+    );
+    let inner = outer.inner(popup);
+    frame.render_widget(outer, popup);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(6), Constraint::Min(4), Constraint::Length(1)])
+        .split(inner);
+    let key_st = Style::default()
+        .fg(theme.info)
+        .add_modifier(Modifier::BOLD);
+    ([rows[0], rows[1], rows[2]], key_st)
 }
 
 /// Splits `area` into a 3-row header strip and two horizontal columns (`left_pct` / `right_pct`).

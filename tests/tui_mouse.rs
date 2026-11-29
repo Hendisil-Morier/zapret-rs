@@ -7,8 +7,10 @@ use ratatui::layout::Rect;
 
 /// Shared packet snapshot type used when testing Tab 2 packet selection by click.
 use zapret_rs::telemetry::{PacketRecord, PacketVerdict};
-/// Tab 4 sample builders for testing Speed Test table clicks and wheel scrolls.
-use zapret_rs::tools::{ProbeOutcome, SpeedSample, control_target, domain_target};
+/// Tab 1 and Tab 4 target types used to test click selection and detail modals.
+use zapret_rs::tools::{
+    IpFamily, ProbeOutcome, ProbeProtocol, SpeedSample, TargetScanResult, control_target, domain_target,
+};
 /// Mouse handler under test.
 use zapret_rs::tui::mouse::handle_mouse_event;
 /// TUI state, tab, and panel focus enums under test.
@@ -288,5 +290,77 @@ fn mouse_selects_status_rows_and_scrolls_cursor_tables_by_one()
             .settings
             .keybind_sel,
         1
+    );
+}
+
+#[test]
+fn finder_results_second_click_opens_and_closes_detail_modal()
+{
+    let mut state = AppState::new(None, None, false);
+    state
+        .finder
+        .targets = vec![
+        TargetScanResult {
+            domain: "first.example".to_owned(),
+            proto: ProbeProtocol::Http,
+            ipv: IpFamily::V4,
+            baseline: ProbeOutcome::Timeout,
+            skipped_unblocked: false,
+            tested_count: 5,
+            matches: Vec::new(),
+        },
+        TargetScanResult {
+            domain: "second.example".to_owned(),
+            proto: ProbeProtocol::Tls13,
+            ipv: IpFamily::V4,
+            baseline: ProbeOutcome::TcpReset,
+            skipped_unblocked: false,
+            tested_count: 8,
+            matches: Vec::new(),
+        },
+    ];
+
+    // Right column starts at x=51; right[1] (Results) starts at y=6 (`3 header + 3 progress`), row headers at y=7,8 -> data row 1 is y=9.
+    handle_mouse_event(&mut state, click(60, 9), AREA);
+    assert_eq!(
+        state
+            .focus
+            .finder,
+        FinderFocus::Results
+    );
+    assert_eq!(
+        state
+            .focus
+            .finder_results_sel,
+        1
+    );
+    assert!(
+        !state
+            .finder
+            .result_detail_open
+    );
+
+    // Second click on the already-selected Results row opens the detail popup.
+    handle_mouse_event(&mut state, click(60, 9), AREA);
+    assert!(
+        state
+            .finder
+            .result_detail_open
+    );
+
+    handle_mouse_event(&mut state, scroll(60, 15, true), AREA);
+    assert_eq!(
+        state
+            .finder
+            .result_detail_scroll,
+        1
+    );
+
+    // Clicking anywhere while the popup is open closes it.
+    handle_mouse_event(&mut state, click(60, 9), AREA);
+    assert!(
+        !state
+            .finder
+            .result_detail_open
     );
 }

@@ -48,6 +48,8 @@ pub mod render;
 pub mod render_config;
 /// Strategy Finder Tab 1 panel widgets extracted to keep renderer modules focused.
 pub mod render_finder;
+/// Centered Tab 1 `Result Detail` modal overlay widget.
+pub(crate) mod render_finder_detail;
 /// Strategy Finder Tab 1 setup-form widgets and horizontal text window helpers.
 pub(crate) mod render_finder_form;
 /// Auto Hostlist & Blacklist Tab 6 panel renderer.

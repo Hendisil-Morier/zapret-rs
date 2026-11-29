@@ -22,7 +22,10 @@ impl AppState
     {
         let detail_open = self
             .inspector
-            .detail_open;
+            .detail_open
+            || self
+                .finder
+                .result_detail_open;
         let g = &self
             .keybinds
             .global;
@@ -139,10 +142,14 @@ impl AppState
         None
     }
 
-    /// Switches top-level tab, refreshing Tab 5/6 state and resetting tooltips cleanly.
+    /// Switches top-level tab, refreshing Tab 5/6 state and dismissing transient popups cleanly.
     fn switch_tab(&mut self, tab: ActiveTab) -> AppAction
     {
         self.tab = tab;
+        self.finder
+            .result_detail_open = false;
+        self.inspector
+            .detail_open = false;
         if tab == ActiveTab::Status
         {
             self.refresh_status_checks();

@@ -306,9 +306,79 @@ impl AppState
         AppAction::None
     }
 
+    /// Handles close and vertical scroll keys while the Tab 1 `Result Detail` popup is open.
+    fn handle_result_detail_key(&mut self, key: KeyEvent)
+    {
+        if self
+            .keybinds
+            .inspector
+            .close_detail
+            .contains(key)
+        {
+            self.finder
+                .result_detail_open = false;
+            self.status_banner = "Closed result detail.".to_owned();
+            return;
+        }
+        if let Some(delta) = self
+            .keybinds
+            .nav
+            .vertical_delta(key, 5)
+        {
+            let cur = self
+                .finder
+                .result_detail_scroll;
+            self.finder
+                .result_detail_scroll = if delta < 0
+            {
+                cur.saturating_sub(delta.unsigned_abs())
+            }
+            else
+            {
+                cur.saturating_add(delta as usize)
+            };
+        }
+    }
+
+    /// Opens the centered `Result Detail` popup for the selected Tab 1 target row.
+    fn open_selected_result_detail(&mut self)
+    {
+        let len = self
+            .finder
+            .targets
+            .len();
+        if len == 0
+        {
+            self.status_banner = "No scan result selected to inspect.".to_owned();
+            return;
+        }
+        self.focus
+            .finder_results_sel = self
+            .focus
+            .finder_results_sel
+            .min(len - 1);
+        self.finder
+            .result_detail_open = true;
+        self.finder
+            .result_detail_scroll = 0;
+        let close_lbl = self
+            .keybinds
+            .inspector
+            .close_detail
+            .joined_label();
+        self.status_banner = format!("Viewing result detail (press {close_lbl} to close).");
+    }
+
     /// Handles navigation, toggling, scan control, and config handoff on the Strategy Finder tab.
     pub(crate) fn handle_finder_key(&mut self, key: KeyEvent) -> AppAction
     {
+        if self
+            .finder
+            .result_detail_open
+        {
+            self.handle_result_detail_key(key);
+            return AppAction::None;
+        }
         if self.handle_finder_nav(key)
         {
             return AppAction::None;
@@ -337,6 +407,21 @@ impl AppState
                 .contains(key)
         {
             self.activate_focused_finder_field();
+        }
+        else if self
+            .focus
+            .finder
+            == FinderFocus::Results
+            && (f
+                .activate
+                .contains(key)
+                || self
+                    .keybinds
+                    .inspector
+                    .detail
+                    .contains(key))
+        {
+            self.open_selected_result_detail();
         }
         else if self
             .finder

@@ -6,18 +6,18 @@ use std::fmt::Write as _;
 /// `ratatui` overlay, layout, styling, and table/paragraph widgets.
 use ratatui::{
     Frame,
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::{Constraint, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table, Wrap},
+    widgets::{Block, Borders, Cell, Paragraph, Row, Table, Wrap},
 };
 
 /// Shared packet record and outcome verdict rendered in the inspector.
 use crate::telemetry::{PacketRecord, PacketVerdict};
 /// Live inspector state rendered here.
 use crate::tui::inspect::PacketInspectorState;
-/// Shared theme panel border and centered modal rect builders.
-use crate::tui::theme::{clamped_centered_rect, panel_block};
+/// Shared theme panel border and centered detail modal shell helpers.
+use crate::tui::theme::{panel_block, render_detail_modal_shell};
 /// Configurable TUI color palette.
 use crate::tui::theme_config::Theme;
 /// Shared visible-window slice helper aligned with mouse hit-testing.
@@ -342,39 +342,14 @@ fn hex_dump_lines(bytes: &[u8], theme: &Theme) -> Vec<Line<'static>>
 /// Renders a centered floating detail modal showing headers and hex/ASCII dump for `rec`.
 pub fn draw_packet_detail_modal(frame: &mut Frame, rec: &PacketRecord, theme: &Theme)
 {
-    let popup = clamped_centered_rect(frame.area(), 82, 40, 20, 12);
-    frame.render_widget(Clear, popup);
-
     let v_col = verdict_color(rec.verdict, theme);
-    let outer = Block::default()
-        .borders(Borders::ALL)
-        .border_style(
-            Style::default()
-                .fg(v_col)
-                .add_modifier(Modifier::BOLD),
-        )
-        .title(Span::styled(
-            format!(
-                " Packet #{} Detail [{}] ",
-                rec.seq,
-                rec.verdict
-                    .label()
-            ),
-            Style::default()
-                .fg(v_col)
-                .add_modifier(Modifier::BOLD),
-        ));
-    let inner = outer.inner(popup);
-    frame.render_widget(outer, popup);
-
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(6), Constraint::Min(4), Constraint::Length(1)])
-        .split(inner);
-
-    let key_st = Style::default()
-        .fg(theme.info)
-        .add_modifier(Modifier::BOLD);
+    let title = format!(
+        " Packet #{} Detail [{}] ",
+        rec.seq,
+        rec.verdict
+            .label()
+    );
+    let (rows, key_st) = render_detail_modal_shell(frame, title, v_col, theme);
     let prof_span = match &rec.profile
     {
         Some(name) => Span::styled(

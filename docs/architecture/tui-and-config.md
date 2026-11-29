@@ -36,7 +36,7 @@ flowchart LR
 
 | Tab | Module(s) | Responsibility |
 |---|---|---|
-| `1: Finder` | `state_finder.rs`, `state_finder_keys.rs`, `render_finder.rs`, `render_finder_form.rs`, `workers.rs` | Interactive `ScanConfig` form (`domains`, HTTP/TLS1.2/TLS1.3/HTTP3, IPv4/6, `ScanLevel`, `DomainScope`), live sweep progress, 1s hover help, non-destructive `nfqws2.toml` merge |
+| `1: Finder` | `state_finder.rs`, `state_finder_keys.rs`, `render_finder.rs`, `render_finder_form.rs`, `render_finder_detail.rs`, `workers.rs` | Interactive `ScanConfig` form (`domains`, HTTP/TLS1.2/TLS1.3/HTTP3, IPv4/6, `ScanLevel`, `DomainScope`), live sweep progress, scrollable `Result Detail` modal, 1s hover help, non-destructive `nfqws2.toml` merge |
 | `2: Run` | `state_tabs.rs`, `render_run.rs`, `tab2_session.rs`, `inspect.rs`, `inspect_ui.rs`, `daemon_launch.rs`, `daemon_cycle.rs` | Local process or remote control-socket `Attached` `nfqws2`/WinDivert lifecycle, atomic telemetry gauges, filtered Packet Inspector (`/` query DSL + hex/layer detail modal), embedded Web UI status |
 | `3: Config` | `render_config.rs`, `state_tabs.rs`, `editor.rs` | Scrollable syntax-highlighted `nfqws2.toml` validation view alongside live temporary `nftables` / WinDivert filter preview, `$EDITOR` suspend/resume, remote `ReloadConfig` push |
 | `4: Speed Test` | `speed.rs`, `speed_runner.rs`, `render_speed.rs` | Before/after throughput comparison (`daemon stopped -> probe -> daemon started -> re-probe`) across active scoped target domains and IP families |

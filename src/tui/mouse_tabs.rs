@@ -10,9 +10,7 @@ use crate::tui::render_run::run_controller_height;
 /// Application state mutated on click or wheel scroll.
 use crate::tui::state::AppState;
 /// Navigation, action, focus, selection, and window helpers reused by mouse handlers.
-use crate::tui::types::{
-    AppAction, ConfigFocus, FinderField, FinderFocus, RunFocus, step_selection, visible_window,
-};
+use crate::tui::types::{AppAction, ConfigFocus, FinderField, FinderFocus, RunFocus, step_selection};
 
 /// Handles left clicks and wheel scrolling across Tab 1 (`Setup`, `Results`, and `Live Scan Log`).
 pub(super) fn handle_finder_mouse(
@@ -117,7 +115,7 @@ pub(super) fn handle_finder_mouse(
                 .finder
                 .targets
                 .len();
-            click_windowed_row(
+            if click_windowed_row(
                 pos.y,
                 right[1],
                 2,
@@ -125,7 +123,16 @@ pub(super) fn handle_finder_mouse(
                 &mut state
                     .focus
                     .finder_results_sel,
-            );
+            )
+            {
+                state
+                    .finder
+                    .result_detail_open = true;
+                state
+                    .finder
+                    .result_detail_scroll = 0;
+                state.status_banner = "Viewing result detail (click or Esc to close).".to_owned();
+            }
         }
     }
     else if right[2].contains(pos)
@@ -241,36 +248,21 @@ pub(super) fn handle_run_mouse(
             );
             return AppAction::None;
         }
-        if is_left && visible_len > 0 && pos.y >= rows[2].y + 2 && pos.y + 1 < rows[2].bottom()
-        {
-            let capacity = usize::from(
-                rows[2]
-                    .height
-                    .saturating_sub(3),
+        if is_left
+            && click_windowed_row(
+                pos.y,
+                rows[2],
+                2,
+                visible_len,
+                &mut state
+                    .inspector
+                    .selected,
             )
-            .max(1);
-            let clamped = state
+        {
+            state
                 .inspector
-                .selected
-                .min(visible_len - 1);
-            let (start, end) = visible_window(visible_len, clamped, capacity);
-            let target = start + usize::from(pos.y - (rows[2].y + 2));
-            if target < end
-            {
-                if target == clamped
-                {
-                    state
-                        .inspector
-                        .detail_open = true;
-                    state.status_banner = "Viewing packet detail (click or Esc to close).".to_owned();
-                }
-                else
-                {
-                    state
-                        .inspector
-                        .selected = target;
-                }
-            }
+                .detail_open = true;
+            state.status_banner = "Viewing packet detail (click or Esc to close).".to_owned();
         }
     }
     else if rows[3].contains(pos)
