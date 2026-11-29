@@ -24,6 +24,8 @@ use crate::tui::app_config::FinderPrefs;
 use crate::tui::remote::RemoteDaemonMeta;
 /// Diagnostic component check row struct rendered on Tab 5 (`Status`).
 use crate::tui::status_check::ComponentCheck;
+/// Cached slow external probe results populated asynchronously off the UI thread.
+use crate::tui::status_probe::StatusProbeCache;
 /// Live daemon / remote attach status and Strategy Finder enums.
 use crate::tui::types::{FinderHoverState, FinderStatus, IpMode, RunStatus};
 
@@ -252,6 +254,12 @@ pub struct StatusTabState
     pub has_net_caps: bool,
     /// Current executable path displayed in `setcap` guidance.
     pub exe_path: String,
+    /// Cached results of slow external status probes (`Packet Driver`, `Probe (curl)`, OS DNS).
+    pub probe_cache: Option<StatusProbeCache>,
+    /// `true` while an asynchronous background status probe is queued or running.
+    pub refresh_pending: bool,
+    /// Enabled by the live TUI runner so `'r'` / DNS apply refresh asynchronously instead of blocking.
+    pub bg_probe_available: bool,
 }
 
 impl Default for StatusTabState
@@ -278,6 +286,9 @@ impl Default for StatusTabState
             uid,
             has_net_caps,
             exe_path,
+            probe_cache: None,
+            refresh_pending: false,
+            bg_probe_available: false,
         }
     }
 }

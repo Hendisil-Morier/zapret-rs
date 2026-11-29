@@ -62,6 +62,8 @@ pub mod render_speed;
 pub mod render_status;
 /// Terminal lifecycle, `sudo`-safe suspend/resume, and worker coordination loop.
 pub mod runner;
+/// Frame loop helpers for background worker ticking and batched input event draining.
+pub(crate) mod runner_loop;
 /// Terminal alternate-screen session RAII guard and unprivileged `$EDITOR` launcher.
 pub mod session;
 /// Serializable form and config snapshot preserved across seamless `exec()` restarts.
@@ -86,6 +88,8 @@ pub mod state_global;
 pub mod state_tabs;
 /// Tab 5 operational health checks for privileges, driver, Lua, `curl`, config, and IPC.
 pub mod status_check;
+/// Background worker executing slow external Tab 5 status probes off the UI thread.
+pub(crate) mod status_probe;
 /// Tab 2 daemon session lifecycle: active session type, remote IPC control, and idle socket polling.
 pub mod tab2_session;
 /// Domain-scoped sub-state structs (`StatusTabState`, etc.) extracted from `AppState`.

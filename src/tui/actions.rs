@@ -322,6 +322,17 @@ fn handle_confirmation_modal(
             {
                 Ok(msg) =>
                 {
+                    state
+                        .status
+                        .probe_cache = None;
+                    if state
+                        .status
+                        .bg_probe_available
+                    {
+                        state
+                            .status
+                            .refresh_pending = true;
+                    }
                     state.refresh_status_checks();
                     msg
                 }

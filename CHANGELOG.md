@@ -4,6 +4,14 @@ All notable changes to `zapret-rs` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.2] - 2026-11-29
+
+### Fixed
+
+- **Windows DoH UDP Fallback (`src/tools/dns.rs`):** Switched Windows `netsh dns add/set encryption` registration (`build_windows_doh_args`) from `udpfallback=no` to `udpfallback=yes`, preventing system-wide `getaddrinfo` / `curl` DNS blackouts when a DoH endpoint is unreachable on TCP/443.
+- **Skip Wasted Sweeps on `curl` Code 6 DNS Failures (`src/tools/strat/probe_classify.rs`, `src/tools/strat/runner.rs`, `src/tui/`, `src/tools/web/scan_job.rs`):** Added `ProbeOutcome::is_dns_failure` and `baseline_log_tag` to skip strategy sweeps when baseline resolution fails (`code 6` or local sinkhole IPs), surfacing `DNS failed` / `dns-failed` indicators and per-domain warnings across TUI, CLI, and Web UI logs.
+- **Responsive Windows TUI Event Loop & Async Status Probes (`src/tui/runner_loop.rs`, `src/tui/status_probe.rs`, `src/tui/status_check.rs`, `src/tui/state_tabs.rs`, `src/control/transport.rs`):** Batched up to `64` queued terminal events before drawing, suppressed idle and mouse-move redraws, moved slow external `WinDivert`/`nft`/`curl`/`netsh` checks into a pre-warmed background `StatusProbeJob` (reusing `parse_curl_http3_feature` so `curl --version` spawns once), updated Tab 5 DNS preset cycling purely in memory, and bounded Windows loopback control-socket probes with a `100ms` connect timeout.
+
 ## [2.2.1] - 2026-11-29
 
 ### Changed

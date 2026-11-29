@@ -1,5 +1,10 @@
 //! Top-level `ratatui` event loop, startup bootstrap, and clean teardown/re-exec.
 
+/// `crossterm` terminal alternate screen and raw-mode restoration on restart failure.
+use crossterm::{
+    execute,
+    terminal::{LeaveAlternateScreen, disable_raw_mode},
+};
 /// Standard stdout/I/O error handling for crossterm event polling.
 use std::io;
 /// Unix `exec()` extension for seamlessly restarting the TUI after granting file capabilities.
@@ -9,17 +14,6 @@ use std::os::unix::process::CommandExt as _;
 use std::path::PathBuf;
 /// Subprocess execution for seamless post-`setcap` self-restart.
 use std::process::Command;
-/// Event poll tick interval and clock reads for Tab 1 focus-dwell help popups.
-use std::time::{Duration, Instant};
-
-/// `crossterm` event polling and keyboard press matching.
-use crossterm::{
-    event::{self, Event, KeyEventKind},
-    execute,
-    terminal::{LeaveAlternateScreen, disable_raw_mode},
-};
-/// Terminal frame geometry passed to mouse hit-testing.
-use ratatui::layout::Rect;
 
 /// Wire control request enum sent to an attached daemon socket.
 use crate::control::Request;
@@ -27,29 +21,28 @@ use crate::control::Request;
 use crate::runtime::{drop_elevated_root_if_needed, has_packet_capture_privileges};
 /// Action executors coordinating scan workers, `sudo` modals, and daemon start/attach.
 use crate::tui::actions::{
-    PendingScanStart, begin_scan_stopping_daemon, cancel_active_scan, poll_active_scan, poll_pending_scan,
-    submit_auth_modal, try_start_or_attach,
+    begin_scan_stopping_daemon, cancel_active_scan, submit_auth_modal, try_start_or_attach,
 };
 /// Centralized `config.toml` resolver for `[theme]`, `[keybinds.*]`, and startup CLI overrides.
 use crate::tui::app_config::{
     StartupConfigRequest, ensure_default_app_config_file, resolve_startup_app_config,
 };
 /// Context-aware clipboard copy and bracketed/`Ctrl+v` paste handlers.
-use crate::tui::clipboard_context::{
-    apply_paste_to_state, copy_context_selection, paste_clipboard_into_state,
-};
-/// Stop-then-start daemon restart job and its per-tick driver.
-use crate::tui::daemon_cycle::{DaemonCycle, begin_restart, poll_daemon_cycle};
+use crate::tui::clipboard_context::{copy_context_selection, paste_clipboard_into_state};
+/// Stop-then-start daemon restart launcher.
+use crate::tui::daemon_cycle::begin_restart;
 /// Tab 6 Auto Hostlist / Blacklist deletion, exclude transfer, and reload helpers.
 use crate::tui::hostlist_tab::{
     delete_selected_hostlist_domain, move_selected_hostlist_entry, reload_hostlist_entries,
 };
-/// Mouse click and scroll wheel handler aligned to `ratatui` panel layouts.
-use crate::tui::mouse::handle_mouse_event;
 /// Remote daemon socket auto-detection helper.
 use crate::tui::remote::detect_control_socket;
 /// Pure TUI frame renderer.
 use crate::tui::render::draw_app;
+/// Frame loop helpers for background worker ticking and batched input event draining.
+use crate::tui::runner_loop::{
+    TuiSessionHandles, drain_tui_events, has_active_background_work, tick_tui_workers,
+};
 /// Terminal RAII session wrapper and TOML file I/O helpers.
 use crate::tui::session::{
     TerminalSession, drop_fw_tui, edit_config_in_editor, reload_toml_from_disk, save_toml_to_disk,
@@ -61,26 +54,20 @@ use crate::tui::session_reexec::{REEXEC_STATE_ENV, ReexecSnapshot, SEAMLESS_REEX
 use crate::tui::settings_actions::{
     edit_app_config_in_editor, reload_app_config_from_disk, save_app_config_from_settings,
 };
-/// Tab 4 speed comparison job and its per-tick driver.
-use crate::tui::speed_runner::{SpeedJob, begin_speed_test, cancel_speed_test, poll_speed_test};
+/// Tab 4 speed comparison launcher and cancellation helper.
+use crate::tui::speed_runner::{begin_speed_test, cancel_speed_test};
 /// Mutable TUI application state.
 use crate::tui::state::AppState;
-/// Tab 2 daemon session lifecycle: active session type, remote IPC control, and idle socket polling.
+/// Asynchronous background probe worker for slow Tab 5 (`Status`) checks.
+use crate::tui::status_probe::StatusProbeJob;
+/// Tab 2 daemon session lifecycle: active session type, remote IPC control, and local stop helper.
 use crate::tui::tab2_session::{
-    Tab2Session, attach_to_socket, execute_remote_stop, poll_tab2_session, push_config_to_daemon,
-    stop_local_daemon,
+    Tab2Session, attach_to_socket, execute_remote_stop, push_config_to_daemon, stop_local_daemon,
 };
 /// Navigation, deferred restart action, and UI action enums.
 use crate::tui::types::{ActiveTab, AppAction, PostCapsAction};
 /// Embedded Web UI server lifecycle, browser launch, and clipboard copy handlers.
-use crate::tui::web_actions::{
-    ActiveWebUi, copy_web_passcode, open_web_ui, stop_web_ui, submit_prompt_modal,
-};
-/// Background strategy scan worker handle.
-use crate::tui::workers::ActiveScan;
-
-/// UI refresh / input poll cadence keeping live gauges and packet counters responsive.
-const UI_TICK: Duration = Duration::from_millis(60);
+use crate::tui::web_actions::{copy_web_passcode, open_web_ui, stop_web_ui, submit_prompt_modal};
 
 /// Startup options passed into [`run_tui`].
 #[derive(Debug, Clone, Default)]
@@ -98,31 +85,6 @@ pub struct TuiOptions
     pub control_socket: Option<PathBuf>,
     /// Optional theme preset name or path to a TOML theme file (`--theme`).
     pub theme: Option<String>,
-}
-
-/// Mutable session handles owned by the live TUI event loop across background jobs and modals.
-struct TuiSessionHandles
-{
-    /// Terminal alternate-screen and raw-mode RAII guard.
-    session: TerminalSession,
-    /// Running Strategy Finder worker handle, if a scan is active.
-    active_scan: Option<ActiveScan>,
-    /// Deferred scan request waiting for an existing local daemon to exit.
-    pending_scan: Option<PendingScanStart>,
-    /// Attached local or remote `nfqws2` daemon session on Tab 2.
-    tab2_session: Option<Tab2Session>,
-    /// In-flight stop/restart daemon cycle state machine.
-    cycle: Option<DaemonCycle>,
-    /// Background baseline speed check worker handle.
-    speed_job: Option<SpeedJob>,
-    /// Running embedded web control panel server handle.
-    web_ui: Option<ActiveWebUi>,
-    /// Frame divider controlling periodic daemon control-socket probes.
-    probe_tick: u8,
-    /// Frame divider controlling periodic autohostlist refreshes.
-    autolist_tick: u8,
-    /// Whether exiting the loop should `exec` cleanly after `setcap` succeeded.
-    reexec_after_exit: bool,
 }
 
 /// Resolves startup configuration, re-exec snapshot state, and initial capability modals.
@@ -184,35 +146,6 @@ fn initialize_tui_state(opts: TuiOptions) -> (AppState, bool, Option<PostCapsAct
         state.open_caps_modal();
     }
     (state, from_reexec, pending_action)
-}
-
-/// Polls active background workers and periodic tab refreshes once per UI tick.
-fn tick_tui_workers(state: &mut AppState, rt: &mut TuiSessionHandles)
-{
-    poll_active_scan(state, &mut rt.active_scan, &mut rt.session);
-    poll_tab2_session(
-        state,
-        &mut rt.tab2_session,
-        &mut rt.probe_tick,
-        rt.active_scan
-            .is_some(),
-    );
-    poll_pending_scan(&mut rt.pending_scan, state, &mut rt.active_scan, &rt.tab2_session);
-    if state.tab == crate::tui::ActiveTab::Hostlist
-    {
-        rt.autolist_tick = rt
-            .autolist_tick
-            .wrapping_add(1);
-        if rt
-            .autolist_tick
-            .is_multiple_of(16)
-        {
-            state.refresh_autohostlist();
-        }
-    }
-    poll_daemon_cycle(&mut rt.cycle, state, &mut rt.tab2_session);
-    poll_speed_test(&mut rt.speed_job, state, &mut rt.tab2_session);
-    state.poll_finder_hover(Instant::now());
 }
 
 /// Dispatches Tab 2 daemon lifecycle and Tab 4 speed-check [`AppAction`] commands.
@@ -362,7 +295,11 @@ fn forward_remote_reload(state: &mut AppState, tab2_session: &Option<Tab2Session
 /// Dispatches one keyboard [`AppAction`] against background workers and daemon controls.
 ///
 /// Returns `true` when the main TUI event loop should exit.
-fn handle_tui_key_action(action: AppAction, state: &mut AppState, rt: &mut TuiSessionHandles) -> bool
+pub(crate) fn handle_tui_key_action(
+    action: AppAction,
+    state: &mut AppState,
+    rt: &mut TuiSessionHandles,
+) -> bool
 {
     match action
     {
@@ -534,6 +471,9 @@ fn teardown_tui_session(state: &mut AppState, mut rt: TuiSessionHandles) -> Resu
 pub fn run_tui(opts: TuiOptions) -> Result<(), String>
 {
     let (mut state, from_reexec, pending_action) = initialize_tui_state(opts);
+    state
+        .status
+        .bg_probe_available = true;
     let mut rt = TuiSessionHandles {
         session: TerminalSession::enter()?,
         active_scan: None,
@@ -542,10 +482,13 @@ pub fn run_tui(opts: TuiOptions) -> Result<(), String>
         cycle: None,
         speed_job: None,
         web_ui: None,
+        status_probe: StatusProbeJob::default(),
         probe_tick: 0,
         autolist_tick: 0,
         reexec_after_exit: false,
     };
+    rt.status_probe
+        .spawn(&mut state);
 
     if let Some(sock) = state
         .run
@@ -583,51 +526,23 @@ pub fn run_tui(opts: TuiOptions) -> Result<(), String>
         }
     }
 
+    let mut needs_redraw = true;
     loop
     {
-        tick_tui_workers(&mut state, &mut rt);
-
-        rt.session
-            .terminal
-            .draw(|f| draw_app(f, &state))
-            .map_err(|err| format!("terminal draw failed: {err}"))?;
-
-        if event::poll(UI_TICK).map_err(|err| format!("event poll failed: {err}"))?
+        let worker_changed = tick_tui_workers(&mut state, &mut rt);
+        if needs_redraw || worker_changed || has_active_background_work(&state, &rt)
         {
-            match event::read().map_err(|err| format!("event read failed: {err}"))?
-            {
-                Event::Mouse(mouse) =>
-                {
-                    if let Ok(sz) = rt
-                        .session
-                        .terminal
-                        .size()
-                    {
-                        match handle_mouse_event(&mut state, mouse, Rect::new(0, 0, sz.width, sz.height))
-                        {
-                            AppAction::OpenWebUi => open_web_ui(&mut state),
-                            AppAction::CopyWebPasscode => copy_web_passcode(&mut state),
-                            AppAction::StopWebUi => stop_web_ui(&mut state, &mut rt.web_ui),
-                            _ =>
-                            {}
-                        }
-                    }
-                }
-                Event::Key(key) if key.kind == KeyEventKind::Press =>
-                {
-                    let action = state.handle_key(key);
-                    if handle_tui_key_action(action, &mut state, &mut rt)
-                    {
-                        break;
-                    }
-                }
-                Event::Paste(text) =>
-                {
-                    let _ = apply_paste_to_state(&mut state, &text);
-                }
-                Event::Key(_) | Event::Resize(_, _) | Event::FocusGained | Event::FocusLost =>
-                {}
-            }
+            rt.session
+                .terminal
+                .draw(|f| draw_app(f, &state))
+                .map_err(|err| format!("terminal draw failed: {err}"))?;
+            needs_redraw = false;
+        }
+        let (quit, input_changed) = drain_tui_events(&mut state, &mut rt)?;
+        needs_redraw |= input_changed;
+        if quit
+        {
+            break;
         }
     }
 

@@ -40,9 +40,11 @@ flowchart LR
 | `2: Run` | `state_tabs.rs`, `render_run.rs`, `tab2_session.rs`, `inspect.rs`, `inspect_ui.rs`, `daemon_launch.rs`, `daemon_cycle.rs` | Local process or remote control-socket `Attached` `nfqws2`/WinDivert lifecycle, atomic telemetry gauges, filtered Packet Inspector (`/` query DSL + hex/layer detail modal), embedded Web UI status |
 | `3: Config` | `render_config.rs`, `state_tabs.rs`, `editor.rs` | Scrollable syntax-highlighted `nfqws2.toml` validation view alongside live temporary `nftables` / WinDivert filter preview, `$EDITOR` suspend/resume, remote `ReloadConfig` push |
 | `4: Speed Test` | `speed.rs`, `speed_runner.rs`, `render_speed.rs` | Before/after throughput comparison (`daemon stopped -> probe -> daemon started -> re-probe`) across active scoped target domains and IP families |
-| `5: Status` | `status_check.rs`, `render_status.rs`, `debug_report.rs` | Privileges/capabilities, OS driver/Lua/`curl`/IPC health diagnostics, DNS/DoH preset switcher (`tools/dns.rs`), redacted `zapret-rs-debug.txt` report export |
+| `5: Status` | `status_check.rs`, `status_probe.rs`, `render_status.rs`, `debug_report.rs` | Privileges/capabilities, async-cached OS driver/`curl`/DNS health checks (`StatusProbeJob`), IPC diagnostics, DNS/DoH preset switcher (`tools/dns.rs`), redacted `zapret-rs-debug.txt` report export |
 | `6: Hostlist` | `hostlist_tab.rs`, `render_hostlist.rs` | Cursor-selectable Auto Hostlist and Blacklist columns, live `/` filter, direct deletion (`d`/`Del`/`Backspace`), bidirectional `m`/`x` moves, automatic attached-daemon reloads |
 | `7: Settings` | `settings_tab.rs`, `settings_actions.rs`, `render_settings.rs` | Theme preset cycler, inline `nfqws2_config`/`lua_dir`/`control_socket` editors, `no_nft` toggle, scrollable `KEYBIND_ENTRIES` table with raw `KeyEvent` capture & default reset, explicit sparse save (`s`), reload (`l`), `$EDITOR` (`e`) |
+
+The main TUI loop ([runner.rs](../../src/tui/runner.rs), [runner_loop.rs](../../src/tui/runner_loop.rs)) drains queued terminal events per tick, ignores mouse-move bursts, and skips idle terminal draws unless background workers or hover timers are active.
 
 ### Seamless `setcap` Re-Exec ([session.rs](../../src/tui/session.rs), [session_reexec.rs](../../src/tui/session_reexec.rs))
 

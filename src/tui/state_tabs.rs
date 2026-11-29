@@ -372,8 +372,18 @@ impl AppState
     /// Re-runs all Tab 5 operational health checks and clamps the selected row index.
     pub fn refresh_status_checks(&mut self)
     {
+        let (checks, new_cache) = crate::tui::status_check::collect_component_statuses_with_cache(self);
         self.status
-            .checks = crate::tui::status_check::collect_component_statuses(self);
+            .checks = checks;
+        if self
+            .status
+            .probe_cache
+            .is_none()
+            && let Some(cache) = new_cache
+        {
+            self.status
+                .probe_cache = Some(cache);
+        }
         if !self
             .status
             .checks
@@ -519,6 +529,15 @@ impl AppState
             .refresh
             .contains(key)
         {
+            self.status
+                .probe_cache = None;
+            if self
+                .status
+                .bg_probe_available
+            {
+                self.status
+                    .refresh_pending = true;
+            }
             self.refresh_status_checks();
             self.status_banner = "Refreshed operational component checks.".to_owned();
         }

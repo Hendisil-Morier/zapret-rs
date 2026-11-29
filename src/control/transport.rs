@@ -4,9 +4,9 @@
 use std::io::{self, Read, Write};
 /// Shutdown direction enum shared by `UnixStream` and `TcpStream`.
 use std::net::Shutdown;
-/// Loopback TCP transport used on non-Unix targets.
+/// Loopback TCP socket address and stream used on non-Unix targets.
 #[cfg(not(unix))]
-use std::net::TcpStream;
+use std::net::{SocketAddr, TcpStream};
 /// Raw FD access on Unix for `SO_PEERCRED`/`getpeereid` and `setsockopt`.
 #[cfg(unix)]
 use std::os::fd::RawFd;
@@ -83,7 +83,8 @@ impl ControlStream
             {
                 return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid control token"));
             }
-            let mut stream = TcpStream::connect(("127.0.0.1", port))?;
+            let addr = SocketAddr::from(([127, 0, 0, 1], port));
+            let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(100))?;
             stream.write_all(format!("{token}\n").as_bytes())?;
             Ok(Self { inner: stream })
         }

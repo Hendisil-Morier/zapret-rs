@@ -280,6 +280,19 @@ fn blocked_local_outcome(domain: &str, ip: IpAddr) -> ProbeOutcome
     }
 }
 
+/// Returns `true` when `curl --version` output advertises `HTTP3` in its `Features:` line.
+pub fn parse_curl_http3_feature(version_stdout: &str) -> bool
+{
+    version_stdout
+        .lines()
+        .any(|line| {
+            line.starts_with("Features:")
+                && line
+                    .split_whitespace()
+                    .any(|tok| tok == "HTTP3")
+        })
+}
+
 impl ProbeBackend for CurlProbeBackend
 {
     /// Runs `curl --version` unprivileged and checks whether `HTTP3` appears in `Features:`.
@@ -299,14 +312,7 @@ impl ProbeBackend for CurlProbeBackend
         {
             return false;
         }
-        let text = String::from_utf8_lossy(&out.stdout);
-        text.lines()
-            .any(|line| {
-                line.starts_with("Features:")
-                    && line
-                        .split_whitespace()
-                        .any(|tok| tok == "HTTP3")
-            })
+        parse_curl_http3_feature(&String::from_utf8_lossy(&out.stdout))
     }
 
     /// Invokes `curl` unprivileged for `req` (with `--resolve` cache hit when resolved) and classifies the output.

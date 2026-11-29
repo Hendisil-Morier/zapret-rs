@@ -324,3 +324,74 @@ fn tab5_debug_report_includes_speed_finder_and_active_config()
     assert!(report.contains("tls13:ipv4:fake_badsum: domains=[example.com] avg=140 ms"));
     assert!(report.contains("qnum = 200"));
 }
+
+#[test]
+fn tab5_status_uses_async_placeholders_when_pending_and_reuses_cache_on_dns_cycle()
+{
+    use zapret_rs::tools::strat::probe::parse_curl_http3_feature;
+
+    let with_h3 = "curl 8.10.0\nProtocols: http https\nFeatures: AsynchDNS HTTP2 HTTP3 IPv6\n";
+    let without_h3 = "curl 8.22.0 (Windows) libcurl/8.22.0 Schannel\nFeatures: AsynchDNS HTTP2 HTTPS-proxy\n";
+    assert!(parse_curl_http3_feature(with_h3));
+    assert!(!parse_curl_http3_feature(without_h3));
+
+    let mut state = AppState::new(None, None, false);
+    state
+        .status
+        .bg_probe_available = true;
+    state
+        .status
+        .refresh_pending = true;
+    state.handle_key(KeyEvent::new(KeyCode::Char('5'), KeyModifiers::NONE));
+    assert_eq!(
+        state
+            .status
+            .checks
+            .len(),
+        10
+    );
+    assert!(
+        state
+            .status
+            .probe_cache
+            .is_none()
+    );
+    let dns_row = state
+        .status
+        .checks
+        .iter()
+        .find(|c| c.name == "DNS Resolver")
+        .expect("DNS row");
+    assert_eq!(dns_row.summary, "Checking...");
+
+    // Once background probe finishes synchronously or asynchronously, pressing 'n' updates preset in memory
+    // without clearing `probe_cache`.
+    state
+        .status
+        .refresh_pending = false;
+    state.refresh_status_checks();
+    assert!(
+        state
+            .status
+            .probe_cache
+            .is_some()
+    );
+    state.handle_key(KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE));
+    assert!(
+        state
+            .status
+            .probe_cache
+            .is_some()
+    );
+    let updated_dns = state
+        .status
+        .checks
+        .iter()
+        .find(|c| c.name == "DNS Resolver")
+        .expect("updated DNS row");
+    assert!(
+        updated_dns
+            .detail
+            .contains("Google (8.8.8.8, DoH)")
+    );
+}

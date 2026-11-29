@@ -1,24 +1,21 @@
 //! Operational health checks for `zapret-rs` dependencies, drivers, scripts, and daemon IPC.
 
-/// Path checks for `WinDivert64.sys` on Windows.
-#[cfg(windows)]
-use std::path::Path;
 /// Path resolution for `lua/` script directories.
 use std::path::PathBuf;
-/// Subprocess probes for `curl --version` and `nft --version` / `systemctl is-active`.
+/// Subprocess probe for `systemctl is-active` on Linux.
+#[cfg(target_os = "linux")]
 use std::process::{Command, Stdio};
 
-/// Windows dynamic `WinDivert.dll` loader probe.
-#[cfg(windows)]
-use crate::intercepter::windivert_ffi::WinDivertApi;
-/// Lua script discovery, OS DNS status probe, and `curl` HTTP/3 probe backend.
-use crate::tools::{CurlProbeBackend, ProbeBackend, detect_dns_status, resolve_lua_scripts};
+/// Lua script discovery and OS DNS preset/status types.
+use crate::tools::{DnsPreset, DnsStatus, resolve_lua_scripts};
 /// Live Tab 1 (`Strategy Scan`) and Tab 4 (`Speed Test`) summary rows reused from the report module.
 use crate::tui::debug_report::{check_finder_summary, check_speed_summary};
 /// Control socket / loopback IPC auto-detection.
 use crate::tui::remote::detect_control_socket;
 /// Application state inspected during component status collection.
 use crate::tui::state::AppState;
+/// Slow subprocess/FFI status probe bundle and runner.
+use crate::tui::status_probe::{StatusProbeCache, probe_external_status};
 /// Live daemon lifecycle state displayed in the Daemon & IPC row.
 use crate::tui::types::RunStatus;
 
@@ -48,21 +45,100 @@ pub struct ComponentCheck
     pub detail: String,
 }
 
-/// Collects live operational status across privileges, driver, Lua, `curl`, DNS, config, IPC, scan, and speed test.
-pub fn collect_component_statuses(state: &AppState) -> Vec<ComponentCheck>
+/// Builds a placeholder [`ComponentCheck`] row shown while background status checks are running.
+fn pending_check(name: &'static str, detail: &str) -> ComponentCheck
 {
-    vec![
+    ComponentCheck {
+        name,
+        health: ComponentHealth::Ok,
+        summary: "Checking...".to_owned(),
+        detail: detail.to_owned(),
+    }
+}
+
+/// Collects live operational status across privileges, driver, Lua, `curl`, DNS, config, IPC, scan, and speed test,
+/// reusing cached slow probe results when present or emitting lightweight placeholders when async refresh is active.
+pub fn collect_component_statuses_with_cache(
+    state: &AppState,
+) -> (Vec<ComponentCheck>, Option<StatusProbeCache>)
+{
+    let mut produced = None;
+    let (driver, curl, dns) = if let Some(cache) = &state
+        .status
+        .probe_cache
+    {
+        (
+            cache
+                .driver
+                .clone(),
+            cache
+                .curl
+                .clone(),
+            build_dns_resolver_check(
+                &cache.dns,
+                state
+                    .status
+                    .dns_preset,
+            ),
+        )
+    }
+    else if state
+        .status
+        .refresh_pending
+    {
+        (
+            pending_check(
+                "Packet Driver",
+                "Checking WinDivert / nftables driver availability in background.",
+            ),
+            pending_check("Probe (curl)", "Checking curl capabilities in background."),
+            pending_check("DNS Resolver", "Querying OS DNS/DoH configuration in background."),
+        )
+    }
+    else
+    {
+        let fresh = probe_external_status(
+            &state
+                .status
+                .exe_path,
+            state
+                .finder
+                .no_nft,
+        );
+        let d = fresh
+            .driver
+            .clone();
+        let c = fresh
+            .curl
+            .clone();
+        let dns_row = build_dns_resolver_check(
+            &fresh.dns,
+            state
+                .status
+                .dns_preset,
+        );
+        produced = Some(fresh);
+        (d, c, dns_row)
+    };
+    let checks = vec![
         check_privileges(state),
-        check_packet_driver(state),
+        driver,
         check_lua_scripts(state),
-        check_curl_probe(),
-        check_dns_resolver(state),
+        curl,
+        dns,
         check_config(state),
         check_daemon_ipc(state),
         check_web_ui(state),
         check_finder_summary(state),
         check_speed_summary(state),
-    ]
+    ];
+    (checks, produced)
+}
+
+/// Collects live operational status across privileges, driver, Lua, `curl`, DNS, config, IPC, scan, and speed test.
+pub fn collect_component_statuses(state: &AppState) -> Vec<ComponentCheck>
+{
+    collect_component_statuses_with_cache(state).0
 }
 
 /// Checks whether the embedded HTTP/SSE mobile/browser Web UI is running inside the TUI.
@@ -87,14 +163,10 @@ fn check_web_ui(state: &AppState) -> ComponentCheck
     }
 }
 
-/// Checks the active OS DNS servers and displays the currently selected DNS preset.
-fn check_dns_resolver(state: &AppState) -> ComponentCheck
+/// Formats the `"DNS Resolver"` [`ComponentCheck`] row from `st` and the currently selected `preset`.
+pub fn build_dns_resolver_check(st: &DnsStatus, preset_val: DnsPreset) -> ComponentCheck
 {
-    let st = detect_dns_status();
-    let preset = state
-        .status
-        .dns_preset
-        .label();
+    let preset = preset_val.label();
     if st
         .servers
         .is_empty()
@@ -194,102 +266,6 @@ fn check_privileges(state: &AppState) -> ComponentCheck
     }
 }
 
-/// Checks WinDivert (`WinDivert.dll` + `WinDivert64.sys`) on Windows or `nftables` / `NFQUEUE` on Linux.
-fn check_packet_driver(state: &AppState) -> ComponentCheck
-{
-    #[cfg(windows)]
-    {
-        let dll_res = WinDivertApi::load();
-        let exe_dir = Path::new(
-            &state
-                .status
-                .exe_path,
-        )
-        .parent();
-        let sys_beside_exe = exe_dir.is_some_and(|d| {
-            d.join("WinDivert64.sys")
-                .is_file()
-        });
-        let sys_in_system = Path::new(r"C:\Windows\System32\drivers\WinDivert64.sys").is_file();
-        let sys_ok = sys_beside_exe || sys_in_system;
-        match (dll_res, sys_ok) {
-            (Ok(_), true) => ComponentCheck {
-                name: "Packet Driver",
-                health: ComponentHealth::Ok,
-                summary: "WinDivert.dll + WinDivert64.sys ready".to_owned(),
-                detail: "WinDivert 2.2 DLL loaded cleanly and WinDivert64.sys kernel driver is present."
-                    .to_owned(),
-            },
-            (Ok(_), false) => ComponentCheck {
-                name: "Packet Driver",
-                health: ComponentHealth::Warn,
-                summary: "WinDivert.dll loaded; WinDivert64.sys not beside exe".to_owned(),
-                detail: "WinDivert.dll loaded, but WinDivert64.sys was not found next to zapret-rs.exe or in System32\\drivers. Keep WinDivert64.sys in the same folder as zapret-rs.exe."
-                    .to_owned(),
-            },
-            (Err(err), _) => ComponentCheck {
-                name: "Packet Driver",
-                health: ComponentHealth::Err,
-                summary: "WinDivert.dll unavailable".to_owned(),
-                detail: format!(
-                    "Failed to load WinDivert.dll ({err}). Place WinDivert.dll and WinDivert64.sys from WinDivert-2.2.2-A next to zapret-rs.exe."
-                ),
-            },
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        if state
-            .finder
-            .no_nft
-        {
-            return ComponentCheck {
-                name: "Packet Driver",
-                health: ComponentHealth::Warn,
-                summary: "NFQUEUE | manual nftables (--no-nft)".to_owned(),
-                detail: "Automatic nftables management is disabled (--no-nft); ensure your own NFQUEUE rules are loaded."
-                    .to_owned(),
-            };
-        }
-        match Command::new("nft")
-            .arg("--version")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .output()
-        {
-            Ok(out)
-                if out
-                    .status
-                    .success() =>
-            {
-                let ver = String::from_utf8_lossy(&out.stdout)
-                    .trim()
-                    .to_owned();
-                ComponentCheck {
-                    name: "Packet Driver",
-                    health: ComponentHealth::Ok,
-                    summary: format!("NFQUEUE + {ver}"),
-                    detail: format!("Detected {ver} for automatic temporary nftables queue rules."),
-                }
-            }
-            Ok(out) => ComponentCheck {
-                name: "Packet Driver",
-                health: ComponentHealth::Err,
-                summary: format!("nft exited with {}", out.status),
-                detail: "nft binary returned non-zero status; pass --no-nft or verify nftables installation."
-                    .to_owned(),
-            },
-            Err(err) => ComponentCheck {
-                name: "Packet Driver",
-                health: ComponentHealth::Err,
-                summary: "nft binary not found".to_owned(),
-                detail: format!("Failed to run nft ({err}). Install nftables or launch with --no-nft."),
-            },
-        }
-    }
-}
-
 /// Checks `zapret-lib.lua` and `zapret-antidpi.lua` resolution from the configured Lua directory.
 fn check_lua_scripts(state: &AppState) -> ComponentCheck
 {
@@ -343,73 +319,6 @@ fn check_lua_scripts(state: &AppState) -> ComponentCheck
             health: ComponentHealth::Err,
             summary: "Lua scripts missing".to_owned(),
             detail: err,
-        },
-    }
-}
-
-/// Checks `curl` availability, version, and `--http3-only` support.
-fn check_curl_probe() -> ComponentCheck
-{
-    let backend = CurlProbeBackend::default();
-    let ver_out = Command::new(backend.curl_bin())
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output();
-    match ver_out
-    {
-        Ok(out)
-            if out
-                .status
-                .success() =>
-        {
-            let text = String::from_utf8_lossy(&out.stdout);
-            let first_line = text
-                .lines()
-                .next()
-                .unwrap_or("curl")
-                .trim();
-            let short_ver = first_line
-                .split(" (")
-                .next()
-                .unwrap_or(first_line)
-                .trim();
-            let h3 = backend.supports_http3();
-            if h3
-            {
-                ComponentCheck {
-                    name: "Probe (curl)",
-                    health: ComponentHealth::Ok,
-                    summary: format!("{short_ver} (HTTP/3 ready)"),
-                    detail: format!("{first_line} — HTTP/1.1, TLS 1.2/1.3, and HTTP/3 probes are supported."),
-                }
-            }
-            else
-            {
-                ComponentCheck {
-                    name: "Probe (curl)",
-                    health: ComponentHealth::Warn,
-                    summary: format!("{short_ver} (no HTTP/3)"),
-                    detail: format!(
-                        "{first_line} — HTTP/1.1 and TLS 1.2/1.3 work, but HTTP/3 (ngtcp2/quiche) is unavailable and will be skipped."
-                    ),
-                }
-            }
-        }
-        Ok(out) => ComponentCheck {
-            name: "Probe (curl)",
-            health: ComponentHealth::Err,
-            summary: format!("curl exited with {}", out.status),
-            detail:
-                "curl --version failed; Strategy Finder and Speed Test require a working curl binary on PATH."
-                    .to_owned(),
-        },
-        Err(err) => ComponentCheck {
-            name: "Probe (curl)",
-            health: ComponentHealth::Err,
-            summary: "curl not found on PATH".to_owned(),
-            detail: format!("Failed to execute curl ({err}). Install curl and ensure it is on PATH."),
         },
     }
 }
