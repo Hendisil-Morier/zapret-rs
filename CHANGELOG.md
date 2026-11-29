@@ -4,6 +4,12 @@ All notable changes to `zapret-rs` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Windows `uninstall` WinDivert Cleanup (`src/tools/installer.rs`, `src/tools/installer_sys.rs`):** Updated `zapret-rs uninstall` on Windows to stop and delete lingering `WinDivert` / `WinDivert1.4` kernel driver services via `sc.exe` before removing `WinDivert.dll` and `WinDivert*.sys` files under `<prefix>/bin` and the running portable executable directory.
+
 ## [2.4.0] - 2026-11-29
 
 ### Added

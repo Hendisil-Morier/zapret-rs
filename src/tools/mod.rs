@@ -30,9 +30,15 @@ pub use daemon::run_nfqws2_cli;
 /// Public API re-exports for OS DNS/DoH preset status, apply, and CLI runner.
 pub use dns::{DnsPreset, DnsStatus, apply_dns_preset, detect_dns_status, run_dns_cli};
 /// Public API re-exports for `install` / `uninstall` CLI commands and systemd unit rendering.
-pub use installer::{SYMLINK_NAMES, run_install_cli, run_uninstall_cli};
-/// Public API re-exports for validated/sanitized systemd unit rendering.
-pub use installer_sys::{render_systemd_service, try_render_systemd_service};
+pub use installer::{
+    SYMLINK_NAMES, WINDOWS_DRIVER_ARTIFACTS, remove_windows_driver_artifacts, run_install_cli,
+    run_uninstall_cli,
+};
+/// Public API re-exports for validated/sanitized systemd unit rendering and Windows driver parsing.
+pub use installer_sys::{
+    ScServiceState, WINDIVERT_SERVICE_NAMES, parse_sc_query_state, render_systemd_service,
+    try_render_systemd_service,
+};
 /// Public API re-exports for `ip2net` configuration, validation, and streaming execution.
 pub use ip2net::{
     Ip2NetConfig, Ip2NetError, Ip2NetFamily, parse_prefix_length, parse_v4_threshold, parse_v6_threshold,

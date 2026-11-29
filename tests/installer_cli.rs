@@ -7,9 +7,11 @@ use std::path::{Path, PathBuf};
 /// End-to-end execution of `zapret-rs install` and `uninstall` against temp `--prefix`.
 use std::process::Command;
 
-/// Installer symbols and symlink constants under test.
+/// Installer symbols, driver cleanup helpers, and symlink constants under test.
 use zapret_rs::tools::{
-    BUNDLED_LUA_SCRIPTS, SYMLINK_NAMES, render_systemd_service, try_render_systemd_service,
+    BUNDLED_LUA_SCRIPTS, SYMLINK_NAMES, ScServiceState, WINDIVERT_SERVICE_NAMES, WINDOWS_DRIVER_ARTIFACTS,
+    parse_sc_query_state, remove_windows_driver_artifacts, render_systemd_service,
+    try_render_systemd_service,
 };
 
 /// Creates a clean temporary prefix directory scoped to `tag`.
@@ -247,4 +249,71 @@ fn uninstall_preserves_unrelated_non_symlink_binaries_in_bin_dir()
     assert_eq!(fs::read_to_string(&custom_mdig).expect("custom binary kept"), "custom-binary");
 
     let _ = fs::remove_dir_all(&prefix);
+}
+
+#[test]
+fn sc_query_state_parser_classifies_driver_states()
+{
+    assert!(WINDIVERT_SERVICE_NAMES.contains(&"WinDivert"));
+    assert!(WINDIVERT_SERVICE_NAMES.contains(&"WinDivert1.4"));
+
+    let running = "\
+SERVICE_NAME: WinDivert
+        TYPE               : 1  KERNEL_DRIVER
+        STATE              : 4  RUNNING
+                                (STOPPABLE, NOT_PAUSABLE, IGNORES_SHUTDOWN)
+";
+    let stop_pending = "        STATE              : 3  STOP_PENDING\n";
+    let stopped = "        STATE              : 1  STOPPED\n";
+    let missing = "[SC] EnumQueryServicesStatus:OpenService FAILED 1060:\r\n\r\nThe specified service does not exist as an installed service.\r\n";
+    let non_english_running = "\
+        TYP                : 1  KERNEL_DRIVER
+        ZUSTAND            : 4  WIRD AUSGEFUEHRT
+";
+
+    assert_eq!(parse_sc_query_state(running), ScServiceState::Running);
+    assert_eq!(parse_sc_query_state(stop_pending), ScServiceState::StopPending);
+    assert_eq!(parse_sc_query_state(stopped), ScServiceState::Stopped);
+    assert_eq!(parse_sc_query_state(missing), ScServiceState::Missing);
+    assert_eq!(parse_sc_query_state(non_english_running), ScServiceState::Running);
+    assert_eq!(parse_sc_query_state("unexpected output"), ScServiceState::Other);
+}
+
+#[test]
+fn windows_driver_artifact_cleanup_removes_only_regular_driver_files()
+{
+    assert!(WINDOWS_DRIVER_ARTIFACTS.contains(&"WinDivert.dll"));
+    assert!(WINDOWS_DRIVER_ARTIFACTS.contains(&"WinDivert64.sys"));
+    assert!(WINDOWS_DRIVER_ARTIFACTS.contains(&"WinDivert.sys"));
+
+    let dir = temp_prefix("driver-cleanup");
+    fs::create_dir_all(&dir).expect("create temp dir");
+
+    for name in ["WinDivert.dll", "WinDivert64.sys", "WinDivert.sys"]
+    {
+        fs::write(dir.join(name), b"driver-bytes").expect("write driver artifact");
+    }
+    let unrelated = dir.join("zapret.conf");
+    fs::write(&unrelated, "keep-me").expect("write unrelated file");
+    let subdir_guard = dir.join("WinDivert32.sys");
+    fs::create_dir_all(&subdir_guard).expect("create directory matching artifact name");
+
+    let removed = remove_windows_driver_artifacts(&dir).expect("remove driver artifacts");
+    assert_eq!(removed, 3);
+    assert!(
+        !dir.join("WinDivert.dll")
+            .exists()
+    );
+    assert!(
+        !dir.join("WinDivert64.sys")
+            .exists()
+    );
+    assert!(
+        !dir.join("WinDivert.sys")
+            .exists()
+    );
+    assert!(unrelated.is_file());
+    assert!(subdir_guard.is_dir());
+
+    let _ = fs::remove_dir_all(&dir);
 }

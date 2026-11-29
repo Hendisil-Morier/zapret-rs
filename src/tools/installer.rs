@@ -17,6 +17,9 @@ use std::process::ExitCode;
 /// CLI flag parsing for `install` and `uninstall` subcommands.
 use clap::Parser;
 
+/// Windows `WinDivert` kernel driver service stop/delete helper run before removing `.sys` files.
+#[cfg(windows)]
+use crate::tools::installer_sys::uninstall_windivert_drivers;
 /// Linux host integration helpers for capabilities and systemd service installation/removal.
 #[cfg(target_os = "linux")]
 use crate::tools::installer_sys::{apply_net_caps, install_systemd_service, uninstall_systemd_service};
@@ -29,6 +32,9 @@ use crate::tools::strat::interactive::resolve_user_home;
 
 /// Compatibility symlink names optionally linked to `zapret-rs` inside `<prefix>/bin`.
 pub const SYMLINK_NAMES: &[&str] = &["nfqws2", "strat_finder", "ip2net", "mdig"];
+/// Windows companion WinDivert DLL and kernel driver filenames removed on uninstall.
+pub const WINDOWS_DRIVER_ARTIFACTS: &[&str] =
+    &["WinDivert.dll", "WinDivert64.sys", "WinDivert.sys", "WinDivert32.sys"];
 
 /// Command-line options for `zapret-rs install`.
 #[derive(Debug, Parser)]
@@ -61,7 +67,7 @@ struct InstallCli
 #[command(
     name = "zapret-rs uninstall",
     version = env!("CARGO_PKG_VERSION"),
-    about = "Remove installed zapret-rs binary, symlinks, bundled Lua scripts, and optional systemd unit"
+    about = "Remove installed zapret-rs binary, symlinks, bundled Lua scripts, Windows WinDivert driver artifacts, and optional systemd unit"
 )]
 struct UninstallCli
 {
@@ -231,6 +237,33 @@ fn copy_windows_driver_artifacts(src_bin: &Path, bin_dir: &Path) -> Result<(), S
     Ok(())
 }
 
+/// Removes regular WinDivert driver files under `dir` (ignoring symlinks) and returns count deleted.
+pub fn remove_windows_driver_artifacts(dir: &Path) -> Result<usize, String>
+{
+    let mut removed = 0usize;
+    for artifact in WINDOWS_DRIVER_ARTIFACTS
+    {
+        let path = dir.join(artifact);
+        if let Ok(meta) = fs::symlink_metadata(&path)
+            && !meta
+                .file_type()
+                .is_symlink()
+            && meta
+                .file_type()
+                .is_file()
+        {
+            fs::remove_file(&path).map_err(|err| {
+                format!(
+                    "failed to remove '{}': {err} (close any running program using WinDivert, run as Administrator, or reboot)",
+                    path.display()
+                )
+            })?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
 /// Installs `zapret-rs`, bundled Lua scripts, optional symlinks, capabilities, and systemd unit.
 fn perform_install(cli: &InstallCli) -> Result<(), String>
 {
@@ -389,6 +422,24 @@ fn perform_uninstall(cli: &UninstallCli) -> Result<(), String>
     if cli.systemd
     {
         uninstall_systemd_service()?;
+    }
+    #[cfg(windows)]
+    {
+        uninstall_windivert_drivers()?;
+        let mut removed = remove_windows_driver_artifacts(&bin_dir)?;
+        if cli
+            .prefix
+            .is_none()
+            && let Ok(exe) = std::env::current_exe()
+            && let Some(exe_dir) = exe.parent()
+            && exe_dir != bin_dir
+        {
+            removed += remove_windows_driver_artifacts(exe_dir)?;
+        }
+        if removed > 0
+        {
+            println!("Removed WinDivert artifacts: {removed}");
+        }
     }
     println!("Uninstalled zapret-rs artifacts under {}", prefix.display());
     Ok(())

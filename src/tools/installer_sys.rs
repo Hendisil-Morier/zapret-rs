@@ -21,6 +21,69 @@ use std::path::PathBuf;
 #[cfg(target_os = "linux")]
 use std::process::Command;
 
+/// Fixed WinDivert kernel driver service names registered by `WinDivert.dll` on Windows.
+pub const WINDIVERT_SERVICE_NAMES: &[&str] = &["WinDivert", "WinDivert1.4"];
+
+/// Parsed Windows Service Control Manager (`sc.exe query`) state for kernel driver cleanup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScServiceState
+{
+    /// Service is absent from SCM (`ERROR_SERVICE_DOES_NOT_EXIST` / `1060`).
+    Missing,
+    /// Service is registered and completely stopped (`1  STOPPED`).
+    Stopped,
+    /// Driver unload was requested, waiting for active handles to close (`3  STOP_PENDING`).
+    StopPending,
+    /// Driver service is currently loaded (`4  RUNNING`).
+    Running,
+    /// Transitional or unrecognized non-stopped state.
+    Other,
+}
+
+/// Extracts a localized numeric `STATE` code from a non-`TYPE`, non-hex `sc.exe query` line.
+fn parse_sc_numeric_state_line(line: &str) -> Option<ScServiceState>
+{
+    if line.contains("TYPE") || line.contains("DRIVER") || line.contains("PROCESS") || line.contains("0x")
+    {
+        return None;
+    }
+    let (_, rhs) = line.split_once(':')?;
+    match rhs
+        .split_whitespace()
+        .next()?
+    {
+        "1" => Some(ScServiceState::Stopped),
+        "3" => Some(ScServiceState::StopPending),
+        "4" => Some(ScServiceState::Running),
+        _ => None,
+    }
+}
+
+/// Parses combined `sc.exe query` output using keywords and locale-independent numeric `STATE` codes.
+pub fn parse_sc_query_state(output: &str) -> ScServiceState
+{
+    if output.contains("1060") || output.contains("does not exist")
+    {
+        return ScServiceState::Missing;
+    }
+    if output.contains("STOP_PENDING")
+    {
+        return ScServiceState::StopPending;
+    }
+    if output.contains("STOPPED")
+    {
+        return ScServiceState::Stopped;
+    }
+    if output.contains("RUNNING")
+    {
+        return ScServiceState::Running;
+    }
+    output
+        .lines()
+        .find_map(parse_sc_numeric_state_line)
+        .unwrap_or(ScServiceState::Other)
+}
+
 /// Trusted system binary resolution avoiding caller `PATH` hijacking.
 #[cfg(target_os = "linux")]
 use crate::runtime::resolve_trusted_system_bin;
@@ -258,6 +321,92 @@ pub(crate) fn uninstall_systemd_service() -> Result<(), String>
         let _ = Command::new(&systemctl_bin)
             .args(["daemon-reload"])
             .status();
+    }
+    Ok(())
+}
+
+/// Resolves trusted `%SystemRoot%\System32\sc.exe` path on Windows without relying on `PATH`.
+#[cfg(windows)]
+fn resolve_windows_sc_bin() -> std::path::PathBuf
+{
+    if let Some(root) = std::env::var_os("SystemRoot")
+    {
+        let candidate = Path::new(&root)
+            .join("System32")
+            .join("sc.exe");
+        if candidate.is_file()
+        {
+            return candidate;
+        }
+    }
+    let fallback = Path::new(r"C:\Windows\System32\sc.exe");
+    if fallback.is_file() { fallback.to_path_buf() } else { std::path::PathBuf::from("sc.exe") }
+}
+
+/// Executes `sc.exe` with `args`, returning `(success, combined_stdout_stderr)`.
+#[cfg(windows)]
+fn run_sc_capture(sc_bin: &Path, args: &[&str]) -> Result<(bool, String), String>
+{
+    let out = std::process::Command::new(sc_bin)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|err| format!("failed to run {}: {err}", sc_bin.display()))?;
+    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&out.stderr));
+    Ok((
+        out.status
+            .success(),
+        text,
+    ))
+}
+
+/// Stops and removes any active `WinDivert` kernel driver service on Windows so `.sys` files unlock.
+#[cfg(windows)]
+pub(crate) fn uninstall_windivert_drivers() -> Result<(), String>
+{
+    let sc_bin = resolve_windows_sc_bin();
+    for &svc in WINDIVERT_SERVICE_NAMES
+    {
+        let (ok, query_out) = run_sc_capture(&sc_bin, &["query", svc])?;
+        let mut state = parse_sc_query_state(&query_out);
+        if state == ScServiceState::Missing || (!ok && query_out.contains("1060"))
+        {
+            continue;
+        }
+        if state != ScServiceState::Stopped
+        {
+            let (_, stop_out) = run_sc_capture(&sc_bin, &["stop", svc])?;
+            if stop_out.contains("5:") || stop_out.contains("Access is denied")
+            {
+                return Err(format!(
+                    "cannot stop '{svc}' driver service (Administrator privileges required): {}",
+                    stop_out.trim()
+                ));
+            }
+            for _ in 0..20
+            {
+                let (_, poll_out) = run_sc_capture(&sc_bin, &["query", svc])?;
+                state = parse_sc_query_state(&poll_out);
+                if matches!(state, ScServiceState::Stopped | ScServiceState::Missing)
+                {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+        if matches!(state, ScServiceState::StopPending | ScServiceState::Running)
+        {
+            return Err(format!(
+                "WinDivert driver service '{svc}' is still busy (close other packet capture/DPI apps, or reboot to unload WinDivert.sys)"
+            ));
+        }
+        let (del_ok, del_out) = run_sc_capture(&sc_bin, &["delete", svc])?;
+        if !del_ok && !del_out.contains("1060") && !del_out.contains("1072")
+        {
+            return Err(format!("failed to delete '{svc}' driver service: {}", del_out.trim()));
+        }
+        println!("Unloaded driver service: {svc}");
     }
     Ok(())
 }
