@@ -10,3 +10,4 @@ Recorded technical decisions capturing context, rejected alternatives, and opera
 | [ADR-0004](0004-linux-ambient-caps-and-seamless-reexec.md) | Linux Ambient Capabilities & Seamless `setcap` TUI Re-Exec | Accepted |
 | [ADR-0005](0005-bounded-conntrack-and-nfqueue-drain-caps.md) | Bounded Conntrack, Reassembly Memory & NFQUEUE Drain Ceilings | Accepted |
 | [ADR-0006](0006-centralized-tui-config-separated-from-nfqws2-toml.md) | Centralized TUI `config.toml` Separated from `nfqws2.toml` | Accepted |
+| [ADR-0007](0007-embedded-hints-catalog-with-optional-user-override.md) | Embedded Hint Catalog (`config/hints.toml`) with Optional User Override | Accepted |
