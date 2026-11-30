@@ -441,3 +441,36 @@ fn all_catalog_lua_callbacks_exist_in_zapret2_antidpi()
         .replace_profiles(profiles)
         .expect("every catalog action function must resolve in zapret-antidpi.lua");
 }
+
+#[test]
+fn embedded_strategies_toml_parses_and_rejects_empty_quick_catalogs()
+{
+    use zapret_rs::tools::strat::{DEFAULT_STRATEGIES_TOML, StrategyRulesCatalog};
+
+    let rules = StrategyRulesCatalog::parse_str(DEFAULT_STRATEGIES_TOML)
+        .expect("config/strategies.toml must parse cleanly");
+    assert!(
+        !rules
+            .http_basic
+            .is_empty()
+    );
+    assert_eq!(
+        rules
+            .tcp
+            .wssize_scale,
+        "6"
+    );
+
+    let http_quick = build_catalog(ProbeProtocol::Http, ScanLevel::Quick, IpFamily::V4);
+    assert!(
+        http_quick
+            .iter()
+            .any(|s| s.id == "http:ipv4:http_hostcase")
+    );
+    let quic_quick = build_catalog(ProbeProtocol::Http3, ScanLevel::Quick, IpFamily::V4);
+    assert!(
+        quic_quick
+            .iter()
+            .any(|s| s.id == "http3:ipv4:fake:rep=1")
+    );
+}
