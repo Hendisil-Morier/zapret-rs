@@ -20,9 +20,12 @@ use zapret_rs::runtime::{format_windows_params, quote_windows_arg, to_utf16_nul}
 use zapret_rs::tools::daemon::{WINDOWS_SERVICE_NAME, build_windows_service_daemon_args};
 /// Windows Scheduled Task XML, SCM `binPath=`, and `schtasks` query parser helpers under test.
 use zapret_rs::tools::{
-    WINDOWS_TASK_NAME, parse_schtasks_query_exists, try_build_windows_service_binpath,
-    try_render_windows_task_xml,
+    ScServiceState, ScStartOutcome, WINDOWS_TASK_NAME, parse_sc_start_result, parse_schtasks_query_exists,
+    try_build_windows_service_binpath, try_render_windows_task_xml,
 };
+/// TUI Windows Service vs Scheduled Task selection helper under test.
+#[cfg(feature = "tui")]
+use zapret_rs::tui::daemon_launch::{WindowsLaunchBackend, select_windows_launch_backend};
 
 #[test]
 fn windows_system_control_socket_path_uses_program_data_with_fallback()
@@ -193,4 +196,39 @@ fn windows_service_binpath_quotes_paths_and_rejects_invalid_inputs()
         )
         .is_err()
     );
+}
+
+#[test]
+fn windows_service_start_parser_and_tui_backend_priority_work_cleanly()
+{
+    assert_eq!(parse_sc_start_result(true, "STATE: 2 START_PENDING"), ScStartOutcome::Started);
+    assert_eq!(
+        parse_sc_start_result(false, "[SC] StartService FAILED 1056:\nAn instance is already running."),
+        ScStartOutcome::Started
+    );
+    assert_eq!(
+        parse_sc_start_result(false, "[SC] StartService FAILED 5:\nAccess is denied."),
+        ScStartOutcome::AccessDenied
+    );
+    assert_eq!(
+        parse_sc_start_result(false, "[SC] OpenService FAILED 1060"),
+        ScStartOutcome::Failed("[SC] OpenService FAILED 1060".to_owned())
+    );
+
+    #[cfg(feature = "tui")]
+    {
+        assert_eq!(
+            select_windows_launch_backend(ScServiceState::Stopped, true),
+            Some(WindowsLaunchBackend::Service)
+        );
+        assert_eq!(
+            select_windows_launch_backend(ScServiceState::Running, false),
+            Some(WindowsLaunchBackend::Service)
+        );
+        assert_eq!(
+            select_windows_launch_backend(ScServiceState::Missing, true),
+            Some(WindowsLaunchBackend::Task)
+        );
+        assert_eq!(select_windows_launch_backend(ScServiceState::Missing, false), None);
+    }
 }

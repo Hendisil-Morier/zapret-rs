@@ -44,8 +44,15 @@ pub use installer::{
 pub use installer_sys::{render_systemd_service, try_render_systemd_service};
 /// Public API re-exports for Windows driver parsing, Task Scheduler XML, and SCM `binPath=` helpers.
 pub use installer_win::{
-    ScServiceState, WINDIVERT_SERVICE_NAMES, WINDOWS_TASK_NAME, parse_sc_query_state,
-    parse_schtasks_query_exists, try_build_windows_service_binpath, try_render_windows_task_xml,
+    ScServiceState, ScStartOutcome, WINDIVERT_SERVICE_NAMES, WINDOWS_TASK_NAME, parse_sc_query_state,
+    parse_sc_start_result, parse_schtasks_query_exists, try_build_windows_service_binpath,
+    try_render_windows_task_xml,
+};
+/// Runtime Windows Service / Scheduled Task query and launcher helpers used by TUI Tab 2/5.
+#[cfg(windows)]
+pub use installer_win::{
+    is_windows_task_installed, query_windows_service_state, start_windows_service_detached,
+    start_windows_task_detached,
 };
 /// Public API re-exports for `ip2net` configuration, validation, and streaming execution.
 pub use ip2net::{

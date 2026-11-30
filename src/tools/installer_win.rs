@@ -17,6 +17,9 @@ use std::path::PathBuf;
 /// System-wide Windows Service rendezvous socket path resolver (`%ProgramData%\zapret-rs\control.sock`).
 #[cfg(windows)]
 use crate::control::default_windows_system_control_socket_path;
+/// Spawns elevated Win32 child commands cleanly when a service start requires UAC.
+#[cfg(windows)]
+use crate::runtime::spawn_elevated_windows;
 /// Escapes command-line arguments and binary paths for Windows Task Scheduler and `sc.exe`.
 use crate::runtime::{format_windows_params, quote_windows_arg};
 /// Canonical Windows Service name used when creating, starting, or removing the SCM service.
@@ -88,6 +91,36 @@ pub fn parse_sc_query_state(output: &str) -> ScServiceState
         .lines()
         .find_map(parse_sc_numeric_state_line)
         .unwrap_or(ScServiceState::Other)
+}
+
+/// Parsed outcome of invoking `sc.exe start <service>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScStartOutcome
+{
+    /// Service started or is already running (`ERROR_SERVICE_ALREADY_RUNNING` / `1056`).
+    Started,
+    /// Caller lacks permission to start the service without UAC (`5:` / `Access is denied`).
+    AccessDenied,
+    /// Other failure diagnostic returned by `sc.exe`.
+    Failed(String),
+}
+
+/// Classifies combined `sc.exe start` exit status and output cleanly.
+pub fn parse_sc_start_result(ok: bool, output: &str) -> ScStartOutcome
+{
+    if ok || output.contains("1056")
+    {
+        return ScStartOutcome::Started;
+    }
+    if output.contains("5:") || output.contains("Access is denied")
+    {
+        return ScStartOutcome::AccessDenied;
+    }
+    ScStartOutcome::Failed(
+        output
+            .trim()
+            .to_owned(),
+    )
 }
 
 /// Returns `true` when `schtasks /Query /TN ...` indicates the named task is registered.
@@ -477,6 +510,75 @@ pub(crate) fn uninstall_windows_service() -> Result<(), String>
     )?
     {
         println!("Removed service:  {WINDOWS_SERVICE_NAME}");
+    }
+    Ok(())
+}
+
+/// Queries the current SCM state of the `zapret-rs` Windows Service.
+#[cfg(windows)]
+pub fn query_windows_service_state() -> ScServiceState
+{
+    let sc_bin = resolve_windows_system32_bin("sc.exe");
+    match run_system_tool_capture(&sc_bin, &["query", WINDOWS_SERVICE_NAME])
+    {
+        Ok((ok, out)) =>
+        {
+            let st = parse_sc_query_state(&out);
+            if !ok && out.contains("1060") { ScServiceState::Missing } else { st }
+        }
+        Err(_) => ScServiceState::Missing,
+    }
+}
+
+/// Returns `true` when the `zapret-rs` Windows Scheduled Task is currently registered.
+#[cfg(windows)]
+pub fn is_windows_task_installed() -> bool
+{
+    let schtasks = resolve_windows_system32_bin("schtasks.exe");
+    matches!(
+        run_system_tool_capture(&schtasks, &["/Query", "/TN", WINDOWS_TASK_NAME]),
+        Ok((ok, out)) if parse_schtasks_query_exists(ok, &out)
+    )
+}
+
+/// Starts the installed `zapret-rs` Windows Service (`sc.exe start`), escalating once via UAC if needed.
+#[cfg(windows)]
+pub fn start_windows_service_detached() -> Result<(), String>
+{
+    if query_windows_service_state() == ScServiceState::Running
+    {
+        return Ok(());
+    }
+    let sc_bin = resolve_windows_system32_bin("sc.exe");
+    let (ok, out) = run_system_tool_capture(&sc_bin, &["start", WINDOWS_SERVICE_NAME])?;
+    match parse_sc_start_result(ok, &out)
+    {
+        ScStartOutcome::Started => Ok(()),
+        ScStartOutcome::AccessDenied =>
+        {
+            let code = spawn_elevated_windows(&sc_bin, ["start", WINDOWS_SERVICE_NAME], true, true)?;
+            match code
+            {
+                Some(0) | None => Ok(()),
+                Some(err) =>
+                {
+                    Err(format!("elevated 'sc start {WINDOWS_SERVICE_NAME}' exited with code {err}"))
+                }
+            }
+        }
+        ScStartOutcome::Failed(msg) => Err(format!("sc start {WINDOWS_SERVICE_NAME} failed: {msg}")),
+    }
+}
+
+/// Triggers the installed `zapret-rs` Scheduled Task (`schtasks.exe /Run`) without UAC prompts.
+#[cfg(windows)]
+pub fn start_windows_task_detached() -> Result<(), String>
+{
+    let schtasks = resolve_windows_system32_bin("schtasks.exe");
+    let (ok, out) = run_system_tool_capture(&schtasks, &["/Run", "/TN", WINDOWS_TASK_NAME])?;
+    if !ok
+    {
+        return Err(format!("schtasks /Run {WINDOWS_TASK_NAME} failed: {}", out.trim()));
     }
     Ok(())
 }
