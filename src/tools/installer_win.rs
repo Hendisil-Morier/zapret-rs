@@ -1,0 +1,362 @@
+//! Windows host integration: `WinDivert` driver cleanup and Scheduled Task (`schtasks.exe`) helpers.
+
+/// Embedded XML schema constant cleanly declaring UTF-8 Task Scheduler task XML.
+use std::ffi::OsStr;
+/// Writing temporary Task Scheduler XML descriptors safely before `schtasks /Create`.
+#[cfg(windows)]
+use std::fs::{self, OpenOptions};
+/// Writing XML payload bytes to disk on Windows.
+#[cfg(windows)]
+use std::io::Write as _;
+/// Target executable, config, and socket path construction and validation.
+use std::path::Path;
+/// System32 binary path lookup constructed on Windows targets.
+#[cfg(windows)]
+use std::path::PathBuf;
+
+/// Escapes command-line `--config` and `--control-socket` values for `<Arguments>`.
+use crate::runtime::format_windows_params;
+
+/// Fixed WinDivert kernel driver service names registered by `WinDivert.dll` on Windows.
+pub const WINDIVERT_SERVICE_NAMES: &[&str] = &["WinDivert", "WinDivert1.4"];
+/// Windows Task Scheduler task name registered by `zapret-rs install --task`.
+pub const WINDOWS_TASK_NAME: &str = "zapret-rs";
+
+/// Parsed Windows Service Control Manager (`sc.exe query`) state for service/driver checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScServiceState
+{
+    /// Service is absent from SCM (`ERROR_SERVICE_DOES_NOT_EXIST` / `1060`).
+    Missing,
+    /// Service is registered and completely stopped (`1  STOPPED`).
+    Stopped,
+    /// Stop was requested and handles are draining (`3  STOP_PENDING`).
+    StopPending,
+    /// Service or driver is currently active (`4  RUNNING`).
+    Running,
+    /// Transitional or unrecognized non-stopped state.
+    Other,
+}
+
+/// Extracts a localized numeric `STATE` code from a non-`TYPE`, non-hex `sc.exe query` line.
+fn parse_sc_numeric_state_line(line: &str) -> Option<ScServiceState>
+{
+    if line.contains("TYPE") || line.contains("DRIVER") || line.contains("PROCESS") || line.contains("0x")
+    {
+        return None;
+    }
+    let (_, rhs) = line.split_once(':')?;
+    match rhs
+        .split_whitespace()
+        .next()?
+    {
+        "1" => Some(ScServiceState::Stopped),
+        "3" => Some(ScServiceState::StopPending),
+        "4" => Some(ScServiceState::Running),
+        _ => None,
+    }
+}
+
+/// Parses combined `sc.exe query` output using keywords and locale-independent numeric `STATE` codes.
+pub fn parse_sc_query_state(output: &str) -> ScServiceState
+{
+    if output.contains("1060") || output.contains("does not exist")
+    {
+        return ScServiceState::Missing;
+    }
+    if output.contains("STOP_PENDING")
+    {
+        return ScServiceState::StopPending;
+    }
+    if output.contains("STOPPED")
+    {
+        return ScServiceState::Stopped;
+    }
+    if output.contains("RUNNING")
+    {
+        return ScServiceState::Running;
+    }
+    output
+        .lines()
+        .find_map(parse_sc_numeric_state_line)
+        .unwrap_or(ScServiceState::Other)
+}
+
+/// Returns `true` when `schtasks /Query /TN ...` indicates the named task is registered.
+pub fn parse_schtasks_query_exists(ok: bool, output: &str) -> bool
+{
+    if !ok
+    {
+        return false;
+    }
+    let lower = output.to_ascii_lowercase();
+    !lower.contains("error:") && !lower.contains("cannot find") && !lower.contains("does not exist")
+}
+
+/// Returns `true` for Unix or Windows drive/UNC absolute paths cross-platform for tests.
+fn is_absolute_host_path(path: &Path) -> bool
+{
+    if path.is_absolute()
+    {
+        return true;
+    }
+    let raw = path
+        .to_string_lossy()
+        .replace('/', "\\");
+    let bytes = raw.as_bytes();
+    let has_drive =
+        bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
+    has_drive || raw.starts_with("\\\\")
+}
+
+/// Rejects ASCII control characters and escapes `&`, `<`, `>`, `"`, and `'` for XML text.
+fn xml_escape(raw: &str) -> Result<String, String>
+{
+    if raw
+        .chars()
+        .any(char::is_control)
+    {
+        return Err("Windows task XML fields cannot contain control characters".to_owned());
+    }
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars()
+    {
+        match ch
+        {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(ch),
+        }
+    }
+    Ok(out)
+}
+
+/// Renders a Windows Task Scheduler XML definition running `zapret-rs daemon` with `HighestAvailable`.
+pub fn try_render_windows_task_xml(
+    bin_path: &Path,
+    config_path: &Path,
+    socket_path: &Path,
+    autostart: bool,
+) -> Result<String, String>
+{
+    if !is_absolute_host_path(bin_path)
+        || !is_absolute_host_path(config_path)
+        || !is_absolute_host_path(socket_path)
+    {
+        return Err("Windows task executable, config, and socket paths must be absolute".to_owned());
+    }
+    let cmd = xml_escape(
+        bin_path
+            .to_str()
+            .ok_or_else(|| "Windows task binary path must be UTF-8".to_owned())?,
+    )?;
+    let args = format_windows_params([
+        OsStr::new("daemon"),
+        OsStr::new("--config"),
+        config_path.as_os_str(),
+        OsStr::new("--control-socket"),
+        socket_path.as_os_str(),
+    ])?;
+    let args_xml = xml_escape(&args)?;
+    let triggers = if autostart
+    {
+        "  <Triggers>\r\n    <LogonTrigger>\r\n      <Enabled>true</Enabled>\r\n    </LogonTrigger>\r\n  </Triggers>\r\n"
+    }
+    else
+    {
+        "  <Triggers />\r\n"
+    };
+    Ok(format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\
+         <Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n\
+         {triggers}\
+         \x20 <Principals>\r\n\
+         \x20   <Principal id=\"Author\">\r\n\
+         \x20     <LogonType>InteractiveToken</LogonType>\r\n\
+         \x20     <RunLevel>HighestAvailable</RunLevel>\r\n\
+         \x20   </Principal>\r\n\
+         \x20 </Principals>\r\n\
+         \x20 <Settings>\r\n\
+         \x20   <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\r\n\
+         \x20   <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n\
+         \x20   <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n\
+         \x20   <AllowHardTerminate>true</AllowHardTerminate>\r\n\
+         \x20   <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n\
+         \x20   <AllowStartOnDemand>true</AllowStartOnDemand>\r\n\
+         \x20 </Settings>\r\n\
+         \x20 <Actions Context=\"Author\">\r\n\
+         \x20   <Exec>\r\n\
+         \x20     <Command>{cmd}</Command>\r\n\
+         \x20     <Arguments>{args_xml}</Arguments>\r\n\
+         \x20   </Exec>\r\n\
+         \x20 </Actions>\r\n\
+         </Task>\r\n"
+    ))
+}
+
+/// Resolves trusted `%SystemRoot%\System32\<tool>` path on Windows without relying on `PATH`.
+#[cfg(windows)]
+pub(crate) fn resolve_windows_system32_bin(tool_name: &str) -> PathBuf
+{
+    if let Some(root) = std::env::var_os("SystemRoot")
+    {
+        let candidate = Path::new(&root)
+            .join("System32")
+            .join(tool_name);
+        if candidate.is_file()
+        {
+            return candidate;
+        }
+    }
+    let fallback = Path::new(r"C:\Windows\System32").join(tool_name);
+    if fallback.is_file() { fallback } else { PathBuf::from(tool_name) }
+}
+
+/// Executes a trusted System32 binary with `args`, returning `(success, combined_stdout_stderr)`.
+#[cfg(windows)]
+pub(crate) fn run_system_tool_capture(bin: &Path, args: &[&str]) -> Result<(bool, String), String>
+{
+    let out = std::process::Command::new(bin)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|err| format!("failed to run {}: {err}", bin.display()))?;
+    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&out.stderr));
+    Ok((
+        out.status
+            .success(),
+        text,
+    ))
+}
+
+/// Ensures a valid starter `nfqws2.toml` exists at `cfg_path` before service/task creation.
+#[cfg(windows)]
+pub(crate) fn ensure_seed_nfqws2_config(cfg_path: &Path) -> Result<(), String>
+{
+    if cfg_path.exists()
+    {
+        return Ok(());
+    }
+    if let Some(parent) = cfg_path.parent()
+    {
+        fs::create_dir_all(parent)
+            .map_err(|err| format!("failed to create '{}': {err}", parent.display()))?;
+    }
+    let starter = "# Generated by zapret-rs install\nqnum = 200\nauto_nft = true\ncontrol_socket = true\n";
+    fs::write(cfg_path, starter).map_err(|err| format!("failed to write '{}': {err}", cfg_path.display()))
+}
+
+/// Registers (or replaces) the `zapret-rs` Windows Scheduled Task under the installing user account.
+#[cfg(windows)]
+pub(crate) fn install_windows_task(
+    bin_path: &Path,
+    config_path: &Path,
+    socket_path: &Path,
+    autostart: bool,
+) -> Result<(), String>
+{
+    ensure_seed_nfqws2_config(config_path)?;
+    let xml = try_render_windows_task_xml(bin_path, config_path, socket_path, autostart)?;
+    let tmp_path = std::env::temp_dir().join(format!("zapret-rs-task-{}.xml", std::process::id()));
+    let _ = fs::remove_file(&tmp_path);
+    {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)
+            .map_err(|err| format!("failed to create task XML '{}': {err}", tmp_path.display()))?;
+        file.write_all(xml.as_bytes())
+            .map_err(|err| format!("failed to write task XML '{}': {err}", tmp_path.display()))?;
+    }
+    let schtasks = resolve_windows_system32_bin("schtasks.exe");
+    let xml_arg = tmp_path
+        .to_str()
+        .ok_or_else(|| "temporary task XML path is non-UTF-8".to_owned())?;
+    let res =
+        run_system_tool_capture(&schtasks, &["/Create", "/TN", WINDOWS_TASK_NAME, "/XML", xml_arg, "/F"]);
+    let _ = fs::remove_file(&tmp_path);
+    let (ok, out) = res?;
+    if !ok
+    {
+        return Err(format!(
+            "schtasks /Create failed (Administrator privileges required once to register HighestAvailable task): {}",
+            out.trim()
+        ));
+    }
+    println!("Installed task:   {WINDOWS_TASK_NAME}");
+    Ok(())
+}
+
+/// Ends and deletes the `zapret-rs` Scheduled Task on Windows if registered.
+#[cfg(windows)]
+pub(crate) fn uninstall_windows_task() -> Result<(), String>
+{
+    let schtasks = resolve_windows_system32_bin("schtasks.exe");
+    let (exists_ok, exists_out) = run_system_tool_capture(&schtasks, &["/Query", "/TN", WINDOWS_TASK_NAME])?;
+    if !parse_schtasks_query_exists(exists_ok, &exists_out)
+    {
+        return Ok(());
+    }
+    let _ = run_system_tool_capture(&schtasks, &["/End", "/TN", WINDOWS_TASK_NAME]);
+    let (del_ok, del_out) = run_system_tool_capture(&schtasks, &["/Delete", "/TN", WINDOWS_TASK_NAME, "/F"])?;
+    if !del_ok
+    {
+        return Err(format!("failed to delete scheduled task '{WINDOWS_TASK_NAME}': {}", del_out.trim()));
+    }
+    println!("Removed task:     {WINDOWS_TASK_NAME}");
+    Ok(())
+}
+
+/// Stops and removes any active `WinDivert` kernel driver service on Windows so `.sys` files unlock.
+#[cfg(windows)]
+pub(crate) fn uninstall_windivert_drivers() -> Result<(), String>
+{
+    let sc_bin = resolve_windows_system32_bin("sc.exe");
+    for &svc in WINDIVERT_SERVICE_NAMES
+    {
+        let (ok, query_out) = run_system_tool_capture(&sc_bin, &["query", svc])?;
+        let mut state = parse_sc_query_state(&query_out);
+        if state == ScServiceState::Missing || (!ok && query_out.contains("1060"))
+        {
+            continue;
+        }
+        if state != ScServiceState::Stopped
+        {
+            let (_, stop_out) = run_system_tool_capture(&sc_bin, &["stop", svc])?;
+            if stop_out.contains("5:") || stop_out.contains("Access is denied")
+            {
+                return Err(format!(
+                    "cannot stop '{svc}' driver service (Administrator privileges required): {}",
+                    stop_out.trim()
+                ));
+            }
+            for _ in 0..20
+            {
+                let (_, poll_out) = run_system_tool_capture(&sc_bin, &["query", svc])?;
+                state = parse_sc_query_state(&poll_out);
+                if matches!(state, ScServiceState::Stopped | ScServiceState::Missing)
+                {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+        if matches!(state, ScServiceState::StopPending | ScServiceState::Running)
+        {
+            return Err(format!(
+                "WinDivert driver service '{svc}' is still busy (close other packet capture/DPI apps, or reboot to unload WinDivert.sys)"
+            ));
+        }
+        let (del_ok, del_out) = run_system_tool_capture(&sc_bin, &["delete", svc])?;
+        if !del_ok && !del_out.contains("1060") && !del_out.contains("1072")
+        {
+            return Err(format!("failed to delete '{svc}' driver service: {}", del_out.trim()));
+        }
+        println!("Unloaded driver service: {svc}");
+    }
+    Ok(())
+}

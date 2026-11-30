@@ -18,6 +18,8 @@ use zapret_rs::control::{
 use zapret_rs::runtime::{format_windows_params, quote_windows_arg, to_utf16_nul};
 /// Windows service name constant and SCM CLI argument builder under test.
 use zapret_rs::tools::daemon::{WINDOWS_SERVICE_NAME, build_windows_service_daemon_args};
+/// Windows Scheduled Task XML renderer and `schtasks` query parser under test.
+use zapret_rs::tools::{WINDOWS_TASK_NAME, parse_schtasks_query_exists, try_render_windows_task_xml};
 
 #[test]
 fn windows_system_control_socket_path_uses_program_data_with_fallback()
@@ -106,4 +108,55 @@ fn windows_service_cli_flag_and_daemon_args_build_cleanly()
         ]
     );
     assert!(build_windows_service_daemon_args(Path::new("bad\0cfg"), Path::new("sock")).is_err());
+}
+
+#[test]
+fn windows_task_xml_escapes_paths_honors_autostart_and_rejects_invalid_inputs()
+{
+    assert_eq!(WINDOWS_TASK_NAME, "zapret-rs");
+
+    let on_demand = try_render_windows_task_xml(
+        Path::new(r"C:\Tools & Apps\zapret-rs.exe"),
+        Path::new(r"C:\Users\Alice\AppData\Roaming\zapret-rs\nfqws2.toml"),
+        Path::new(r"C:\Users\Alice\AppData\Local\Temp\zapret-rs\control.sock"),
+        false,
+    )
+    .expect("on-demand task XML");
+    assert!(on_demand.contains("encoding=\"UTF-8\""));
+    assert!(on_demand.contains("<RunLevel>HighestAvailable</RunLevel>"));
+    assert!(on_demand.contains("<AllowStartOnDemand>true</AllowStartOnDemand>"));
+    assert!(on_demand.contains("<Command>C:\\Tools &amp; Apps\\zapret-rs.exe</Command>"));
+    assert!(!on_demand.contains("<LogonTrigger>"));
+
+    let autostart = try_render_windows_task_xml(
+        Path::new(r"C:\bin\zapret-rs.exe"),
+        Path::new(r"C:\cfg\nfqws2.toml"),
+        Path::new(r"C:\tmp\control.sock"),
+        true,
+    )
+    .expect("autostart task XML");
+    assert!(autostart.contains("<LogonTrigger>"));
+
+    assert!(
+        try_render_windows_task_xml(
+            Path::new("relative\\zapret-rs.exe"),
+            Path::new(r"C:\cfg\nfqws2.toml"),
+            Path::new(r"C:\tmp\control.sock"),
+            false,
+        )
+        .is_err()
+    );
+    assert!(
+        try_render_windows_task_xml(
+            Path::new("C:\\bin\\zapret-rs.exe\n<Evil/>"),
+            Path::new(r"C:\cfg\nfqws2.toml"),
+            Path::new(r"C:\tmp\control.sock"),
+            false,
+        )
+        .is_err()
+    );
+
+    assert!(parse_schtasks_query_exists(true, "Folder: \\\nTaskName: \\zapret-rs\nStatus: Ready\n"));
+    assert!(!parse_schtasks_query_exists(false, "ERROR: The system cannot find the file specified.\n"));
+    assert!(!parse_schtasks_query_exists(true, "ERROR: cannot find task"));
 }
