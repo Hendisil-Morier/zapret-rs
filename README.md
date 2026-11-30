@@ -50,7 +50,7 @@ Press `?` at any time to see the keybindings for the current tab, or `F1` to tog
 
 ### Centralized TUI Settings (`config.toml`)
 
-User UI preferences (`nfqws2_config`, `[finder]`, `[hints]`, `[theme]`, `[keybinds.*]`, and modular `import = "./theme.toml"` fragments) live in `~/.config/zapret-rs/config.toml`, kept separate from generated DPI profiles in `nfqws2.toml`. Passing `--config <file>` auto-detects centralized `config.toml` vs. standalone `nfqws2.toml`, and `--nfqws2-config <path>` explicitly overrides the daemon profile path. Built-in hint descriptions compile from [`config/hints.toml`](config/hints.toml) and can be partially customized or translated in `~/.config/zapret-rs/hints.toml`.
+User UI preferences (`nfqws2_config`, `[finder]`, `[hints]`, `[theme]`, `[keybinds.*]`, and modular `import = "./theme.toml"` fragments) live in `~/.config/zapret-rs/config.toml`, kept separate from generated DPI profiles in `nfqws2.toml`. Passing `--config <file>` auto-detects centralized `config.toml` vs. standalone `nfqws2.toml`, and `--nfqws2-config <path>` explicitly overrides the daemon profile path. Built-in fallback defaults, starter profiles, themes, DNS/DoH resolvers, contextual hints, and strategy finder sweeps live cleanly under [`config/`](config/): [`config.toml`](config/config.toml), [`nfqws2.example.toml`](config/nfqws2.example.toml), [`themes.toml`](config/themes.toml), [`dns.toml`](config/dns.toml) (customizable via `~/.config/zapret-rs/dns.toml`), [`hints.toml`](config/hints.toml) (customizable via `~/.config/zapret-rs/hints.toml`), and [`strategies.toml`](config/strategies.toml).
 
 ## Command-Line Mode
 
