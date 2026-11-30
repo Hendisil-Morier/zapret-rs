@@ -18,8 +18,11 @@ use zapret_rs::control::{
 use zapret_rs::runtime::{format_windows_params, quote_windows_arg, to_utf16_nul};
 /// Windows service name constant and SCM CLI argument builder under test.
 use zapret_rs::tools::daemon::{WINDOWS_SERVICE_NAME, build_windows_service_daemon_args};
-/// Windows Scheduled Task XML renderer and `schtasks` query parser under test.
-use zapret_rs::tools::{WINDOWS_TASK_NAME, parse_schtasks_query_exists, try_render_windows_task_xml};
+/// Windows Scheduled Task XML, SCM `binPath=`, and `schtasks` query parser helpers under test.
+use zapret_rs::tools::{
+    WINDOWS_TASK_NAME, parse_schtasks_query_exists, try_build_windows_service_binpath,
+    try_render_windows_task_xml,
+};
 
 #[test]
 fn windows_system_control_socket_path_uses_program_data_with_fallback()
@@ -159,4 +162,35 @@ fn windows_task_xml_escapes_paths_honors_autostart_and_rejects_invalid_inputs()
     assert!(parse_schtasks_query_exists(true, "Folder: \\\nTaskName: \\zapret-rs\nStatus: Ready\n"));
     assert!(!parse_schtasks_query_exists(false, "ERROR: The system cannot find the file specified.\n"));
     assert!(!parse_schtasks_query_exists(true, "ERROR: cannot find task"));
+}
+
+#[test]
+fn windows_service_binpath_quotes_paths_and_rejects_invalid_inputs()
+{
+    let binpath = try_build_windows_service_binpath(
+        Path::new(r"C:\Program Files\zapret-rs\zapret-rs.exe"),
+        Path::new(r"C:\ProgramData\zapret-rs\nfqws2.toml"),
+        Path::new(r"D:\Shared Dir\control.sock"),
+    )
+    .expect("service binPath");
+    assert_eq!(
+        binpath,
+        "\"C:\\Program Files\\zapret-rs\\zapret-rs.exe\" daemon --windows-service --config C:\\ProgramData\\zapret-rs\\nfqws2.toml --control-socket \"D:\\Shared Dir\\control.sock\""
+    );
+    assert!(
+        try_build_windows_service_binpath(
+            Path::new("relative.exe"),
+            Path::new(r"C:\cfg\nfqws2.toml"),
+            Path::new(r"C:\cfg\control.sock"),
+        )
+        .is_err()
+    );
+    assert!(
+        try_build_windows_service_binpath(
+            Path::new(r"C:\zapret-rs.exe"),
+            Path::new("C:\\cfg\\bad\ncfg.toml"),
+            Path::new(r"C:\cfg\control.sock"),
+        )
+        .is_err()
+    );
 }

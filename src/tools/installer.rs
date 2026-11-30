@@ -23,10 +23,11 @@ use crate::control::default_control_socket_path;
 /// Linux host integration helpers for capabilities and systemd service installation/removal.
 #[cfg(target_os = "linux")]
 use crate::tools::installer_sys::{apply_net_caps, install_systemd_service, uninstall_systemd_service};
-/// Windows Scheduled Task and WinDivert driver cleanup helpers.
+/// Windows Scheduled Task, SCM service, and WinDivert driver cleanup helpers.
 #[cfg(windows)]
 use crate::tools::installer_win::{
-    install_windows_task, uninstall_windivert_drivers, uninstall_windows_task,
+    install_windows_service, install_windows_task, uninstall_windivert_drivers, uninstall_windows_service,
+    uninstall_windows_task,
 };
 /// Bundled Lua script extraction into `<prefix>/share/zapret-rs/lua`.
 use crate::tools::lua_bundle::extract_bundled_lua;
@@ -69,7 +70,10 @@ struct InstallCli
     /// Register an elevated Windows Scheduled Task (`zapret-rs`) for zero-UAC daily runs.
     #[arg(long = "task")]
     task: bool,
-    /// Trigger the Windows Scheduled Task automatically at user logon (implies `--task`).
+    /// Register a native `LocalSystem` Windows Service (`zapret-rs`, mutually exclusive with `--task`).
+    #[arg(long = "service")]
+    service: bool,
+    /// Enable logon trigger (`--task`) or automatic boot startup (`--service`).
     #[arg(long = "autostart")]
     autostart: bool,
     /// Override source executable path (defaults to the currently running binary).
@@ -95,6 +99,9 @@ struct UninstallCli
     /// End and delete the Windows Scheduled Task (`zapret-rs`) if present.
     #[arg(long = "task")]
     task: bool,
+    /// Stop and delete the Windows Service (`zapret-rs`) if present.
+    #[arg(long = "service")]
+    service: bool,
 }
 
 /// Returns effective UID on Unix (used to choose default prefix `/usr/local` vs `~/.local`).
@@ -285,10 +292,14 @@ pub fn remove_windows_driver_artifacts(dir: &Path) -> Result<usize, String>
 /// Installs `zapret-rs`, bundled Lua scripts, optional symlinks, capabilities, and systemd unit / Windows task.
 fn perform_install(cli: &InstallCli) -> Result<(), String>
 {
-    #[cfg(not(windows))]
-    if cli.task || cli.autostart
+    if cli.task && cli.service
     {
-        return Err("--task and --autostart are only supported on Windows".to_owned());
+        return Err("--task and --service cannot be used together".to_owned());
+    }
+    #[cfg(not(windows))]
+    if cli.task || cli.service || cli.autostart
+    {
+        return Err("--task, --service, and --autostart are only supported on Windows".to_owned());
     }
     #[cfg(windows)]
     {
@@ -370,7 +381,11 @@ fn perform_install(cli: &InstallCli) -> Result<(), String>
     }
 
     #[cfg(windows)]
-    if cli.task || cli.autostart
+    if cli.service
+    {
+        install_windows_service(&dst_bin, &default_output_config_path(), cli.autostart)?;
+    }
+    else if cli.task || cli.autostart
     {
         install_windows_task(
             &dst_bin,
@@ -393,9 +408,9 @@ fn perform_install(cli: &InstallCli) -> Result<(), String>
 fn perform_uninstall(cli: &UninstallCli) -> Result<(), String>
 {
     #[cfg(not(windows))]
-    if cli.task
+    if cli.task || cli.service
     {
-        return Err("--task is only supported on Windows".to_owned());
+        return Err("--task and --service are only supported on Windows".to_owned());
     }
     #[cfg(windows)]
     if cli.systemd
@@ -464,6 +479,10 @@ fn perform_uninstall(cli: &UninstallCli) -> Result<(), String>
     }
     #[cfg(windows)]
     {
+        if cli.service
+        {
+            uninstall_windows_service()?;
+        }
         if cli.task
         {
             uninstall_windows_task()?;

@@ -42,10 +42,10 @@ pub use installer::{
 };
 /// Public API re-exports for validated/sanitized systemd unit rendering.
 pub use installer_sys::{render_systemd_service, try_render_systemd_service};
-/// Public API re-exports for Windows driver parsing and Task Scheduler XML helpers.
+/// Public API re-exports for Windows driver parsing, Task Scheduler XML, and SCM `binPath=` helpers.
 pub use installer_win::{
     ScServiceState, WINDIVERT_SERVICE_NAMES, WINDOWS_TASK_NAME, parse_sc_query_state,
-    parse_schtasks_query_exists, try_render_windows_task_xml,
+    parse_schtasks_query_exists, try_build_windows_service_binpath, try_render_windows_task_xml,
 };
 /// Public API re-exports for `ip2net` configuration, validation, and streaming execution.
 pub use ip2net::{

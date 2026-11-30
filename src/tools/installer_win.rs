@@ -10,12 +10,20 @@ use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 /// Target executable, config, and socket path construction and validation.
 use std::path::Path;
-/// System32 binary path lookup constructed on Windows targets.
+/// Path buffer returned for `%ProgramData%\zapret-rs\nfqws2.toml` and System32 tool lookup on Windows.
 #[cfg(windows)]
 use std::path::PathBuf;
 
-/// Escapes command-line `--config` and `--control-socket` values for `<Arguments>`.
-use crate::runtime::format_windows_params;
+/// System-wide Windows Service rendezvous socket path resolver (`%ProgramData%\zapret-rs\control.sock`).
+#[cfg(windows)]
+use crate::control::default_windows_system_control_socket_path;
+/// Escapes command-line arguments and binary paths for Windows Task Scheduler and `sc.exe`.
+use crate::runtime::{format_windows_params, quote_windows_arg};
+/// Canonical Windows Service name used when creating, starting, or removing the SCM service.
+#[cfg(windows)]
+use crate::tools::daemon::win_service::WINDOWS_SERVICE_NAME;
+/// SCM `--config` and `--control-socket` CLI builder shared across platforms.
+use crate::tools::daemon::win_service::build_windows_service_daemon_args;
 
 /// Fixed WinDivert kernel driver service names registered by `WinDivert.dll` on Windows.
 pub const WINDIVERT_SERVICE_NAMES: &[&str] = &["WinDivert", "WinDivert1.4"];
@@ -311,6 +319,168 @@ pub(crate) fn uninstall_windows_task() -> Result<(), String>
     Ok(())
 }
 
+/// Validates and builds the full quoted `sc.exe create ... binPath=` command line for `--service`.
+pub fn try_build_windows_service_binpath(
+    bin_path: &Path,
+    config_path: &Path,
+    socket_path: &Path,
+) -> Result<String, String>
+{
+    if !is_absolute_host_path(bin_path)
+        || !is_absolute_host_path(config_path)
+        || !is_absolute_host_path(socket_path)
+    {
+        return Err("Windows service executable, config, and socket paths must be absolute".to_owned());
+    }
+    let bin_str = bin_path
+        .to_str()
+        .ok_or_else(|| "Windows service binary path must be UTF-8".to_owned())?;
+    if bin_str
+        .chars()
+        .any(char::is_control)
+        || config_path
+            .to_string_lossy()
+            .chars()
+            .any(char::is_control)
+        || socket_path
+            .to_string_lossy()
+            .chars()
+            .any(char::is_control)
+    {
+        return Err("Windows service paths cannot contain control characters".to_owned());
+    }
+    let exe_arg = quote_windows_arg(bin_path.as_os_str())?;
+    let exe_quoted = if exe_arg.starts_with('"') { exe_arg } else { format!("\"{exe_arg}\"") };
+    let daemon_args = build_windows_service_daemon_args(config_path, socket_path)?;
+    let tail = format_windows_params(daemon_args)?;
+    Ok(format!("{exe_quoted} {tail}"))
+}
+
+/// Resolves `%ProgramData%\zapret-rs\nfqws2.toml` used by the `LocalSystem` Windows Service.
+#[cfg(windows)]
+pub(crate) fn default_windows_service_config_path() -> PathBuf
+{
+    default_windows_system_control_socket_path().with_file_name("nfqws2.toml")
+}
+
+/// Queries, stops (polling `STOP_PENDING`), and deletes `svc` via `sc.exe`. Returns `true` if deleted.
+#[cfg(windows)]
+fn stop_and_delete_sc_service(sc_bin: &Path, svc: &str, busy_err: &str) -> Result<bool, String>
+{
+    let (ok, query_out) = run_system_tool_capture(sc_bin, &["query", svc])?;
+    let mut state = parse_sc_query_state(&query_out);
+    if state == ScServiceState::Missing || (!ok && query_out.contains("1060"))
+    {
+        return Ok(false);
+    }
+    if state != ScServiceState::Stopped
+    {
+        let (_, stop_out) = run_system_tool_capture(sc_bin, &["stop", svc])?;
+        if stop_out.contains("5:") || stop_out.contains("Access is denied")
+        {
+            return Err(format!(
+                "cannot stop '{svc}' service (Administrator privileges required): {}",
+                stop_out.trim()
+            ));
+        }
+        for _ in 0..25
+        {
+            let (_, poll_out) = run_system_tool_capture(sc_bin, &["query", svc])?;
+            state = parse_sc_query_state(&poll_out);
+            if matches!(state, ScServiceState::Stopped | ScServiceState::Missing)
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    if matches!(state, ScServiceState::StopPending | ScServiceState::Running)
+    {
+        return Err(busy_err.to_owned());
+    }
+    let (del_ok, del_out) = run_system_tool_capture(sc_bin, &["delete", svc])?;
+    if !del_ok && !del_out.contains("1060") && !del_out.contains("1072")
+    {
+        return Err(format!("failed to delete '{svc}' service: {}", del_out.trim()));
+    }
+    Ok(true)
+}
+
+/// Registers (or replaces) the native `zapret-rs` Windows SCM service running as `LocalSystem`.
+#[cfg(windows)]
+pub(crate) fn install_windows_service(
+    bin_path: &Path,
+    user_config_path: &Path,
+    autostart: bool,
+) -> Result<(), String>
+{
+    let svc_cfg = default_windows_service_config_path();
+    let svc_sock = default_windows_system_control_socket_path();
+    if !svc_cfg.exists()
+    {
+        if user_config_path.is_file()
+        {
+            if let Some(parent) = svc_cfg.parent()
+            {
+                fs::create_dir_all(parent)
+                    .map_err(|err| format!("failed to create '{}': {err}", parent.display()))?;
+            }
+            fs::copy(user_config_path, &svc_cfg)
+                .map_err(|err| format!("failed to copy config to '{}': {err}", svc_cfg.display()))?;
+        }
+        else
+        {
+            ensure_seed_nfqws2_config(&svc_cfg)?;
+        }
+    }
+    let binpath = try_build_windows_service_binpath(bin_path, &svc_cfg, &svc_sock)?;
+    let sc_bin = resolve_windows_system32_bin("sc.exe");
+    let _ = stop_and_delete_sc_service(
+        &sc_bin,
+        WINDOWS_SERVICE_NAME,
+        "existing zapret-rs service did not stop cleanly in time",
+    )?;
+    let start_mode = if autostart { "auto" } else { "demand" };
+    let (ok, out) = run_system_tool_capture(
+        &sc_bin,
+        &[
+            "create",
+            WINDOWS_SERVICE_NAME,
+            "binPath=",
+            &binpath,
+            "start=",
+            start_mode,
+            "DisplayName=",
+            "zapret-rs DPI bypass daemon",
+        ],
+    )?;
+    if !ok
+    {
+        return Err(format!(
+            "sc create {WINDOWS_SERVICE_NAME} failed (run as Administrator once to install Windows Service): {}",
+            out.trim()
+        ));
+    }
+    println!("Installed service: {WINDOWS_SERVICE_NAME} (config: {})", svc_cfg.display());
+    Ok(())
+}
+
+/// Stops and removes the `zapret-rs` Windows SCM service if present.
+#[cfg(windows)]
+pub(crate) fn uninstall_windows_service() -> Result<(), String>
+{
+    let sc_bin = resolve_windows_system32_bin("sc.exe");
+    if stop_and_delete_sc_service(
+        &sc_bin,
+        WINDOWS_SERVICE_NAME,
+        "zapret-rs service is still stopping; wait a moment and retry uninstall",
+    )?
+    {
+        println!("Removed service:  {WINDOWS_SERVICE_NAME}");
+    }
+    Ok(())
+}
+
 /// Stops and removes any active `WinDivert` kernel driver service on Windows so `.sys` files unlock.
 #[cfg(windows)]
 pub(crate) fn uninstall_windivert_drivers() -> Result<(), String>
@@ -318,45 +488,13 @@ pub(crate) fn uninstall_windivert_drivers() -> Result<(), String>
     let sc_bin = resolve_windows_system32_bin("sc.exe");
     for &svc in WINDIVERT_SERVICE_NAMES
     {
-        let (ok, query_out) = run_system_tool_capture(&sc_bin, &["query", svc])?;
-        let mut state = parse_sc_query_state(&query_out);
-        if state == ScServiceState::Missing || (!ok && query_out.contains("1060"))
+        let busy = format!(
+            "WinDivert driver service '{svc}' is still busy (close other packet capture/DPI apps, or reboot to unload WinDivert.sys)"
+        );
+        if stop_and_delete_sc_service(&sc_bin, svc, &busy)?
         {
-            continue;
+            println!("Unloaded driver service: {svc}");
         }
-        if state != ScServiceState::Stopped
-        {
-            let (_, stop_out) = run_system_tool_capture(&sc_bin, &["stop", svc])?;
-            if stop_out.contains("5:") || stop_out.contains("Access is denied")
-            {
-                return Err(format!(
-                    "cannot stop '{svc}' driver service (Administrator privileges required): {}",
-                    stop_out.trim()
-                ));
-            }
-            for _ in 0..20
-            {
-                let (_, poll_out) = run_system_tool_capture(&sc_bin, &["query", svc])?;
-                state = parse_sc_query_state(&poll_out);
-                if matches!(state, ScServiceState::Stopped | ScServiceState::Missing)
-                {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-        }
-        if matches!(state, ScServiceState::StopPending | ScServiceState::Running)
-        {
-            return Err(format!(
-                "WinDivert driver service '{svc}' is still busy (close other packet capture/DPI apps, or reboot to unload WinDivert.sys)"
-            ));
-        }
-        let (del_ok, del_out) = run_system_tool_capture(&sc_bin, &["delete", svc])?;
-        if !del_ok && !del_out.contains("1060") && !del_out.contains("1072")
-        {
-            return Err(format!("failed to delete '{svc}' driver service: {}", del_out.trim()));
-        }
-        println!("Unloaded driver service: {svc}");
     }
     Ok(())
 }
