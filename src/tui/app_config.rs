@@ -2,6 +2,8 @@
 
 /// Path resolution for centralized `config.toml` and referenced `nfqws2.toml` files.
 use std::path::{Path, PathBuf};
+/// One-time lazy initialization cache for parsing embedded `config/config.toml`.
+use std::sync::OnceLock;
 
 /// Deserialization and serialization for centralized `config.toml` sections.
 use serde::{Deserialize, Serialize};
@@ -48,6 +50,9 @@ const NFQWS2_ONLY_KEYS: &[&str] = &[
     "lua_gc",
     "control_pass_sample",
 ];
+
+/// Built-in default centralized TUI config compiled into the binary from `config/config.toml`.
+pub const DEFAULT_APP_CONFIG_TOML: &str = include_str!("../../config/config.toml");
 
 /// Keys exclusive to centralized TUI `config.toml`.
 const APP_CONFIG_ONLY_KEYS: &[&str] =
@@ -120,8 +125,8 @@ pub struct ResolvedAppConfig
 
 impl ResolvedAppConfig
 {
-    /// Builds default startup settings pointing persistence to `app_config_path`.
-    fn default_at(app_config_path: PathBuf) -> Self
+    /// Constructs fallback startup defaults purely from typed Rust `Default` structs.
+    fn hardcoded_default(app_config_path: PathBuf) -> Self
     {
         Self {
             app_config_path,
@@ -134,6 +139,20 @@ impl ResolvedAppConfig
             theme: Theme::neon(),
             keybinds: Keybinds::default(),
         }
+    }
+
+    /// Builds default startup settings from compiled `config/config.toml`, targeted at `app_config_path`.
+    fn default_at(app_config_path: PathBuf) -> Self
+    {
+        static EMBEDDED_DEFAULT: OnceLock<ResolvedAppConfig> = OnceLock::new();
+        let base = EMBEDDED_DEFAULT.get_or_init(|| {
+            parse_app_config_str(DEFAULT_APP_CONFIG_TOML, PathBuf::new(), None)
+                .map(|(cfg, _)| cfg)
+                .unwrap_or_else(|_| Self::hardcoded_default(PathBuf::new()))
+        });
+        let mut resolved = base.clone();
+        resolved.app_config_path = app_config_path;
+        resolved
     }
 }
 

@@ -1,0 +1,48 @@
+# Built-in default TUI application configuration (`config/config.toml`).
+#
+# Copy customized entries to `~/.config/zapret-rs/config.toml` (Linux/XDG) or
+# `%APPDATA%\zapret-rs\config.toml` (Windows). Commented path entries are resolved
+# automatically per host when omitted or created on first launch.
+
+# Path to the managed DPI bypass profile (`~/` or relative to config.toml).
+# nfqws2_config = "~/.config/zapret-rs/nfqws2.toml"
+
+# Override directory containing `zapret-lib.lua` and `zapret-antidpi.lua`.
+# lua_dir = "/usr/local/share/zapret-rs/lua"
+
+# Start with manual packet-filter rules instead of automatic nftables/WinDivert setup.
+no_nft = false
+
+# Custom Unix control socket path for attaching to a background daemon.
+# control_socket = "/run/zapret-rs/control.sock"
+
+# Optional modular fragment imports merged underneath local settings:
+# import = "./theme.toml"
+# imports = ["./theme.toml", "./keybinds.toml"]
+
+[finder]
+proto_http = true
+proto_tls12 = true
+proto_tls13 = true
+proto_http3 = true
+ip_mode = "V4"
+level = "quick"
+stop_on_first = true
+domain_scope = "ScannedOnly"
+
+[hints]
+mode = "auto"
+dwell_ms = 1000
+dismissed = []
+# file = "~/.config/zapret-rs/hints.toml"
+
+[theme]
+preset = "neon"
+# Override any individual color slot with `#RRGGBB` or ANSI names:
+# accent = "#00e6ff"
+# highlight_bg = "#2a4478"
+
+# Keybinding overrides (`[keybinds.global]`, `[keybinds.nav]`, `[keybinds.finder]`, ...):
+# [keybinds.global]
+# help = ["?", "f1"]
+# quit = ["q", "ctrl+c"]
