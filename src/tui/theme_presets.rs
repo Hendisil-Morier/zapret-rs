@@ -1,9 +1,17 @@
-//! Built-in `zapret-rs` TUI color theme struct and vivid palette presets.
+//! Built-in `zapret-rs` TUI color theme struct, color parsers, and compiled preset catalog.
+
+/// Ordered lookup of `[<preset>]` palette sections inside `config/themes.toml`.
+use std::collections::BTreeMap;
+/// One-time lazy initialization cache for parsed built-in palette presets.
+use std::sync::OnceLock;
 
 /// `ratatui` 24-bit RGB and standard 16-color terminal palette types.
 use ratatui::style::Color;
 
-/// Ordered names of all built-in TUI theme presets selectable with `t` or `--theme`.
+/// Built-in palette definitions compiled into the binary from `config/themes.toml`.
+pub const DEFAULT_THEMES_TOML: &str = include_str!("../../config/themes.toml");
+
+/// Ordered names of all built-in TUI theme presets selectable in Tab 7 Settings or `--theme`.
 pub const PRESET_NAMES: &[&str] = &["neon", "tokyo", "dracula", "gruvbox", "ansi"];
 
 /// Complete 16-slot color palette driving borders, highlights, telemetry badges, and syntax colors.
@@ -46,6 +54,176 @@ pub struct Theme
     pub highlight_bg: Color,
 }
 
+/// Canonical ANSI color names mapped cleanly for both parsing and serialization.
+const NAMED_COLORS: &[(&str, Color)] = &[
+    ("black", Color::Black),
+    ("red", Color::Red),
+    ("green", Color::Green),
+    ("yellow", Color::Yellow),
+    ("blue", Color::Blue),
+    ("magenta", Color::Magenta),
+    ("cyan", Color::Cyan),
+    ("gray", Color::Gray),
+    ("dark-gray", Color::DarkGray),
+    ("light-red", Color::LightRed),
+    ("light-green", Color::LightGreen),
+    ("light-yellow", Color::LightYellow),
+    ("light-blue", Color::LightBlue),
+    ("light-magenta", Color::LightMagenta),
+    ("light-cyan", Color::LightCyan),
+    ("white", Color::White),
+];
+
+/// Compile-time 16-color safety fallback used only if embedded `config/themes.toml` fails parsing.
+const ANSI_SAFETY_THEME: Theme = Theme {
+    name: "ansi",
+    accent: Color::Cyan,
+    accent_bright: Color::LightCyan,
+    frame: Color::LightBlue,
+    info: Color::LightBlue,
+    ok: Color::Green,
+    ok_bright: Color::LightGreen,
+    warn: Color::Yellow,
+    warn_bright: Color::LightYellow,
+    err: Color::Red,
+    err_bright: Color::LightRed,
+    special: Color::Magenta,
+    special_bright: Color::LightMagenta,
+    text: Color::White,
+    subtle: Color::Gray,
+    muted: Color::Gray,
+    highlight_bg: Color::DarkGray,
+};
+
+/// Parses `#RRGGBB` / `RRGGBB` hex colors or standard ANSI color names into a [`Color`].
+pub fn parse_color(spec: &str) -> Result<Color, String>
+{
+    let trimmed = spec.trim();
+    let hex = trimmed
+        .strip_prefix('#')
+        .unwrap_or(trimmed);
+    if hex.len() == 6
+        && hex
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit())
+    {
+        let r = u8::from_str_radix(&hex[0..2], 16).map_err(|_| format!("invalid hex color '{spec}'"))?;
+        let g = u8::from_str_radix(&hex[2..4], 16).map_err(|_| format!("invalid hex color '{spec}'"))?;
+        let b = u8::from_str_radix(&hex[4..6], 16).map_err(|_| format!("invalid hex color '{spec}'"))?;
+        return Ok(Color::Rgb(r, g, b));
+    }
+    let norm = trimmed
+        .to_ascii_lowercase()
+        .replace('_', "-");
+    let canonical = match norm.as_str()
+    {
+        "grey" => "gray",
+        "dark-grey" => "dark-gray",
+        other => other,
+    };
+    NAMED_COLORS
+        .iter()
+        .find_map(|&(name, col)| (name == canonical).then_some(col))
+        .ok_or_else(|| format!("invalid color '{spec}' (use #RRGGBB hex or ANSI color name)"))
+}
+
+/// Formats a [`Color`] back into a `#RRGGBB` hex string or canonical ANSI name.
+pub fn format_color(color: Color) -> String
+{
+    if let Color::Rgb(r, g, b) = color
+    {
+        return format!("#{r:02x}{g:02x}{b:02x}");
+    }
+    NAMED_COLORS
+        .iter()
+        .find_map(|&(name, col)| (col == color).then(|| name.to_owned()))
+        .unwrap_or_else(|| "#ffffff".to_owned())
+}
+
+/// Returns mutable references paired with their canonical key names inside `theme`.
+fn slot_muts(theme: &mut Theme) -> [(&'static str, &mut Color); 16]
+{
+    [
+        ("accent", &mut theme.accent),
+        ("accent_bright", &mut theme.accent_bright),
+        ("frame", &mut theme.frame),
+        ("info", &mut theme.info),
+        ("ok", &mut theme.ok),
+        ("ok_bright", &mut theme.ok_bright),
+        ("warn", &mut theme.warn),
+        ("warn_bright", &mut theme.warn_bright),
+        ("err", &mut theme.err),
+        ("err_bright", &mut theme.err_bright),
+        ("special", &mut theme.special),
+        ("special_bright", &mut theme.special_bright),
+        ("text", &mut theme.text),
+        ("subtle", &mut theme.subtle),
+        ("muted", &mut theme.muted),
+        ("highlight_bg", &mut theme.highlight_bg),
+    ]
+}
+
+/// Parses one complete 16-slot `[<name>]` palette entry strictly from `slots`.
+fn parse_full_preset(name: &'static str, slots: &BTreeMap<String, String>) -> Result<Theme, String>
+{
+    let mut theme = Theme { name, ..ANSI_SAFETY_THEME };
+    let mut matched = 0usize;
+    for (slot_key, target) in slot_muts(&mut theme)
+    {
+        let raw = slots
+            .get(slot_key)
+            .ok_or_else(|| format!("preset '{name}' missing slot '{slot_key}'"))?;
+        *target = parse_color(raw)?;
+        matched += 1;
+    }
+    if slots.len() != matched
+    {
+        return Err(format!("preset '{name}' contains unrecognized keys"));
+    }
+    Ok(theme)
+}
+
+/// Parses the five built-in palettes from `toml_str` in `PRESET_NAMES` order.
+pub fn parse_preset_catalog(toml_str: &str) -> Result<[Theme; 5], String>
+{
+    let raw: BTreeMap<String, BTreeMap<String, String>> =
+        toml::from_str(toml_str).map_err(|err| format!("invalid themes.toml: {err}"))?;
+    if raw.len() != PRESET_NAMES.len()
+    {
+        return Err(format!(
+            "themes.toml must define exactly {} presets, found {}",
+            PRESET_NAMES.len(),
+            raw.len()
+        ));
+    }
+    let mut catalog = [ANSI_SAFETY_THEME; 5];
+    for (idx, &name) in PRESET_NAMES
+        .iter()
+        .enumerate()
+    {
+        let slots = raw
+            .get(name)
+            .ok_or_else(|| format!("themes.toml missing preset '[{name}]'"))?;
+        catalog[idx] = parse_full_preset(name, slots)?;
+    }
+    Ok(catalog)
+}
+
+/// Returns the lazily parsed built-in palette catalog backed by `config/themes.toml`.
+fn preset_catalog() -> &'static [Theme; 5]
+{
+    static PRESETS: OnceLock<[Theme; 5]> = OnceLock::new();
+    PRESETS.get_or_init(|| {
+        parse_preset_catalog(DEFAULT_THEMES_TOML).unwrap_or([
+            Theme { name: "neon", ..ANSI_SAFETY_THEME },
+            Theme { name: "tokyo", ..ANSI_SAFETY_THEME },
+            Theme { name: "dracula", ..ANSI_SAFETY_THEME },
+            Theme { name: "gruvbox", ..ANSI_SAFETY_THEME },
+            ANSI_SAFETY_THEME,
+        ])
+    })
+}
+
 impl Default for Theme
 {
     /// Returns the vivid high-contrast `"neon"` preset by default.
@@ -57,139 +235,50 @@ impl Default for Theme
 
 impl Theme
 {
-    /// Vivid high-contrast default preset tuned for dark and translucent terminals.
-    pub const fn neon() -> Self
+    /// Vivid high-contrast default preset loaded from `[neon]` in `config/themes.toml`.
+    pub fn neon() -> Self
     {
-        Self {
-            name: "neon",
-            accent: Color::Rgb(0, 230, 255),
-            accent_bright: Color::Rgb(130, 255, 255),
-            frame: Color::Rgb(95, 165, 255),
-            info: Color::Rgb(135, 200, 255),
-            ok: Color::Rgb(55, 225, 125),
-            ok_bright: Color::Rgb(135, 255, 175),
-            warn: Color::Rgb(255, 195, 45),
-            warn_bright: Color::Rgb(255, 235, 110),
-            err: Color::Rgb(255, 90, 110),
-            err_bright: Color::Rgb(255, 150, 165),
-            special: Color::Rgb(205, 115, 255),
-            special_bright: Color::Rgb(250, 155, 255),
-            text: Color::Rgb(245, 248, 255),
-            subtle: Color::Rgb(195, 210, 235),
-            muted: Color::Rgb(135, 155, 195),
-            highlight_bg: Color::Rgb(42, 68, 120),
-        }
+        preset_catalog()[0]
     }
 
-    /// Tokyo Night inspired palette with crisp indigo, teal, coral, and warm amber tones.
-    pub const fn tokyo() -> Self
+    /// Tokyo Night inspired palette loaded from `[tokyo]` in `config/themes.toml`.
+    pub fn tokyo() -> Self
     {
-        Self {
-            name: "tokyo",
-            accent: Color::Rgb(42, 195, 222),
-            accent_bright: Color::Rgb(125, 207, 255),
-            frame: Color::Rgb(122, 162, 247),
-            info: Color::Rgb(137, 221, 255),
-            ok: Color::Rgb(115, 218, 202),
-            ok_bright: Color::Rgb(158, 206, 106),
-            warn: Color::Rgb(224, 175, 104),
-            warn_bright: Color::Rgb(255, 158, 100),
-            err: Color::Rgb(247, 118, 142),
-            err_bright: Color::Rgb(255, 137, 157),
-            special: Color::Rgb(187, 154, 247),
-            special_bright: Color::Rgb(215, 175, 255),
-            text: Color::Rgb(230, 236, 255),
-            subtle: Color::Rgb(176, 186, 224),
-            muted: Color::Rgb(126, 138, 180),
-            highlight_bg: Color::Rgb(46, 60, 100),
-        }
+        preset_catalog()[1]
     }
 
-    /// Dracula palette featuring saturated purple, pink, cyan, and lime highlights.
-    pub const fn dracula() -> Self
+    /// Dracula palette loaded from `[dracula]` in `config/themes.toml`.
+    pub fn dracula() -> Self
     {
-        Self {
-            name: "dracula",
-            accent: Color::Rgb(139, 233, 253),
-            accent_bright: Color::Rgb(180, 250, 255),
-            frame: Color::Rgb(189, 147, 249),
-            info: Color::Rgb(139, 233, 253),
-            ok: Color::Rgb(80, 250, 123),
-            ok_bright: Color::Rgb(145, 255, 170),
-            warn: Color::Rgb(255, 184, 108),
-            warn_bright: Color::Rgb(241, 250, 140),
-            err: Color::Rgb(255, 85, 85),
-            err_bright: Color::Rgb(255, 121, 198),
-            special: Color::Rgb(189, 147, 249),
-            special_bright: Color::Rgb(255, 121, 198),
-            text: Color::Rgb(248, 248, 242),
-            subtle: Color::Rgb(205, 212, 232),
-            muted: Color::Rgb(139, 150, 189),
-            highlight_bg: Color::Rgb(68, 71, 90),
-        }
+        preset_catalog()[2]
     }
 
-    /// Warm Gruvbox Bright palette with retro orange, aqua, olive green, and gold accents.
-    pub const fn gruvbox() -> Self
+    /// Warm Gruvbox Bright palette loaded from `[gruvbox]` in `config/themes.toml`.
+    pub fn gruvbox() -> Self
     {
-        Self {
-            name: "gruvbox",
-            accent: Color::Rgb(142, 192, 124),
-            accent_bright: Color::Rgb(184, 233, 148),
-            frame: Color::Rgb(131, 165, 152),
-            info: Color::Rgb(254, 128, 25),
-            ok: Color::Rgb(152, 187, 38),
-            ok_bright: Color::Rgb(184, 219, 60),
-            warn: Color::Rgb(250, 189, 47),
-            warn_bright: Color::Rgb(255, 216, 102),
-            err: Color::Rgb(251, 73, 52),
-            err_bright: Color::Rgb(255, 118, 102),
-            special: Color::Rgb(211, 134, 155),
-            special_bright: Color::Rgb(244, 164, 192),
-            text: Color::Rgb(251, 241, 199),
-            subtle: Color::Rgb(235, 219, 178),
-            muted: Color::Rgb(168, 153, 132),
-            highlight_bg: Color::Rgb(80, 73, 69),
-        }
+        preset_catalog()[3]
     }
 
-    /// Classic 16-color bright ANSI palette for minimal terminals without truecolor support.
-    pub const fn ansi() -> Self
+    /// Classic 16-color bright ANSI palette loaded from `[ansi]` in `config/themes.toml`.
+    pub fn ansi() -> Self
     {
-        Self {
-            name: "ansi",
-            accent: Color::Cyan,
-            accent_bright: Color::LightCyan,
-            frame: Color::LightBlue,
-            info: Color::LightBlue,
-            ok: Color::Green,
-            ok_bright: Color::LightGreen,
-            warn: Color::Yellow,
-            warn_bright: Color::LightYellow,
-            err: Color::Red,
-            err_bright: Color::LightRed,
-            special: Color::Magenta,
-            special_bright: Color::LightMagenta,
-            text: Color::White,
-            subtle: Color::Gray,
-            muted: Color::Gray,
-            highlight_bg: Color::DarkGray,
-        }
+        preset_catalog()[4]
     }
 
-    /// Looks up a built-in preset by case-insensitive name.
+    /// Looks up a built-in preset by case-insensitive name or alias.
     pub fn from_preset(name: &str) -> Option<Self>
     {
+        let catalog = preset_catalog();
         match name
             .trim()
             .to_ascii_lowercase()
             .as_str()
         {
-            "neon" => Some(Self::neon()),
-            "tokyo" | "tokyonight" | "tokyo-night" => Some(Self::tokyo()),
-            "dracula" => Some(Self::dracula()),
-            "gruvbox" => Some(Self::gruvbox()),
-            "ansi" => Some(Self::ansi()),
+            "neon" => Some(catalog[0]),
+            "tokyo" | "tokyonight" | "tokyo-night" => Some(catalog[1]),
+            "dracula" => Some(catalog[2]),
+            "gruvbox" => Some(catalog[3]),
+            "ansi" => Some(catalog[4]),
             _ => None,
         }
     }

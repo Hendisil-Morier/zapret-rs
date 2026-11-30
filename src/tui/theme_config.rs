@@ -1,15 +1,15 @@
-//! Configurable `zapret-rs` TUI color themes: hex/named parsing and `--theme` resolution.
+//! Configurable `zapret-rs` TUI color themes: TOML override parsing and `--theme` resolution.
 
-/// `ratatui` 24-bit RGB and standard 16-color terminal palette types.
-use ratatui::style::Color;
 /// Deserialization for user theme override TOML files (`theme.toml` fragments and `[theme]`).
 use serde::Deserialize;
 
 /// `~/` path expansion helper for explicit `--theme <path>` files.
 use crate::tools::expand_tilde;
 
-/// Re-exported palette struct and preset catalog so existing `theme_config` callers stay intact.
-pub use crate::tui::theme_presets::{PRESET_NAMES, Theme};
+/// Re-exported palette struct, color parser/formatter, and preset catalog helpers.
+pub use crate::tui::theme_presets::{
+    DEFAULT_THEMES_TOML, PRESET_NAMES, Theme, format_color, parse_color, parse_preset_catalog,
+};
 
 impl Theme
 {
@@ -169,71 +169,6 @@ pub(crate) struct RawThemeFile
     muted: Option<String>,
     /// Override for active header/row highlight background.
     highlight_bg: Option<String>,
-}
-
-/// Canonical ANSI color names mapped cleanly for both parsing and serialization.
-const NAMED_COLORS: &[(&str, Color)] = &[
-    ("black", Color::Black),
-    ("red", Color::Red),
-    ("green", Color::Green),
-    ("yellow", Color::Yellow),
-    ("blue", Color::Blue),
-    ("magenta", Color::Magenta),
-    ("cyan", Color::Cyan),
-    ("gray", Color::Gray),
-    ("dark-gray", Color::DarkGray),
-    ("light-red", Color::LightRed),
-    ("light-green", Color::LightGreen),
-    ("light-yellow", Color::LightYellow),
-    ("light-blue", Color::LightBlue),
-    ("light-magenta", Color::LightMagenta),
-    ("light-cyan", Color::LightCyan),
-    ("white", Color::White),
-];
-
-/// Parses `#RRGGBB` / `RRGGBB` hex colors or standard ANSI color names into a [`Color`].
-pub fn parse_color(spec: &str) -> Result<Color, String>
-{
-    let trimmed = spec.trim();
-    let hex = trimmed
-        .strip_prefix('#')
-        .unwrap_or(trimmed);
-    if hex.len() == 6
-        && hex
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit())
-    {
-        let r = u8::from_str_radix(&hex[0..2], 16).map_err(|_| format!("invalid hex color '{spec}'"))?;
-        let g = u8::from_str_radix(&hex[2..4], 16).map_err(|_| format!("invalid hex color '{spec}'"))?;
-        let b = u8::from_str_radix(&hex[4..6], 16).map_err(|_| format!("invalid hex color '{spec}'"))?;
-        return Ok(Color::Rgb(r, g, b));
-    }
-    let norm = trimmed
-        .to_ascii_lowercase()
-        .replace('_', "-");
-    let canonical = match norm.as_str()
-    {
-        "grey" => "gray",
-        "dark-grey" => "dark-gray",
-        other => other,
-    };
-    NAMED_COLORS
-        .iter()
-        .find_map(|&(name, col)| (name == canonical).then_some(col))
-        .ok_or_else(|| format!("invalid color '{spec}' (use #RRGGBB hex or ANSI color name)"))
-}
-
-/// Formats a [`Color`] back into a `#RRGGBB` hex string or canonical ANSI name.
-pub fn format_color(color: Color) -> String
-{
-    if let Color::Rgb(r, g, b) = color
-    {
-        return format!("#{r:02x}{g:02x}{b:02x}");
-    }
-    NAMED_COLORS
-        .iter()
-        .find_map(|&(name, col)| (col == color).then(|| name.to_owned()))
-        .unwrap_or_else(|| "#ffffff".to_owned())
 }
 
 /// Resolves a CLI `--theme <preset|path>` override into a [`Theme`].
