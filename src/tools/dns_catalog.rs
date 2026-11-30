@@ -99,8 +99,12 @@ pub struct DnsCatalog
     entries: Vec<DnsPresetSpec>,
 }
 
-/// Validates and trims two IPv4 literal strings.
-fn validate_ipv4_pair(id: &str, pair: [String; 2]) -> Result<[String; 2], String>
+/// Validates and trims two literal IP addresses of family `A` (`Ipv4Addr` or `Ipv6Addr`).
+fn validate_ip_pair<A: std::str::FromStr>(
+    id: &str,
+    family: &str,
+    pair: [String; 2],
+) -> Result<[String; 2], String>
 {
     let a = pair[0]
         .trim()
@@ -108,26 +112,10 @@ fn validate_ipv4_pair(id: &str, pair: [String; 2]) -> Result<[String; 2], String
     let b = pair[1]
         .trim()
         .to_owned();
-    a.parse::<Ipv4Addr>()
-        .map_err(|_| format!("DNS preset '{id}' has invalid primary IPv4 '{a}'"))?;
-    b.parse::<Ipv4Addr>()
-        .map_err(|_| format!("DNS preset '{id}' has invalid secondary IPv4 '{b}'"))?;
-    Ok([a, b])
-}
-
-/// Validates and trims two IPv6 literal strings.
-fn validate_ipv6_pair(id: &str, pair: [String; 2]) -> Result<[String; 2], String>
-{
-    let a = pair[0]
-        .trim()
-        .to_owned();
-    let b = pair[1]
-        .trim()
-        .to_owned();
-    a.parse::<Ipv6Addr>()
-        .map_err(|_| format!("DNS preset '{id}' has invalid primary IPv6 '{a}'"))?;
-    b.parse::<Ipv6Addr>()
-        .map_err(|_| format!("DNS preset '{id}' has invalid secondary IPv6 '{b}'"))?;
+    a.parse::<A>()
+        .map_err(|_| format!("DNS preset '{id}' has invalid primary {family} '{a}'"))?;
+    b.parse::<A>()
+        .map_err(|_| format!("DNS preset '{id}' has invalid secondary {family} '{b}'"))?;
     Ok([a, b])
 }
 
@@ -170,7 +158,7 @@ fn merge_preset_entry(
     }
     let ipv4 = match raw.ipv4
     {
-        Some(pair) => validate_ipv4_pair(&canonical, pair)?,
+        Some(pair) => validate_ip_pair::<Ipv4Addr>(&canonical, "IPv4", pair)?,
         None => existing
             .map(|e| {
                 e.ipv4
@@ -180,7 +168,7 @@ fn merge_preset_entry(
     };
     let ipv6 = match raw.ipv6
     {
-        Some(pair) => Some(validate_ipv6_pair(&canonical, pair)?),
+        Some(pair) => Some(validate_ip_pair::<Ipv6Addr>(&canonical, "IPv6", pair)?),
         None => existing.and_then(|e| {
             e.ipv6
                 .clone()

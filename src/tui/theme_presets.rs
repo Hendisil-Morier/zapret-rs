@@ -74,26 +74,52 @@ const NAMED_COLORS: &[(&str, Color)] = &[
     ("white", Color::White),
 ];
 
+/// Builds a [`Theme`] cleanly from ordered 16-slot colors for compile-time fallbacks.
+const fn theme_from_slots(name: &'static str, s: [Color; 16]) -> Theme
+{
+    Theme {
+        name,
+        accent: s[0],
+        accent_bright: s[1],
+        frame: s[2],
+        info: s[3],
+        ok: s[4],
+        ok_bright: s[5],
+        warn: s[6],
+        warn_bright: s[7],
+        err: s[8],
+        err_bright: s[9],
+        special: s[10],
+        special_bright: s[11],
+        text: s[12],
+        subtle: s[13],
+        muted: s[14],
+        highlight_bg: s[15],
+    }
+}
+
 /// Compile-time 16-color safety fallback used only if embedded `config/themes.toml` fails parsing.
-const ANSI_SAFETY_THEME: Theme = Theme {
-    name: "ansi",
-    accent: Color::Cyan,
-    accent_bright: Color::LightCyan,
-    frame: Color::LightBlue,
-    info: Color::LightBlue,
-    ok: Color::Green,
-    ok_bright: Color::LightGreen,
-    warn: Color::Yellow,
-    warn_bright: Color::LightYellow,
-    err: Color::Red,
-    err_bright: Color::LightRed,
-    special: Color::Magenta,
-    special_bright: Color::LightMagenta,
-    text: Color::White,
-    subtle: Color::Gray,
-    muted: Color::Gray,
-    highlight_bg: Color::DarkGray,
-};
+const ANSI_SAFETY_THEME: Theme = theme_from_slots(
+    "ansi",
+    [
+        Color::Cyan,
+        Color::LightCyan,
+        Color::LightBlue,
+        Color::LightBlue,
+        Color::Green,
+        Color::LightGreen,
+        Color::Yellow,
+        Color::LightYellow,
+        Color::Red,
+        Color::LightRed,
+        Color::Magenta,
+        Color::LightMagenta,
+        Color::White,
+        Color::Gray,
+        Color::Gray,
+        Color::DarkGray,
+    ],
+);
 
 /// Parses `#RRGGBB` / `RRGGBB` hex colors or standard ANSI color names into a [`Color`].
 pub fn parse_color(spec: &str) -> Result<Color, String>
