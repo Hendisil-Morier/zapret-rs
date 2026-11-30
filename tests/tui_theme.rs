@@ -380,3 +380,19 @@ fn tab_cycles_panel_focus_within_tabs_and_scrolls_logs_results_and_nft_preview()
 
     verify_config_and_hostlist_tab_focus(&mut state);
 }
+
+#[test]
+fn embedded_themes_toml_catalog_loads_all_presets_and_aliases()
+{
+    use zapret_rs::tui::theme_config::{DEFAULT_THEMES_TOML, PRESET_NAMES, parse_preset_catalog};
+
+    let parsed = parse_preset_catalog(DEFAULT_THEMES_TOML).expect("config/themes.toml must parse cleanly");
+    assert_eq!(parsed.len(), PRESET_NAMES.len());
+    assert_eq!(parsed[0], Theme::neon());
+    assert_eq!(parsed[4], Theme::ansi());
+    assert_ne!(Theme::neon(), Theme::ansi());
+    assert_ne!(Theme::tokyo(), Theme::gruvbox());
+    assert_eq!(Theme::from_preset("TokyoNight"), Some(Theme::tokyo()));
+    assert_eq!(Theme::from_preset("neon").map(Theme::next_preset), Some(Theme::tokyo()));
+    assert_eq!(Theme::from_preset("ansi").map(Theme::next_preset), Some(Theme::neon()));
+}

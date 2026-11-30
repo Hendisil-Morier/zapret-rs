@@ -4,6 +4,8 @@
 pub mod catalog;
 /// Strategy candidate expansion rules and fooling matrix helpers.
 pub(crate) mod catalog_rules;
+/// Compiled strategy catalog rule tables loaded from `config/strategies.toml`.
+pub mod catalog_toml;
 /// Shared CLI runner powering both `nfqws2 --strat-finder` and the standalone `strat_finder` binary.
 pub mod cli;
 /// Strategy CLI summary and JSON report formatters.
@@ -36,6 +38,8 @@ pub mod worker;
 
 /// Public API re-exports for `strat_finder` strategy catalog expansion.
 pub use catalog::{IpFamily, ProbeProtocol, ScanLevel, StrategySpec, build_catalog};
+/// Public API re-exports for compiled `config/strategies.toml` catalog tables.
+pub use catalog_toml::{DEFAULT_STRATEGIES_TOML, StrategyRulesCatalog};
 /// Public API re-exports for `strat_finder` CLI entry point and `nfqws2 --strat-finder` dispatch.
 pub use cli::{
     DEFAULT_STRAT_QNUM, StratFinderCli, extract_strat_finder_args, run_strat_finder, run_strat_finder_cli,

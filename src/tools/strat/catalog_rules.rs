@@ -1,4 +1,4 @@
-//! Strategy catalog expansion helpers ported from `zapret2/blockcheck2.d/standard/*.sh`.
+//! Strategy catalog expansion helpers backed by compiled `config/strategies.toml` rule tables.
 
 /// Ordered parameter map and deduplication set used during catalog expansion.
 use std::collections::{BTreeMap, HashSet};
@@ -7,25 +7,8 @@ use std::collections::{BTreeMap, HashSet};
 use crate::config::{DesyncAction, L7Payload, PacketPos, PacketPosMode, PacketRange};
 /// Strategy domain enums and specification model populated during expansion.
 use crate::tools::strat::catalog::{IpFamily, ProbeProtocol, ScanLevel, StrategySpec};
-
-/// TCP foolings valid on both IPv4 and IPv6 (`FOOLINGS46_TCP` in `def.inc`).
-const TCP_FOOLINGS_46: &[&str] = &[
-    "badsum",
-    "tcp_md5",
-    "tcp_seq=-3000",
-    "tcp_seq=1000000",
-    "tcp_ack=-66000:tcp_ts_up",
-    "tcp_ts=-1000",
-    "tcp_flags_unset=ACK",
-    "tcp_flags_set=SYN",
-];
-
-/// Compact high-yield TCP foolings tested in [`ScanLevel::Quick`].
-const TCP_FOOLINGS_QUICK: &[&str] = &["badsum", "tcp_md5", "tcp_seq=-3000"];
-
-/// Additional IPv6 extension-header foolings (`FOOLINGS6_TCP` in `def.inc`).
-const IPV6_FOOLINGS: &[&str] =
-    &["ip6_hopbyhop", "ip6_hopbyhop:ip6_hopbyhop2", "ip6_destopt", "ip6_routing", "ip6_ah"];
+/// Compiled strategy rule tables and level-selection helper parsed from `config/strategies.toml`.
+use crate::tools::strat::catalog_toml::{StrategyRulesCatalog, select_by_level};
 
 /// Stateful helper accumulating deduplicated [`StrategySpec`] items for one `(proto, ipv)`.
 struct CatalogBuilder
@@ -110,34 +93,83 @@ fn make_fooled_action(func: &str, payload: L7Payload, args: &[(&str, &str)], foo
     act
 }
 
-/// Returns the list of TCP fooling strings expanded for `level` and `ipv`.
-fn tcp_foolings(level: ScanLevel, ipv: IpFamily) -> Vec<&'static str>
+/// Returns the list of TCP fooling strings expanded for `level` and `ipv` from `rules`.
+fn tcp_foolings(rules: &StrategyRulesCatalog, level: ScanLevel, ipv: IpFamily) -> Vec<&str>
 {
-    let mut out: Vec<&'static str> = match level
+    let src = match level
     {
-        ScanLevel::Quick => TCP_FOOLINGS_QUICK.to_vec(),
-        ScanLevel::Standard | ScanLevel::Force => TCP_FOOLINGS_46.to_vec(),
+        ScanLevel::Quick =>
+        {
+            &rules
+                .foolings
+                .tcp_quick
+        }
+        ScanLevel::Standard | ScanLevel::Force =>
+        {
+            &rules
+                .foolings
+                .tcp_46
+        }
     };
+    let mut out: Vec<&str> = src
+        .iter()
+        .map(String::as_str)
+        .collect();
     if ipv == IpFamily::V6
     {
-        out.extend_from_slice(if level == ScanLevel::Quick { &IPV6_FOOLINGS[..2] } else { IPV6_FOOLINGS });
+        let ipv6_slice = if level == ScanLevel::Quick
+            && rules
+                .foolings
+                .ipv6
+                .len()
+                >= 2
+        {
+            &rules
+                .foolings
+                .ipv6[..2]
+        }
+        else
+        {
+            &rules
+                .foolings
+                .ipv6
+        };
+        out.extend(
+            ipv6_slice
+                .iter()
+                .map(String::as_str),
+        );
     }
     out
 }
 
-/// Appends HTTP-specific basic header-case and EOL strategies (`10-http-basic.sh`).
-fn add_http_basic(b: &mut CatalogBuilder)
+/// Appends HTTP-specific basic header-case and EOL strategies from `rules.http_basic`.
+fn add_http_basic(b: &mut CatalogBuilder, rules: &StrategyRulesCatalog)
 {
     let p = L7Payload::HttpReq;
-    b.add("basic", 10, "http_hostcase", vec![make_action("http_hostcase", p, &[])]);
-    b.add("basic", 10, "http_hostcase_spell", vec![make_action("http_hostcase", p, &[("spell", "hoSt")])]);
-    b.add("basic", 10, "http_domcase", vec![make_action("http_domcase", p, &[])]);
-    b.add("basic", 12, "http_methodeol", vec![make_action("http_methodeol", p, &[])]);
-    b.add("basic", 12, "http_unixeol", vec![make_action("http_unixeol", p, &[])]);
+    for entry in &rules.http_basic
+    {
+        b.add(
+            "basic",
+            entry.weight,
+            &entry.suffix,
+            vec![DesyncAction {
+                func: entry
+                    .func
+                    .clone(),
+                payload_mask: p.bit(),
+                in_range: PacketRange::NEVER,
+                out_range: PacketRange::ALWAYS,
+                args: entry
+                    .args
+                    .clone(),
+            }],
+        );
+    }
 }
 
 /// Appends TCP split, disorder, seqovl, OOB, and syndata strategies.
-fn add_tcp_split_strategies(b: &mut CatalogBuilder, level: ScanLevel)
+fn add_tcp_split_strategies(b: &mut CatalogBuilder, rules: &StrategyRulesCatalog, level: ScanLevel)
 {
     let (proto, payload, blob) = (
         b.proto,
@@ -146,25 +178,16 @@ fn add_tcp_split_strategies(b: &mut CatalogBuilder, level: ScanLevel)
         b.proto
             .default_fake_blob(),
     );
-    let split_positions: &[&str] = match (proto, level)
+    let tcp = &rules.tcp;
+    let split_positions: &[String] = match proto
     {
-        (ProbeProtocol::Http, ScanLevel::Quick) => &["method+2", "midsld"],
-        (ProbeProtocol::Http, _) => &["method+2", "midsld", "method+2,midsld"],
-        (_, ScanLevel::Quick) => &["1", "midsld", "sniext+1"],
-        (_, ScanLevel::Standard) => &["2", "1", "sniext+1", "host+1", "midsld", "1,midsld"],
-        (_, ScanLevel::Force) => &[
-            "2",
-            "1",
-            "sniext+1",
-            "sniext+4",
-            "host+1",
-            "midsld",
-            "1,midsld",
-            "1,midsld,1220",
-            "1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1",
-        ],
+        ProbeProtocol::Http =>
+        {
+            select_by_level(level, &tcp.split_http_quick, &tcp.split_http_extended, &tcp.split_http_extended)
+        }
+        _ => select_by_level(level, &tcp.split_tls_quick, &tcp.split_tls_standard, &tcp.split_tls_force),
     };
-    for &pos in split_positions
+    for pos in split_positions
     {
         b.add(
             "multisplit",
@@ -181,8 +204,8 @@ fn add_tcp_split_strategies(b: &mut CatalogBuilder, level: ScanLevel)
     }
     if proto == ProbeProtocol::Tls12 && level != ScanLevel::Quick
     {
-        let ws = make_action("wssize", L7Payload::All, &[("wsize", "1"), ("scale", "6")]);
-        for &pos in &["1", "midsld"]
+        let ws = make_action("wssize", L7Payload::All, &[("wsize", "1"), ("scale", &tcp.wssize_scale)]);
+        for pos in &tcp.wssize_positions
         {
             b.add(
                 "multisplit",
@@ -192,7 +215,7 @@ fn add_tcp_split_strategies(b: &mut CatalogBuilder, level: ScanLevel)
             );
         }
     }
-    let seqovl_pos = if proto == ProbeProtocol::Http { "method+2" } else { "10,midsld" };
+    let seqovl_pos = if proto == ProbeProtocol::Http { &tcp.http_seqovl_pos } else { &tcp.tls_seqovl_pos };
     b.add(
         "seqovl",
         35,
@@ -233,7 +256,7 @@ fn add_tcp_split_strategies(b: &mut CatalogBuilder, level: ScanLevel)
 }
 
 /// Appends TTL, auto-TTL, fooled fake, and TLS-modified fake TCP strategies.
-fn add_tcp_fake_strategies(b: &mut CatalogBuilder, level: ScanLevel)
+fn add_tcp_fake_strategies(b: &mut CatalogBuilder, rules: &StrategyRulesCatalog, level: ScanLevel)
 {
     let (proto, ipv, payload, blob) = (
         b.proto,
@@ -243,13 +266,8 @@ fn add_tcp_fake_strategies(b: &mut CatalogBuilder, level: ScanLevel)
         b.proto
             .default_fake_blob(),
     );
-    let ttls: &[u8] = match level
-    {
-        ScanLevel::Quick => &[3, 5, 7],
-        ScanLevel::Standard => &[2, 4, 6, 8, 10],
-        ScanLevel::Force => &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-    };
-    for &ttl in ttls
+    let tcp = &rules.tcp;
+    for &ttl in select_by_level(level, &tcp.ttl_quick, &tcp.ttl_standard, &tcp.ttl_force)
     {
         let ttl_s = ttl.to_string();
         b.add(
@@ -259,13 +277,7 @@ fn add_tcp_fake_strategies(b: &mut CatalogBuilder, level: ScanLevel)
             vec![make_action("fake", payload, &[("blob", blob), (ipv.ttl_key(), &ttl_s)])],
         );
     }
-    let attls: &[u8] = match level
-    {
-        ScanLevel::Quick => &[2],
-        ScanLevel::Standard => &[1, 2, 3],
-        ScanLevel::Force => &[1, 2, 3, 4, 5],
-    };
-    for &d in attls
+    for &d in select_by_level(level, &tcp.autottl_quick, &tcp.autottl_standard, &tcp.autottl_force)
     {
         let spec = format!("-{d},3-20");
         b.add(
@@ -275,7 +287,7 @@ fn add_tcp_fake_strategies(b: &mut CatalogBuilder, level: ScanLevel)
             vec![make_action("fake", payload, &[("blob", blob), (ipv.autottl_key(), &spec)])],
         );
     }
-    for fooling in tcp_foolings(level, ipv)
+    for fooling in tcp_foolings(rules, level, ipv)
     {
         b.add(
             "fake",
@@ -301,7 +313,7 @@ fn add_tcp_fake_strategies(b: &mut CatalogBuilder, level: ScanLevel)
 }
 
 /// Appends fakedsplit, fakeddisorder, hostfakesplit, tcpseg, and combined fake+split TCP strategies.
-fn add_tcp_combo_strategies(b: &mut CatalogBuilder, level: ScanLevel)
+fn add_tcp_combo_strategies(b: &mut CatalogBuilder, rules: &StrategyRulesCatalog, level: ScanLevel)
 {
     let (proto, ipv, payload, blob) = (
         b.proto,
@@ -313,8 +325,19 @@ fn add_tcp_combo_strategies(b: &mut CatalogBuilder, level: ScanLevel)
     );
     if level != ScanLevel::Quick
     {
-        let combo_foolings =
-            if level == ScanLevel::Force { tcp_foolings(level, ipv) } else { vec!["badsum", "tcp_md5"] };
+        let combo_foolings = if level == ScanLevel::Force
+        {
+            tcp_foolings(rules, level, ipv)
+        }
+        else
+        {
+            rules
+                .foolings
+                .combo_standard
+                .iter()
+                .map(String::as_str)
+                .collect()
+        };
         for fooling in &combo_foolings
         {
             b.add(
@@ -339,7 +362,9 @@ fn add_tcp_combo_strategies(b: &mut CatalogBuilder, level: ScanLevel)
     }
     if level == ScanLevel::Force
     {
-        for &rep in &["1", "20", "100"]
+        for rep in &rules
+            .tcp
+            .tcpseg_repeats_force
         {
             let pos = if proto == ProbeProtocol::Http { "0,method+2" } else { "0,1" };
             b.add(
@@ -349,7 +374,9 @@ fn add_tcp_combo_strategies(b: &mut CatalogBuilder, level: ScanLevel)
                 vec![make_action("tcpseg", payload, &[("pos", pos), ("ip_id", "rnd"), ("repeats", rep)])],
             );
         }
-        for fooling in &["badsum", "tcp_md5", "tcp_seq=-3000"]
+        for fooling in &rules
+            .foolings
+            .combo_multi
         {
             let fk = make_fooled_action("fake", payload, &[("blob", blob)], fooling);
             b.add(
@@ -369,24 +396,19 @@ fn add_tcp_combo_strategies(b: &mut CatalogBuilder, level: ScanLevel)
 }
 
 /// Appends TCP split, disorder, seqovl, OOB, syndata, fake, faked, hostfake, and combo strategies.
-fn add_tcp_strategies(b: &mut CatalogBuilder, level: ScanLevel)
+fn add_tcp_strategies(b: &mut CatalogBuilder, rules: &StrategyRulesCatalog, level: ScanLevel)
 {
-    add_tcp_split_strategies(b, level);
-    add_tcp_fake_strategies(b, level);
-    add_tcp_combo_strategies(b, level);
+    add_tcp_split_strategies(b, rules, level);
+    add_tcp_fake_strategies(b, rules, level);
+    add_tcp_combo_strategies(b, rules, level);
 }
 
 /// Appends QUIC/HTTP3 UDP fake, IPv6 extension header, and IP fragmentation strategies (`90-quic.sh`).
-fn add_quic_strategies(b: &mut CatalogBuilder, level: ScanLevel)
+fn add_quic_strategies(b: &mut CatalogBuilder, rules: &StrategyRulesCatalog, level: ScanLevel)
 {
     let (p, blob) = (L7Payload::QuicInitial, ProbeProtocol::Http3.default_fake_blob());
-    let repeats: &[&str] = match level
-    {
-        ScanLevel::Quick => &["1", "5"],
-        ScanLevel::Standard => &["1", "2", "5", "10"],
-        ScanLevel::Force => &["1", "2", "5", "10", "20"],
-    };
-    for &rep in repeats
+    let quic = &rules.quic;
+    for rep in select_by_level(level, &quic.repeats_quick, &quic.repeats_standard, &quic.repeats_force)
     {
         b.add(
             "quic",
@@ -397,7 +419,9 @@ fn add_quic_strategies(b: &mut CatalogBuilder, level: ScanLevel)
     }
     if b.ipv == IpFamily::V6
     {
-        for &fool in &["ip6_hopbyhop", "ip6_destopt", "ip6_hopbyhop:ip6_destopt"]
+        for fool in &rules
+            .foolings
+            .quic_ipv6
         {
             b.add(
                 "quic",
@@ -407,8 +431,7 @@ fn add_quic_strategies(b: &mut CatalogBuilder, level: ScanLevel)
             );
         }
     }
-    let frags: &[&str] = if level == ScanLevel::Quick { &["8", "32"] } else { &["8", "16", "32", "64"] };
-    for &pos in frags
+    for pos in select_by_level(level, &quic.ipfrag_quick, &quic.ipfrag_extended, &quic.ipfrag_extended)
     {
         let send = make_action("send", p, &[("ipfrag", ""), ("ipfrag_pos_udp", pos)]);
         let drop = make_action("drop", p, &[]);
@@ -432,16 +455,17 @@ pub(super) fn build_catalog_entries(
     ipv: IpFamily,
 ) -> Vec<StrategySpec>
 {
+    let rules = StrategyRulesCatalog::embedded();
     let mut builder = CatalogBuilder::new(proto, ipv);
     match proto
     {
         ProbeProtocol::Http =>
         {
-            add_http_basic(&mut builder);
-            add_tcp_strategies(&mut builder, level);
+            add_http_basic(&mut builder, rules);
+            add_tcp_strategies(&mut builder, rules, level);
         }
-        ProbeProtocol::Tls12 | ProbeProtocol::Tls13 => add_tcp_strategies(&mut builder, level),
-        ProbeProtocol::Http3 => add_quic_strategies(&mut builder, level),
+        ProbeProtocol::Tls12 | ProbeProtocol::Tls13 => add_tcp_strategies(&mut builder, rules, level),
+        ProbeProtocol::Http3 => add_quic_strategies(&mut builder, rules, level),
     }
     builder
         .out

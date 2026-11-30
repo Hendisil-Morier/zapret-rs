@@ -12,13 +12,15 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 /// Headless terminal backend verifying dynamic hint labels in footer and `?` help modal.
 use ratatui::{Terminal, backend::TestBackend};
 
+/// Default hints settings verified against compiled `config/config.toml`.
+use zapret_rs::tui::HintsPrefs;
 /// Centralized app config parser, serializer, and startup resolver under test.
 use zapret_rs::tui::app_config::{
-    StartupConfigRequest, ensure_default_app_config_file, is_centralized_app_config, parse_app_config_str,
-    render_app_config_toml, resolve_startup_app_config,
+    DEFAULT_APP_CONFIG_TOML, FinderPrefs, StartupConfigRequest, ensure_default_app_config_file,
+    is_centralized_app_config, parse_app_config_str, render_app_config_toml, resolve_startup_app_config,
 };
 /// Shared TUI state, action enum, keybind types, and headless frame renderer.
-use zapret_rs::tui::{ActiveTab, AppAction, AppState, KeyBind, KeyList, draw_app};
+use zapret_rs::tui::{ActiveTab, AppAction, AppState, KeyBind, KeyList, Keybinds, Theme, draw_app};
 
 /// Builds an unmodified [`KeyEvent`] for `code`.
 fn key(code: KeyCode) -> KeyEvent
@@ -450,6 +452,21 @@ fn first_run_auto_generates_config_toml_and_imports_sibling_theme()
     );
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// Verifies compiled `config/config.toml` parses cleanly and matches built-in Rust defaults.
+#[test]
+fn embedded_default_config_toml_parses_and_matches_struct_defaults()
+{
+    let (parsed, has_theme) =
+        parse_app_config_str(DEFAULT_APP_CONFIG_TOML, PathBuf::from("config.toml"), None)
+            .expect("config/config.toml must parse cleanly");
+    assert!(has_theme);
+    assert!(!parsed.no_nft);
+    assert_eq!(parsed.finder, FinderPrefs::default());
+    assert_eq!(parsed.hints, HintsPrefs::default());
+    assert_eq!(parsed.theme, Theme::neon());
+    assert_eq!(parsed.keybinds, Keybinds::default());
 }
 
 /// Extension trait helping tests build expected [`KeyList`] assertions concisely.

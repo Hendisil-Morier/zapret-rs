@@ -1,0 +1,87 @@
+# Strategy finder (`strat_finder`) candidate rules and fooling tables (`config/strategies.toml`).
+#
+# Defines deterministic protocol sweeps compiled into `zapret-rs` in priority order.
+
+[foolings]
+tcp_46 = [
+    "badsum",
+    "tcp_md5",
+    "tcp_seq=-3000",
+    "tcp_seq=1000000",
+    "tcp_ack=-66000:tcp_ts_up",
+    "tcp_ts=-1000",
+    "tcp_flags_unset=ACK",
+    "tcp_flags_set=SYN",
+]
+tcp_quick = ["badsum", "tcp_md5", "tcp_seq=-3000"]
+ipv6 = [
+    "ip6_hopbyhop",
+    "ip6_hopbyhop:ip6_hopbyhop2",
+    "ip6_destopt",
+    "ip6_routing",
+    "ip6_ah",
+]
+combo_standard = ["badsum", "tcp_md5"]
+combo_multi = ["badsum", "tcp_md5", "tcp_seq=-3000"]
+quic_ipv6 = ["ip6_hopbyhop", "ip6_destopt", "ip6_hopbyhop:ip6_destopt"]
+
+[[http_basic]]
+suffix = "http_hostcase"
+weight = 10
+func = "http_hostcase"
+
+[[http_basic]]
+suffix = "http_hostcase_spell"
+weight = 10
+func = "http_hostcase"
+args = { spell = "hoSt" }
+
+[[http_basic]]
+suffix = "http_domcase"
+weight = 10
+func = "http_domcase"
+
+[[http_basic]]
+suffix = "http_methodeol"
+weight = 12
+func = "http_methodeol"
+
+[[http_basic]]
+suffix = "http_unixeol"
+weight = 12
+func = "http_unixeol"
+
+[tcp]
+http_seqovl_pos = "method+2"
+tls_seqovl_pos = "10,midsld"
+wssize_positions = ["1", "midsld"]
+wssize_scale = "6"
+split_http_quick = ["method+2", "midsld"]
+split_http_extended = ["method+2", "midsld", "method+2,midsld"]
+split_tls_quick = ["1", "midsld", "sniext+1"]
+split_tls_standard = ["2", "1", "sniext+1", "host+1", "midsld", "1,midsld"]
+split_tls_force = [
+    "2",
+    "1",
+    "sniext+1",
+    "sniext+4",
+    "host+1",
+    "midsld",
+    "1,midsld",
+    "1,midsld,1220",
+    "1,sniext+1,host+1,midsld-2,midsld,midsld+2,endhost-1",
+]
+ttl_quick = [3, 5, 7]
+ttl_standard = [2, 4, 6, 8, 10]
+ttl_force = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+autottl_quick = [2]
+autottl_standard = [1, 2, 3]
+autottl_force = [1, 2, 3, 4, 5]
+tcpseg_repeats_force = ["1", "20", "100"]
+
+[quic]
+repeats_quick = ["1", "5"]
+repeats_standard = ["1", "2", "5", "10"]
+repeats_force = ["1", "2", "5", "10", "20"]
+ipfrag_quick = ["8", "32"]
+ipfrag_extended = ["8", "16", "32", "64"]

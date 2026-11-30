@@ -568,3 +568,24 @@ fn control_socket_and_sample_rate_parse_from_toml_and_cli()
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Verifies documented starter `config/nfqws2.example.toml` parses cleanly through [`AppConfig`].
+#[test]
+fn starter_nfqws2_example_parses_cleanly()
+{
+    let raw = include_str!("../config/nfqws2.example.toml");
+    let cfg = AppConfig::from_toml_str(raw, None).expect("config/nfqws2.example.toml parses cleanly");
+    assert_eq!(cfg.qnum, 200);
+    assert_eq!(
+        cfg.profiles
+            .len(),
+        3
+    );
+    assert_eq!(
+        cfg.profiles[0]
+            .name
+            .as_deref(),
+        Some("https-tls")
+    );
+    assert_eq!(cfg.profiles[0].filter_l7, L7Proto::Tls.bit());
+}

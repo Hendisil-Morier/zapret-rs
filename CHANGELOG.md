@@ -4,7 +4,11 @@ All notable changes to `zapret-rs` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.5.0] - 2026-11-30
+
+### Added
+
+- **Embedded `config/` Default & Example TOML Catalogs (`config/*.toml`):** Backed TUI startup fallback defaults with compiled [`config/config.toml`](config/config.toml) (`DEFAULT_APP_CONFIG_TOML`), added schema-validated [`config/nfqws2.example.toml`](config/nfqws2.example.toml) as a starter daemon profile, externalized built-in 16-slot palettes into [`config/themes.toml`](config/themes.toml) ([theme_presets.rs](src/tui/theme_presets.rs)), externalized Strategy Finder foolings and candidate tables into [`config/strategies.toml`](config/strategies.toml) ([catalog_toml.rs](src/tools/strat/catalog_toml.rs)), and externalized OS DNS/DoH resolver presets into [`config/dns.toml`](config/dns.toml) with optional `~/.config/zapret-rs/dns.toml` partial overrides and custom resolvers ([dns_catalog.rs](src/tools/dns_catalog.rs)).
 
 ### Fixed
 

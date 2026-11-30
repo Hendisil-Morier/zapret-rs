@@ -146,3 +146,68 @@ fn multicall_routes_dns_subcommand()
     assert_eq!(args.len(), 2);
     assert_eq!(args[1], "status");
 }
+
+#[test]
+fn dns_toml_catalog_loads_embedded_and_supports_partial_user_overlay()
+{
+    use std::fs;
+    use zapret_rs::tools::{DEFAULT_DNS_TOML, DnsCatalog};
+
+    let embedded = DnsCatalog::parse_str(DEFAULT_DNS_TOML).expect("config/dns.toml must parse cleanly");
+    assert_eq!(
+        embedded
+            .entries()
+            .len(),
+        4
+    );
+    assert_eq!(
+        embedded
+            .find("cf")
+            .map(|e| e
+                .id
+                .as_str()),
+        Some("cloudflare")
+    );
+
+    let dir = std::env::temp_dir().join(format!("zapret-rs-dns-overlay-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create temp dir");
+    let custom_path = dir.join("dns.toml");
+    fs::write(
+        &custom_path,
+        "\
+[presets.cloudflare]
+label = \"Cloudflare Family (Malware)\"
+ipv4 = [\"1.1.1.2\", \"1.0.0.2\"]
+
+[presets.nextdns]
+label = \"NextDNS\"
+aliases = [\"next\"]
+ipv4 = [\"45.90.28.0\", \"45.90.30.0\"]
+doh = \"https://dns.nextdns.io\"
+",
+    )
+    .expect("write custom dns.toml");
+
+    let (merged, warn) = DnsCatalog::load_with_override(Some(&custom_path));
+    assert!(warn.is_none(), "unexpected overlay warning: {warn:?}");
+    let cf = merged
+        .get("cloudflare")
+        .expect("cloudflare present");
+    assert_eq!(cf.label, "Cloudflare Family (Malware)");
+    assert_eq!(cf.ipv4_servers(), ("1.1.1.2", "1.0.0.2"));
+    assert_eq!(cf.doh_template(), Some("https://cloudflare-dns.com/dns-query"));
+
+    let next = merged
+        .find("NEXT")
+        .expect("custom entry resolves via alias");
+    assert_eq!(next.id, "nextdns");
+    assert_eq!(next.ipv6_servers(), None);
+
+    fs::write(&custom_path, "[presets.bad]\nipv4 = [\"not-an-ip\", \"1.1.1.1\"]\n").expect("write bad dns");
+    let (fallback, warn_bad) = DnsCatalog::load_with_override(Some(&custom_path));
+    assert!(warn_bad.is_some());
+    assert_eq!(fallback, embedded);
+
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -8,6 +8,9 @@ use std::fs;
 /// Subprocess execution for `netsh`/`ipconfig` (Windows) and `resolvectl` (Linux).
 use std::process::{Command, ExitCode, Stdio};
 
+/// Compiled-in and optional user-overlaid DNS/DoH preset catalog helpers.
+use crate::tools::dns_catalog::{DnsCatalog, DnsPresetSpec};
+
 /// Built-in DNS / encrypted DNS presets selectable from CLI or Tab 5 (`Status`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DnsPreset
@@ -29,17 +32,19 @@ impl DnsPreset
     /// Ordered preset list cycled by `[n]` on Tab 5 (`Status`).
     pub const ALL: [Self; 5] = [Self::Cloudflare, Self::Google, Self::Quad9, Self::AdGuard, Self::Auto];
 
-    /// Human-readable preset display name.
-    pub const fn label(self) -> &'static str
+    /// Human-readable preset display name sourced from `config/dns.toml`.
+    pub fn label(self) -> &'static str
     {
-        match self
+        if self == Self::Auto
         {
-            Self::Cloudflare => "Cloudflare (1.1.1.1, DoH)",
-            Self::Google => "Google (8.8.8.8, DoH)",
-            Self::Quad9 => "Quad9 (9.9.9.9, DoH)",
-            Self::AdGuard => "AdGuard (94.140.14.14, DoH)",
-            Self::Auto => "Automatic (DHCP)",
+            return "Automatic (DHCP)";
         }
+        DnsCatalog::embedded()
+            .get(self.cli_name())
+            .map_or("Automatic (DHCP)", |spec| {
+                spec.label
+                    .as_str()
+            })
     }
 
     /// Lowercase CLI token accepted by `zapret-rs dns <preset>`.
@@ -55,60 +60,63 @@ impl DnsPreset
         }
     }
 
-    /// Parses a preset name case-insensitively (`cloudflare`, `google`, `quad9`, `adguard`, `auto`).
+    /// Parses a built-in preset name or alias case-insensitively (`cloudflare`, `google`, `quad9`, `adguard`, `auto`).
     pub fn from_name(raw: &str) -> Option<Self>
     {
-        match raw
+        let norm = raw
             .trim()
-            .to_ascii_lowercase()
+            .to_ascii_lowercase();
+        if matches!(norm.as_str(), "auto" | "dhcp" | "reset" | "default")
+        {
+            return Some(Self::Auto);
+        }
+        let found = DnsCatalog::embedded().find(&norm)?;
+        match found
+            .id
             .as_str()
         {
-            "cloudflare" | "cf" | "1.1.1.1" => Some(Self::Cloudflare),
-            "google" | "8.8.8.8" => Some(Self::Google),
-            "quad9" | "9.9.9.9" => Some(Self::Quad9),
+            "cloudflare" => Some(Self::Cloudflare),
+            "google" => Some(Self::Google),
+            "quad9" => Some(Self::Quad9),
             "adguard" => Some(Self::AdGuard),
-            "auto" | "dhcp" | "reset" | "default" => Some(Self::Auto),
             _ => None,
         }
     }
 
-    /// Returns `(primary, secondary)` IPv4 DNS servers, or `None` for [`DnsPreset::Auto`].
-    pub const fn ipv4_servers(self) -> Option<(&'static str, &'static str)>
+    /// Returns `(primary, secondary)` IPv4 DNS servers from `config/dns.toml`, or `None` for [`DnsPreset::Auto`].
+    pub fn ipv4_servers(self) -> Option<(&'static str, &'static str)>
     {
-        match self
+        if self == Self::Auto
         {
-            Self::Cloudflare => Some(("1.1.1.1", "1.0.0.1")),
-            Self::Google => Some(("8.8.8.8", "8.8.4.4")),
-            Self::Quad9 => Some(("9.9.9.9", "149.112.112.112")),
-            Self::AdGuard => Some(("94.140.14.14", "94.140.15.15")),
-            Self::Auto => None,
+            return None;
         }
+        DnsCatalog::embedded()
+            .get(self.cli_name())
+            .map(DnsPresetSpec::ipv4_servers)
     }
 
-    /// Returns `(primary, secondary)` IPv6 DNS servers, or `None` for [`DnsPreset::Auto`].
-    pub const fn ipv6_servers(self) -> Option<(&'static str, &'static str)>
+    /// Returns `(primary, secondary)` IPv6 DNS servers from `config/dns.toml`, or `None` for [`DnsPreset::Auto`].
+    pub fn ipv6_servers(self) -> Option<(&'static str, &'static str)>
     {
-        match self
+        if self == Self::Auto
         {
-            Self::Cloudflare => Some(("2606:4700:4700::1111", "2606:4700:4700::1001")),
-            Self::Google => Some(("2001:4860:4860::8888", "2001:4860:4860::8844")),
-            Self::Quad9 => Some(("2620:fe::fe", "2620:fe::9")),
-            Self::AdGuard => Some(("2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff")),
-            Self::Auto => None,
+            return None;
         }
+        DnsCatalog::embedded()
+            .get(self.cli_name())
+            .and_then(DnsPresetSpec::ipv6_servers)
     }
 
-    /// Returns the DNS-over-HTTPS URI template used on Windows 11, or `None` for [`DnsPreset::Auto`].
-    pub const fn doh_template(self) -> Option<&'static str>
+    /// Returns the DNS-over-HTTPS URI template from `config/dns.toml`, or `None` for [`DnsPreset::Auto`].
+    pub fn doh_template(self) -> Option<&'static str>
     {
-        match self
+        if self == Self::Auto
         {
-            Self::Cloudflare => Some("https://cloudflare-dns.com/dns-query"),
-            Self::Google => Some("https://dns.google/dns-query"),
-            Self::Quad9 => Some("https://dns.quad9.net/dns-query"),
-            Self::AdGuard => Some("https://dns.adguard-dns.com/dns-query"),
-            Self::Auto => None,
+            return None;
         }
+        DnsCatalog::embedded()
+            .get(self.cli_name())
+            .and_then(DnsPresetSpec::doh_template)
     }
 
     /// Advances to the next preset cyclically.
@@ -398,22 +406,59 @@ fn detect_windows_dns_status() -> DnsStatus
     DnsStatus { interface: iface, servers, encryption }
 }
 
-/// Applies `preset` to the active OS network interface(s).
-pub fn apply_dns_preset(preset: DnsPreset) -> Result<String, String>
+/// Normalized server/DoH target shared between built-in [`DnsPreset`] and custom [`DnsPresetSpec`].
+struct DnsTarget<'a>
+{
+    /// Human-readable display label reported after applying settings.
+    label: &'a str,
+    /// Optional IPv4 `(primary, secondary)` server pair (`None` restores DHCP).
+    ipv4: Option<(&'a str, &'a str)>,
+    /// Optional IPv6 `(primary, secondary)` server pair used on Windows adapters.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    ipv6: Option<(&'a str, &'a str)>,
+    /// Optional `https://` DoH template URI registered on Windows 11.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    doh: Option<&'a str>,
+}
+
+/// Applies `target` to active OS network interfaces.
+fn apply_dns_target(target: &DnsTarget<'_>) -> Result<String, String>
 {
     #[cfg(windows)]
     {
-        apply_windows_dns(preset)
+        apply_windows_dns(target)
     }
     #[cfg(target_os = "linux")]
     {
-        apply_linux_dns(preset)
+        apply_linux_dns(target)
     }
     #[cfg(not(any(target_os = "linux", windows)))]
     {
-        let _ = preset;
+        let _ = target;
         Err("OS DNS management is only supported on Linux and Windows".to_owned())
     }
+}
+
+/// Applies `preset` to the active OS network interface(s).
+pub fn apply_dns_preset(preset: DnsPreset) -> Result<String, String>
+{
+    apply_dns_target(&DnsTarget {
+        label: preset.label(),
+        ipv4: preset.ipv4_servers(),
+        ipv6: preset.ipv6_servers(),
+        doh: preset.doh_template(),
+    })
+}
+
+/// Applies a catalog [`DnsPresetSpec`] entry to the active OS network interface(s).
+pub fn apply_dns_spec(spec: &DnsPresetSpec) -> Result<String, String>
+{
+    apply_dns_target(&DnsTarget {
+        label: &spec.label,
+        ipv4: Some(spec.ipv4_servers()),
+        ipv6: spec.ipv6_servers(),
+        doh: spec.doh_template(),
+    })
 }
 
 /// Builds `netsh dns <action> encryption` arguments enabling DoH auto-upgrade with UDP fallback.
@@ -483,9 +528,9 @@ fn apply_windows_iface_dns(family: &str, name_arg: &str, servers: Option<(&str, 
     Ok(())
 }
 
-/// Applies `preset` on all `Connected` Windows adapters (IPv4 + IPv6) via `netsh` + `ipconfig /flushdns`.
+/// Applies `target` on all `Connected` Windows adapters (IPv4 + IPv6) via `netsh` + `ipconfig /flushdns`.
 #[cfg(windows)]
-fn apply_windows_dns(preset: DnsPreset) -> Result<String, String>
+fn apply_windows_dns(target: &DnsTarget<'_>) -> Result<String, String>
 {
     let iface_out = run_cmd_capture("netsh", &["interface", "show", "interface"])?;
     let ifaces = parse_windows_connected_interfaces(&iface_out);
@@ -493,9 +538,9 @@ fn apply_windows_dns(preset: DnsPreset) -> Result<String, String>
     {
         return Err("no connected Windows network adapter found".to_owned());
     }
-    if let Some(tpl) = preset.doh_template()
+    if let Some(tpl) = target.doh
     {
-        for (p, s) in [preset.ipv4_servers(), preset.ipv6_servers()]
+        for (p, s) in [target.ipv4, target.ipv6]
             .into_iter()
             .flatten()
         {
@@ -506,29 +551,29 @@ fn apply_windows_dns(preset: DnsPreset) -> Result<String, String>
     for iface in &ifaces
     {
         let name_arg = format!("name={iface}");
-        apply_windows_iface_dns("ipv4", &name_arg, preset.ipv4_servers())?;
-        let _ = apply_windows_iface_dns("ipv6", &name_arg, preset.ipv6_servers());
+        apply_windows_iface_dns("ipv4", &name_arg, target.ipv4)?;
+        let _ = apply_windows_iface_dns("ipv6", &name_arg, target.ipv6);
     }
     let _ = run_cmd_capture("ipconfig", &["/flushdns"]);
-    Ok(format!("Applied {} on {}", preset.label(), ifaces.join(", ")))
+    Ok(format!("Applied {} on {}", target.label, ifaces.join(", ")))
 }
 
-/// Applies `preset` on Linux's default-route interface via `resolvectl` (`systemd-resolved`).
+/// Applies `target` on Linux's default-route interface via `resolvectl` (`systemd-resolved`).
 #[cfg(target_os = "linux")]
-fn apply_linux_dns(preset: DnsPreset) -> Result<String, String>
+fn apply_linux_dns(target: &DnsTarget<'_>) -> Result<String, String>
 {
     let route = fs::read_to_string("/proc/net/route")
         .map_err(|err| format!("failed to read /proc/net/route: {err}"))?;
     let iface = parse_linux_default_iface(&route)
         .ok_or_else(|| "no active default-route network interface found".to_owned())?;
-    match preset.ipv4_servers()
+    match target.ipv4
     {
         Some((primary, secondary)) =>
         {
             run_cmd_capture("resolvectl", &["dns", &iface, primary, secondary])?;
             let _ = run_cmd_capture("resolvectl", &["dnsovertls", &iface, "opportunistic"]);
             let _ = run_cmd_capture("resolvectl", &["flush-caches"]);
-            Ok(format!("Applied {} on {iface} (via resolvectl)", preset.label()))
+            Ok(format!("Applied {} on {iface} (via resolvectl)", target.label))
         }
         None =>
         {
@@ -543,14 +588,15 @@ fn apply_linux_dns(preset: DnsPreset) -> Result<String, String>
 fn print_dns_usage()
 {
     println!(
-        "Usage: zapret-rs dns <status|cloudflare|google|quad9|adguard|auto>\n\n\
+        "Usage: zapret-rs dns <status|cloudflare|google|quad9|adguard|auto|custom>\n\n\
          Subcommands:\n  \
            status      Show active network interface and DNS servers\n  \
            cloudflare  Set 1.1.1.1 / 1.0.0.1 with DoH (Windows) or DoT (Linux)\n  \
            google      Set 8.8.8.8 / 8.8.4.4 with DoH (Windows) or DoT (Linux)\n  \
            quad9       Set 9.9.9.9 / 149.112.112.112 with DoH/DoT\n  \
            adguard     Set 94.140.14.14 / 94.140.15.15 with DoH/DoT\n  \
-           auto        Revert DNS settings to Automatic (DHCP)"
+           auto        Revert DNS settings to Automatic (DHCP)\n\n\
+         Custom presets can be added in ~/.config/zapret-rs/dns.toml."
     );
 }
 
@@ -602,13 +648,26 @@ where
         }
         return ExitCode::SUCCESS;
     }
-    let Some(preset) = DnsPreset::from_name(cmd)
+    let result = if DnsPreset::from_name(cmd) == Some(DnsPreset::Auto)
+    {
+        apply_dns_preset(DnsPreset::Auto)
+    }
     else
     {
-        eprintln!("unknown DNS preset '{cmd}' (try: status, cloudflare, google, quad9, adguard, auto)");
-        return ExitCode::from(2);
+        let (catalog, warn) = DnsCatalog::load_default();
+        if let Some(msg) = warn
+        {
+            eprintln!("dns warning: {msg}");
+        }
+        let Some(spec) = catalog.find(cmd)
+        else
+        {
+            eprintln!("unknown DNS preset '{cmd}' (try: status, cloudflare, google, quad9, adguard, auto)");
+            return ExitCode::from(2);
+        };
+        apply_dns_spec(spec)
     };
-    match apply_dns_preset(preset)
+    match result
     {
         Ok(msg) =>
         {
