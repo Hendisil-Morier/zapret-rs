@@ -14,6 +14,8 @@ pub mod process;
 pub mod signals;
 /// Trusted system binary resolution and executable safety checks avoiding `PATH` hijacking.
 pub mod trusted_bin;
+/// Windows command-line quoting and on-demand Win32 UAC `"runas"` elevation helpers.
+pub mod win_elevate;
 /// Writable Lua directory preparation and `WRITABLE` environment export (`--writable`).
 pub mod writable;
 
@@ -43,6 +45,8 @@ pub use signals::{
 };
 /// Re-exported trusted binary resolution and path validation helpers.
 pub use trusted_bin::{resolve_trusted_system_bin, validate_trusted_bin_path};
+/// Re-exported Windows quoting and UAC elevation helpers.
+pub use win_elevate::{format_windows_params, quote_windows_arg, spawn_elevated_windows, to_utf16_nul};
 /// Re-exported `--writable` directory defaults and preparation helpers.
 pub use writable::{
     DEFAULT_WRITABLE_SUBDIR, ensure_writable_dir, prepare_writable_dir, resolve_default_writable_dir,

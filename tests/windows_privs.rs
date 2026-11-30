@@ -1,0 +1,75 @@
+//! Cross-platform unit tests for Windows privilege, elevation quoting, and service-discovery helpers.
+
+/// Windows `%ProgramData%` system socket candidate helpers under test.
+use std::ffi::OsStr;
+/// Path helpers for verifying control socket candidate deduplication and fallback order.
+use std::path::{Path, PathBuf};
+
+/// System socket candidate ordering and `%ProgramData%` resolver under test.
+use zapret_rs::control::{
+    collect_control_socket_candidates, default_windows_system_control_socket_path_with,
+};
+/// Win32 command-line quoting, UTF-16 encoding, and `"runas"` safety guards under test.
+use zapret_rs::runtime::{format_windows_params, quote_windows_arg, to_utf16_nul};
+
+#[test]
+fn windows_system_control_socket_path_uses_program_data_with_fallback()
+{
+    assert_eq!(
+        default_windows_system_control_socket_path_with(Some(OsStr::new(r"D:\ProgramData"))),
+        PathBuf::from(r"D:\ProgramData").join("zapret-rs/control.sock")
+    );
+    assert_eq!(
+        default_windows_system_control_socket_path_with(Some(OsStr::new(""))),
+        PathBuf::from(r"C:\ProgramData").join("zapret-rs/control.sock")
+    );
+    assert_eq!(
+        default_windows_system_control_socket_path_with(None),
+        PathBuf::from(r"C:\ProgramData").join("zapret-rs/control.sock")
+    );
+}
+
+#[test]
+fn control_socket_candidate_list_preserves_precedence_and_deduplicates()
+{
+    let custom = Path::new("/tmp/custom/control.sock");
+    let temp = Path::new(r"C:\Users\Alice\AppData\Local\Temp\zapret-rs\control.sock");
+    let progdata = Path::new(r"C:\ProgramData\zapret-rs\control.sock");
+
+    let list = collect_control_socket_candidates(Some(custom), None, Some(temp), Some(progdata));
+    assert_eq!(list, vec![custom.to_path_buf(), temp.to_path_buf(), progdata.to_path_buf()]);
+
+    // Selecting the system socket explicitly must not append a duplicate entry.
+    let dedup = collect_control_socket_candidates(Some(progdata), None, Some(temp), Some(progdata));
+    assert_eq!(dedup, vec![progdata.to_path_buf(), temp.to_path_buf()]);
+}
+
+#[test]
+fn windows_arg_quoting_handles_spaces_quotes_trailing_slashes_and_rejects_nul()
+{
+    assert_eq!(quote_windows_arg(OsStr::new("--nft")).expect("plain"), "--nft");
+    assert_eq!(quote_windows_arg(OsStr::new("")).expect("empty"), "\"\"");
+    assert_eq!(
+        quote_windows_arg(OsStr::new(r"C:\My Config\nfqws2.toml")).expect("spaced path"),
+        "\"C:\\My Config\\nfqws2.toml\""
+    );
+    assert_eq!(quote_windows_arg(OsStr::new("say \"hi\"")).expect("embedded quotes"), "\"say \\\"hi\\\"\"");
+    assert_eq!(
+        quote_windows_arg(OsStr::new(r"C:\Dir With Space\")).expect("trailing slash"),
+        "\"C:\\Dir With Space\\\\\""
+    );
+    assert!(quote_windows_arg(OsStr::new("bad\0arg")).is_err());
+
+    let joined = format_windows_params(["daemon", "--config", r"C:\My Config\nfqws2.toml", "--nft"])
+        .expect("format params");
+    assert_eq!(joined, "daemon --config \"C:\\My Config\\nfqws2.toml\" --nft");
+
+    let utf16 = to_utf16_nul("runas").expect("utf16");
+    assert_eq!(
+        utf16
+            .last()
+            .copied(),
+        Some(0)
+    );
+    assert!(to_utf16_nul("bad\0str").is_err());
+}

@@ -37,8 +37,9 @@ pub use protocol::{
 pub use server::{ControlServer, ControlServerConfig};
 /// Re-exported socket binding error types and path discovery helpers.
 pub use socket::{
-    ControlServerError, DEFAULT_SYSTEM_CONTROL_SOCKET, control_socket_candidates,
-    default_control_socket_path, resolve_control_socket_path,
+    ControlServerError, DEFAULT_SYSTEM_CONTROL_SOCKET, collect_control_socket_candidates,
+    control_socket_candidates, default_control_socket_path, default_windows_system_control_socket_path,
+    default_windows_system_control_socket_path_with, resolve_control_socket_path,
 };
 /// Re-exported symlink-safe socket parent directory preparer.
 pub use socket_dir::prepare_control_socket_dir;
