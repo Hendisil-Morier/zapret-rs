@@ -1,0 +1,68 @@
+# Example standalone daemon profile configuration for `zapret-rs` (`nfqws2.toml`).
+#
+# Copy to `~/.config/zapret-rs/nfqws2.toml` and adapt ports, domains, and actions,
+# or generate a customized profile automatically via `zapret-rs scan` / TUI Tab 1.
+
+# Netfilter queue number (Linux) and packet mark bitmask separating reinjected frames.
+qnum = 200
+fwmark = 0x40000000
+
+# Automatically install and tear down temporary nftables/WinDivert capture rules.
+auto_nft = true
+
+# Bind the control socket for TUI/Web telemetry attachment (true, false, or custom path).
+control_socket = true
+
+# Lua helper libraries loaded in order at startup (adjust paths for your install prefix).
+lua_init = [
+    "/usr/local/share/zapret-rs/lua/zapret-lib.lua",
+    "/usr/local/share/zapret-rs/lua/zapret-antidpi.lua",
+]
+
+# Optional custom binary/hex fake payloads in addition to built-in `fake_default_*` blobs.
+[blobs]
+# custom_tls_hex = "0x160301000568656c6c6f"
+
+# Example 1: HTTPS / TLS DPI bypass via fake ClientHello with bad TCP checksum + split.
+[[profiles]]
+name = "https-tls"
+filter_tcp = ["443"]
+filter_l7 = ["tls"]
+hostlist_domains = ["example.com"]
+
+[[profiles.actions]]
+payload = ["tls_client_hello"]
+out_range = "-d1"
+func = "fake"
+args = { blob = "fake_default_tls", tcp_md5 = true, repeats = 1 }
+
+[[profiles.actions]]
+payload = ["tls_client_hello"]
+out_range = "-d1"
+func = "multisplit"
+args = { pos = "1,midsld" }
+
+# Example 2: Plaintext HTTP port 80 bypass via header case/method splitting.
+[[profiles]]
+name = "http-plain"
+filter_tcp = ["80"]
+filter_l7 = ["http"]
+hostlist_domains = ["example.com"]
+
+[[profiles.actions]]
+payload = ["http_req"]
+out_range = "-d1"
+func = "http_methodeol"
+
+# Example 3: HTTP/3 (QUIC) UDP port 443 bypass via fake QUIC Initial burst.
+[[profiles]]
+name = "https-quic"
+filter_udp = ["443"]
+filter_l7 = ["quic"]
+hostlist_domains = ["example.com"]
+
+[[profiles.actions]]
+payload = ["quic_initial"]
+out_range = "-d1"
+func = "fake"
+args = { blob = "fake_default_quic", repeats = 5 }
