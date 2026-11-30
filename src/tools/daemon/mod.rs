@@ -11,9 +11,13 @@ pub mod error;
 /// Linux `nfqws2` NFQUEUE daemon startup and event loop runtime.
 #[cfg(target_os = "linux")]
 pub mod linux;
+/// Native Windows Service Control Manager (`--windows-service`) wrapper and argument builder.
+pub mod win_service;
 /// Windows WinDivert daemon startup pipeline and event loop.
 #[cfg(windows)]
 pub mod windows;
 
 /// Public API re-export for the shared `nfqws2` daemon CLI entry point.
 pub use cli::run_nfqws2_cli;
+/// Public API re-exports for Windows service constant and argument construction.
+pub use win_service::{WINDOWS_SERVICE_NAME, build_windows_service_daemon_args};

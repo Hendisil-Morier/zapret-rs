@@ -128,6 +128,9 @@ pub struct CliArgs
     /// Launch the built-in interactive DPI strategy finder (`nfqws2 --strat-finder --help` for options).
     #[arg(long = "strat-finder")]
     pub strat_finder: bool,
+    /// Run inside the Windows Service Control Manager dispatcher (`zapret-rs` service).
+    #[arg(long = "windows-service")]
+    pub windows_service: bool,
 }
 
 /// Copies optional scalar network/runtime flags from `cli` into `cfg`.

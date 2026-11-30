@@ -5,12 +5,19 @@ use std::ffi::OsStr;
 /// Path helpers for verifying control socket candidate deduplication and fallback order.
 use std::path::{Path, PathBuf};
 
+/// `clap` CLI flag parser used to verify `--windows-service`.
+use clap::Parser;
+
+/// `CliArgs` definition parsed for `--windows-service` checks.
+use zapret_rs::config::CliArgs;
 /// System socket candidate ordering and `%ProgramData%` resolver under test.
 use zapret_rs::control::{
     collect_control_socket_candidates, default_windows_system_control_socket_path_with,
 };
 /// Win32 command-line quoting, UTF-16 encoding, and `"runas"` safety guards under test.
 use zapret_rs::runtime::{format_windows_params, quote_windows_arg, to_utf16_nul};
+/// Windows service name constant and SCM CLI argument builder under test.
+use zapret_rs::tools::daemon::{WINDOWS_SERVICE_NAME, build_windows_service_daemon_args};
 
 #[test]
 fn windows_system_control_socket_path_uses_program_data_with_fallback()
@@ -72,4 +79,31 @@ fn windows_arg_quoting_handles_spaces_quotes_trailing_slashes_and_rejects_nul()
         Some(0)
     );
     assert!(to_utf16_nul("bad\0str").is_err());
+}
+
+#[test]
+fn windows_service_cli_flag_and_daemon_args_build_cleanly()
+{
+    assert_eq!(WINDOWS_SERVICE_NAME, "zapret-rs");
+    let cli = CliArgs::try_parse_from(["nfqws2", "--windows-service", "--config", "nfqws2.toml"])
+        .expect("--windows-service parses");
+    assert!(cli.windows_service);
+
+    let args = build_windows_service_daemon_args(
+        Path::new(r"C:\ProgramData\zapret-rs\nfqws2.toml"),
+        Path::new(r"C:\ProgramData\zapret-rs\control.sock"),
+    )
+    .expect("build service args");
+    assert_eq!(
+        args,
+        [
+            "daemon",
+            "--windows-service",
+            "--config",
+            r"C:\ProgramData\zapret-rs\nfqws2.toml",
+            "--control-socket",
+            r"C:\ProgramData\zapret-rs\control.sock",
+        ]
+    );
+    assert!(build_windows_service_daemon_args(Path::new("bad\0cfg"), Path::new("sock")).is_err());
 }
