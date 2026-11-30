@@ -304,13 +304,6 @@ fn handle_confirmation_modal(
             execute_remote_stop(state, session_tab2);
             true
         }
-        #[cfg(windows)]
-        ModalPurpose::GrantCaps =>
-        {
-            state.modal = None;
-            state.pending_caps_action = None;
-            true
-        }
         ModalPurpose::ConfirmApplyDns =>
         {
             state.modal = None;
@@ -405,26 +398,39 @@ pub(crate) fn submit_auth_modal(
     {
         ModalPurpose::GrantCaps =>
         {
-            let setcap_cmd = crate::runtime::resolve_trusted_system_bin("setcap")
-                .map(|p| {
-                    p.display()
-                        .to_string()
-                })
-                .map_err(|err| format!("cannot locate trusted setcap: {err}"));
-            match setcap_cmd
+            #[cfg(windows)]
             {
-                Ok(bin) => run_sudo_silent(
-                    &[
-                        "--",
-                        &bin,
-                        "cap_net_admin,cap_net_raw+ep",
-                        &state
-                            .status
-                            .exe_path,
-                    ],
-                    pw_ref,
-                ),
-                Err(err) => Err(err),
+                let args: Vec<_> = std::env::args_os()
+                    .skip(1)
+                    .collect();
+                std::env::current_exe()
+                    .map_err(|err| format!("cannot locate running executable: {err}"))
+                    .and_then(|exe| crate::runtime::spawn_elevated_windows(&exe, args, false, false))
+                    .map(|_| ())
+            }
+            #[cfg(not(windows))]
+            {
+                let setcap_cmd = crate::runtime::resolve_trusted_system_bin("setcap")
+                    .map(|p| {
+                        p.display()
+                            .to_string()
+                    })
+                    .map_err(|err| format!("cannot locate trusted setcap: {err}"));
+                match setcap_cmd
+                {
+                    Ok(bin) => run_sudo_silent(
+                        &[
+                            "--",
+                            &bin,
+                            "cap_net_admin,cap_net_raw+ep",
+                            &state
+                                .status
+                                .exe_path,
+                        ],
+                        pw_ref,
+                    ),
+                    Err(err) => Err(err),
+                }
             }
         }
         ModalPurpose::SudoForScan | ModalPurpose::SudoForDaemon => run_sudo_silent(&["-v"], pw_ref),
@@ -448,11 +454,20 @@ pub(crate) fn submit_auth_modal(
             {
                 ModalPurpose::GrantCaps =>
                 {
-                    state
-                        .status
-                        .has_net_caps = true;
-                    state.status_banner = "Capabilities granted.".to_owned();
-                    return true;
+                    #[cfg(windows)]
+                    {
+                        state.pending_caps_action = None;
+                        state.status_banner = "Opened elevated zapret-rs window via UAC.".to_owned();
+                        return false;
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        state
+                            .status
+                            .has_net_caps = true;
+                        state.status_banner = "Capabilities granted.".to_owned();
+                        return true;
+                    }
                 }
                 ModalPurpose::SudoForScan => try_start_scan(state, active_scan),
                 ModalPurpose::SudoForDaemon => try_start_or_attach(state, session_tab2),
@@ -469,7 +484,7 @@ pub(crate) fn submit_auth_modal(
                 .modal
                 .as_mut()
             {
-                modal.needs_password = true;
+                modal.needs_password = !cfg!(windows);
                 modal.error = Some(msg);
             }
         }

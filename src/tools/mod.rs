@@ -10,6 +10,8 @@ pub mod dns_catalog;
 pub mod installer;
 /// Linux capability-target lockdown, trusted `systemctl` runner, and sanitized systemd unit renderer.
 pub mod installer_sys;
+/// Windows WinDivert cleanup and Task Scheduler / service installer helpers.
+pub mod installer_win;
 /// IPv4/IPv6 single-address and CIDR subnet aggregator (`zapret2/ip2net`).
 pub mod ip2net;
 /// Shared `ip2net` CLI runner (`run_ip2net_cli`).
@@ -38,10 +40,19 @@ pub use installer::{
     SYMLINK_NAMES, WINDOWS_DRIVER_ARTIFACTS, remove_windows_driver_artifacts, run_install_cli,
     run_uninstall_cli,
 };
-/// Public API re-exports for validated/sanitized systemd unit rendering and Windows driver parsing.
-pub use installer_sys::{
-    ScServiceState, WINDIVERT_SERVICE_NAMES, parse_sc_query_state, render_systemd_service,
-    try_render_systemd_service,
+/// Public API re-exports for validated/sanitized systemd unit rendering.
+pub use installer_sys::{render_systemd_service, try_render_systemd_service};
+/// Public API re-exports for Windows driver parsing, Task Scheduler XML, and SCM `binPath=` helpers.
+pub use installer_win::{
+    ScServiceState, ScStartOutcome, WINDIVERT_SERVICE_NAMES, WINDOWS_TASK_NAME, parse_sc_query_state,
+    parse_sc_start_result, parse_schtasks_query_exists, try_build_windows_service_binpath,
+    try_render_windows_task_xml,
+};
+/// Runtime Windows Service / Scheduled Task query and launcher helpers used by TUI Tab 2/5.
+#[cfg(windows)]
+pub use installer_win::{
+    is_windows_task_installed, query_windows_service_state, start_windows_service_detached,
+    start_windows_task_detached,
 };
 /// Public API re-exports for `ip2net` configuration, validation, and streaming execution.
 pub use ip2net::{

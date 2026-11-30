@@ -17,8 +17,8 @@ use crate::control::{TelemetryHub, prepare_control_socket_dir, resolve_control_s
 use crate::desync::{DesyncEngine, drain_hub_commands};
 /// Windows WinDivert packet intercepter implementing [`PacketIntercepter`].
 use crate::intercepter::{PacketIntercepter, WinDivertIntercepter};
-/// Console Ctrl-C signal handler and writable directory preparation.
-use crate::runtime::{install_signal_handlers, prepare_writable_dir, quit_flag};
+/// Console Ctrl-C signal handler, flag reset, and writable directory preparation.
+use crate::runtime::{install_signal_handlers, prepare_writable_dir, quit_flag, reset_signal_flags};
 /// Shared daemon control, timer-loop, port-range, and packet-dispatch helpers.
 use crate::tools::daemon::common::{
     ControlSessionHandles, collect_engine_port_ranges, dispatch_daemon_packet, run_engine_no_intercept_loop,
@@ -159,6 +159,15 @@ fn run_windows_intercept_loop(
 /// Executes the Windows WinDivert daemon startup pipeline and packet event loop.
 pub(crate) fn run_daemon_windows(cli: &CliArgs) -> Result<(), DaemonError>
 {
+    run_daemon_windows_with_ready(cli, || {})
+}
+
+/// Executes the Windows WinDivert daemon, invoking `on_ready` right before packet capture starts.
+pub(crate) fn run_daemon_windows_with_ready<F: FnOnce()>(
+    cli: &CliArgs,
+    on_ready: F,
+) -> Result<(), DaemonError>
+{
     let config = resolve_config(cli)?;
     if let Some(dir) = &config.chdir
     {
@@ -171,10 +180,18 @@ pub(crate) fn run_daemon_windows(cli: &CliArgs) -> Result<(), DaemonError>
     if cli.dry_run
     {
         let _ = DesyncEngine::new(&config)?;
+        on_ready();
         return Ok(());
     }
 
-    install_signal_handlers()?;
+    if cli.windows_service
+    {
+        reset_signal_flags();
+    }
+    else
+    {
+        install_signal_handlers()?;
+    }
     let config_dir = cli
         .config
         .as_deref()
@@ -188,6 +205,7 @@ pub(crate) fn run_daemon_windows(cli: &CliArgs) -> Result<(), DaemonError>
         cli.config
             .as_deref(),
     )?;
+    on_ready();
 
     let res = if !config.intercept
     {

@@ -17,8 +17,19 @@ use crate::config::AppConfig;
 use crate::control::default_control_socket_path;
 /// Trusted system binary resolution preventing `PATH` hijacking on `sudo`/`systemctl`/`nfqws2`.
 use crate::runtime::resolve_trusted_system_bin;
+/// Silent elevated Win32 child spawning when starting standalone daemon from unelevated TUI.
+#[cfg(windows)]
+use crate::runtime::spawn_elevated_windows;
+/// Windows service/task state enum shared cleanly across launcher policy tests.
+use crate::tools::ScServiceState;
 /// Symlink-safe TOML writer, `~/` expansion, and non-interactive `sudo` credential probe.
 use crate::tools::{expand_tilde, sudo_needs_password, write_config_nofollow};
+/// Live Windows Service / Scheduled Task query and detached startup helpers.
+#[cfg(windows)]
+use crate::tools::{
+    is_windows_task_installed, query_windows_service_state, start_windows_service_detached,
+    start_windows_task_detached,
+};
 /// Live Unix control socket prober.
 use crate::tui::remote::detect_control_socket;
 /// Mutable TUI application state holding active config, UID, and socket override.
@@ -125,6 +136,116 @@ fn wait_for_control_socket(configured: Option<&Path>, timeout: Duration) -> Opti
     }
 }
 
+/// Waits for control IPC readiness after background daemon startup and attaches Tab 2 live telemetry.
+fn wait_and_attach_socket(
+    state: &mut AppState,
+    session_tab2: &mut Option<Tab2Session>,
+    missing_err: &str,
+) -> DaemonLaunchOutcome
+{
+    match wait_for_control_socket(
+        state
+            .run
+            .control_socket_override
+            .as_deref(),
+        DAEMON_START_TIMEOUT,
+    )
+    {
+        Some(sock) =>
+        {
+            if attach_to_socket(state, session_tab2, sock)
+            {
+                DaemonLaunchOutcome::Attached
+            }
+            else
+            {
+                DaemonLaunchOutcome::Failed(
+                    state
+                        .status_banner
+                        .clone(),
+                )
+            }
+        }
+        None => DaemonLaunchOutcome::Failed(missing_err.to_owned()),
+    }
+}
+
+/// Preferred Windows background launcher selected from registered SCM service and Scheduled Task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowsLaunchBackend
+{
+    /// Registered native `zapret-rs` Windows SCM Service (`%ProgramData%\zapret-rs\control.sock`).
+    Service,
+    /// Registered user-context `zapret-rs` Scheduled Task (`%TEMP%\zapret-rs\control.sock`).
+    Task,
+}
+
+/// Chooses the preferred installed Windows background runner (`Service` before `Task`).
+pub fn select_windows_launch_backend(
+    service_state: ScServiceState,
+    task_installed: bool,
+) -> Option<WindowsLaunchBackend>
+{
+    if service_state != ScServiceState::Missing
+    {
+        Some(WindowsLaunchBackend::Service)
+    }
+    else if task_installed
+    {
+        Some(WindowsLaunchBackend::Task)
+    }
+    else
+    {
+        None
+    }
+}
+
+/// Starts or attaches to an installed `zapret-rs` Windows Service or Scheduled Task cleanly.
+#[cfg(windows)]
+fn start_via_windows_runner(
+    backend: WindowsLaunchBackend,
+    state: &mut AppState,
+    session_tab2: &mut Option<Tab2Session>,
+) -> DaemonLaunchOutcome
+{
+    match backend
+    {
+        WindowsLaunchBackend::Service =>
+        {
+            if let Err(err) = start_windows_service_detached()
+            {
+                return DaemonLaunchOutcome::Failed(err);
+            }
+            wait_and_attach_socket(
+                state,
+                session_tab2,
+                "zapret-rs Windows Service started, but control socket did not appear in time",
+            )
+        }
+        WindowsLaunchBackend::Task =>
+        {
+            if !state
+                .config
+                .active_toml
+                .trim()
+                .is_empty()
+                && let Err(outcome) = sync_active_toml_to_disk(state)
+            {
+                return outcome;
+            }
+            if let Err(err) = start_windows_task_detached()
+            {
+                return DaemonLaunchOutcome::Failed(err);
+            }
+            wait_and_attach_socket(
+                state,
+                session_tab2,
+                "zapret-rs Scheduled Task started, but control socket did not appear in time",
+            )
+        }
+    }
+}
+
 /// Starts (or restarts if still deactivating) `zapret-rs.service` via trusted `systemctl` and attaches.
 fn start_via_systemd(state: &mut AppState, session_tab2: &mut Option<Tab2Session>) -> DaemonLaunchOutcome
 {
@@ -185,33 +306,11 @@ fn start_via_systemd(state: &mut AppState, session_tab2: &mut Option<Tab2Session
         Err(err) => return DaemonLaunchOutcome::Failed(format!("failed to invoke systemctl: {err}")),
     }
 
-    match wait_for_control_socket(
-        state
-            .run
-            .control_socket_override
-            .as_deref(),
-        DAEMON_START_TIMEOUT,
+    wait_and_attach_socket(
+        state,
+        session_tab2,
+        "zapret-rs.service started, but control socket did not appear in time",
     )
-    {
-        Some(sock) =>
-        {
-            if attach_to_socket(state, session_tab2, sock)
-            {
-                DaemonLaunchOutcome::Attached
-            }
-            else
-            {
-                DaemonLaunchOutcome::Failed(
-                    state
-                        .status_banner
-                        .clone(),
-                )
-            }
-        }
-        None => DaemonLaunchOutcome::Failed(
-            "zapret-rs.service started, but control socket did not appear in time".to_owned(),
-        ),
-    }
 }
 
 /// Spawns the standalone Windows daemon child process and waits for control IPC readiness.
@@ -229,7 +328,33 @@ fn start_standalone_daemon_windows(
         .status
         .has_net_caps
     {
-        return DaemonLaunchOutcome::Unavailable;
+        let mut args: Vec<std::ffi::OsString> = Vec::new();
+        if let Some(sub) = subcmd
+        {
+            args.push(sub.into());
+        }
+        args.extend([
+            "--config".into(),
+            cfg_path
+                .as_os_str()
+                .to_owned(),
+            "--control-socket".into(),
+            sock_path
+                .as_os_str()
+                .to_owned(),
+        ]);
+        if let Err(err) = spawn_elevated_windows(bin, &args, true, false)
+        {
+            return DaemonLaunchOutcome::Failed(err);
+        }
+        return wait_and_attach_socket(
+            state,
+            session_tab2,
+            &format!(
+                "Elevated WinDivert daemon started, but control IPC at {} did not appear",
+                sock_path.display()
+            ),
+        );
     }
     let mut cmd = Command::new(bin);
     if let Some(sub) = subcmd
@@ -424,13 +549,8 @@ fn start_standalone_daemon_unix(
     }
 }
 
-/// Spawns standalone `nfqws2 --daemon` (or `zapret-rs daemon --daemon`) detached and attaches over IPC.
-fn start_standalone_daemon(
-    bin: &Path,
-    subcmd: Option<&str>,
-    state: &mut AppState,
-    session_tab2: &mut Option<Tab2Session>,
-) -> DaemonLaunchOutcome
+/// Validates and writes the active `nfqws2.toml` content to `state.finder.output_path`.
+fn sync_active_toml_to_disk(state: &AppState) -> Result<PathBuf, DaemonLaunchOutcome>
 {
     if state
         .config
@@ -438,9 +558,9 @@ fn start_standalone_daemon(
         .trim()
         .is_empty()
     {
-        return DaemonLaunchOutcome::Failed(
+        return Err(DaemonLaunchOutcome::Failed(
             "no active nfqws2.toml loaded (run Strategy Finder or press 'l' to load a file)".to_owned(),
-        );
+        ));
     }
     let cfg_path = expand_tilde(
         &state
@@ -454,7 +574,7 @@ fn start_standalone_daemon(
         cfg_path.parent(),
     )
     {
-        return DaemonLaunchOutcome::Failed(format!("invalid nfqws2.toml: {err}"));
+        return Err(DaemonLaunchOutcome::Failed(format!("invalid nfqws2.toml: {err}")));
     }
     let disk_same = fs::read_to_string(&cfg_path).is_ok_and(|s| {
         s == state
@@ -469,8 +589,24 @@ fn start_standalone_daemon(
                 .active_toml,
         )
     {
-        return DaemonLaunchOutcome::Failed(format!("cannot write {}: {err}", cfg_path.display()));
+        return Err(DaemonLaunchOutcome::Failed(format!("cannot write {}: {err}", cfg_path.display())));
     }
+    Ok(cfg_path)
+}
+
+/// Spawns standalone `nfqws2 --daemon` (or `zapret-rs daemon --daemon`) detached and attaches over IPC.
+fn start_standalone_daemon(
+    bin: &Path,
+    subcmd: Option<&str>,
+    state: &mut AppState,
+    session_tab2: &mut Option<Tab2Session>,
+) -> DaemonLaunchOutcome
+{
+    let cfg_path = match sync_active_toml_to_disk(state)
+    {
+        Ok(p) => p,
+        Err(outcome) => return outcome,
+    };
 
     let sock_path = state
         .run
@@ -487,7 +623,7 @@ fn start_standalone_daemon(
     }
 }
 
-/// Launches `zapret-rs.service` (when installed) or standalone `nfqws2 --daemon` so quitting TUI detaches.
+/// Launches `zapret-rs.service`, Windows Service/Scheduled Task, or standalone `nfqws2 --daemon`.
 pub(crate) fn launch_external_daemon(
     state: &mut AppState,
     session_tab2: &mut Option<Tab2Session>,
@@ -496,6 +632,12 @@ pub(crate) fn launch_external_daemon(
     if has_systemd_unit()
     {
         return start_via_systemd(state, session_tab2);
+    }
+    #[cfg(windows)]
+    if let Some(backend) =
+        select_windows_launch_backend(query_windows_service_state(), is_windows_task_installed())
+    {
+        return start_via_windows_runner(backend, state, session_tab2);
     }
     if let Some((bin, subcmd)) = resolve_daemon_target()
     {

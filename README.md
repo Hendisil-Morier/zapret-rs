@@ -90,9 +90,19 @@ cd "$HOME\Downloads\zapret-rs-windows-x86_64"
 .\zapret-rs.exe
 ```
 
-Or run the headless daemon directly once your config has been generated:
+Or run without manual Admin prompts after registering once from an elevated terminal:
 
 ```powershell
+# Option A: Elevated user Scheduled Task (zero-UAC daily start from unelevated TUI)
+.\zapret-rs.exe install --task            # add --autostart to run automatically on logon
+
+# Option B: Native LocalSystem Windows Service (%ProgramData%\zapret-rs\nfqws2.toml)
+.\zapret-rs.exe install --service         # add --autostart to start cleanly at boot
+
+# Standard unelevated TUI launch (uses Service -> Task -> silent UAC daemon or 'g' UAC prompt)
+.\zapret-rs.exe
+
+# Or run the headless daemon manually:
 .\zapret-rs.exe daemon --config "$env:USERPROFILE\.config\zapret-rs\nfqws2.toml"
 ```
 

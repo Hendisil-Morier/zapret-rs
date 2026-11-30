@@ -15,8 +15,11 @@ use std::thread;
 use crate::intercepter::windivert_ffi::WinDivertApi;
 /// HTTP/3 capability feature parser shared with [`CurlProbeBackend`].
 use crate::tools::strat::probe::parse_curl_http3_feature;
-/// `curl` probe backend, OS DNS snapshot type, and live OS DNS status detector.
-use crate::tools::{CurlProbeBackend, DnsStatus, detect_dns_status};
+/// `curl` probe backend, OS DNS snapshot type, Windows service state enum, and DNS status detector.
+use crate::tools::{CurlProbeBackend, DnsStatus, ScServiceState, detect_dns_status};
+/// `curl` probe backend, OS DNS snapshot, Windows runner state enum, and background query helpers.
+#[cfg(windows)]
+use crate::tools::{is_windows_task_installed, query_windows_service_state};
 /// Mutable TUI application state updated when a background probe completes.
 use crate::tui::state::AppState;
 /// Component health status structs constructed by external checks.
@@ -34,6 +37,23 @@ pub struct StatusProbeCache
     pub curl: ComponentCheck,
     /// Cached OS network adapter, DNS servers, and DoH/DoT status.
     pub dns: DnsStatus,
+    /// Cached Windows Service (`zapret-rs`) and Scheduled Task note on Windows targets.
+    pub win_svc_note: Option<String>,
+}
+
+/// Formats Windows Service (`sc`) and Scheduled Task (`schtasks`) status concisely for Tab 5.
+pub fn format_windows_background_runner_note(service_state: ScServiceState, task_installed: bool) -> String
+{
+    let svc_str = match service_state
+    {
+        ScServiceState::Missing => "not installed",
+        ScServiceState::Stopped => "stopped",
+        ScServiceState::StopPending => "stopping",
+        ScServiceState::Running => "running",
+        ScServiceState::Other => "pending",
+    };
+    let task_str = if task_installed { "installed" } else { "not installed" };
+    format!("Windows Service (zapret-rs): {svc_str} | Scheduled Task: {task_str}")
 }
 
 /// Checks WinDivert (`WinDivert.dll` + `WinDivert64.sys`) on Windows or `nftables` / `NFQUEUE` on Linux.
@@ -194,13 +214,22 @@ fn check_curl_probe() -> ComponentCheck
     }
 }
 
-/// Runs all slow subprocess/FFI checks once (`Packet Driver`, `Probe (curl)`, OS DNS).
+/// Runs all slow subprocess/FFI checks once (`Packet Driver`, `Probe (curl)`, OS DNS, Windows runner).
 pub fn probe_external_status(exe_path: &str, no_nft: bool) -> StatusProbeCache
 {
+    #[cfg(windows)]
+    let win_svc_note = Some(format_windows_background_runner_note(
+        query_windows_service_state(),
+        is_windows_task_installed(),
+    ));
+    #[cfg(not(windows))]
+    let win_svc_note = None;
+
     StatusProbeCache {
         driver: check_packet_driver_raw(exe_path, no_nft),
         curl: check_curl_probe(),
         dns: detect_dns_status(),
+        win_svc_note,
     }
 }
 

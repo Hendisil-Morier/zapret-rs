@@ -2,6 +2,8 @@
 
 /// Runtime directory creation (`$XDG_RUNTIME_DIR/zapret-rs`) and environment lookup.
 use std::env;
+/// OS string reference used when resolving Windows `%ProgramData%` system socket candidates.
+use std::ffi::OsStr;
 /// File removal and symlink metadata inspection during socket binding.
 use std::fs;
 /// File type and permission error matching when probing pre-existing socket paths.
@@ -151,15 +153,36 @@ pub fn default_control_socket_path() -> PathBuf
     }
 }
 
-/// Returns ordered, deduplicated control socket candidates checked when auto-attaching.
-pub fn control_socket_candidates(configured: Option<&Path>) -> Vec<PathBuf>
+/// System-wide fallback socket path used on Windows SCM services (`%ProgramData%\zapret-rs\control.sock`).
+pub fn default_windows_system_control_socket_path() -> PathBuf
+{
+    let base_env = env::var_os("ProgramData").or_else(|| env::var_os("ALLUSERSPROFILE"));
+    default_windows_system_control_socket_path_with(base_env.as_deref())
+}
+
+/// Resolves the Windows system service socket path under an explicit `ProgramData` directory override.
+pub fn default_windows_system_control_socket_path_with(program_data: Option<&OsStr>) -> PathBuf
+{
+    let base = program_data
+        .filter(|s| !s.is_empty())
+        .map_or_else(|| PathBuf::from(r"C:\ProgramData"), PathBuf::from);
+    base.join(DEFAULT_CONTROL_SOCKET_SUBPATH)
+}
+
+/// Builds ordered, deduplicated control socket candidates from explicit user and OS paths.
+pub fn collect_control_socket_candidates(
+    configured: Option<&Path>,
+    xdg_runtime: Option<&OsStr>,
+    temp_fallback: Option<&Path>,
+    system_fallback: Option<&Path>,
+) -> Vec<PathBuf>
 {
     let mut out = Vec::new();
     if let Some(path) = configured
     {
         out.push(path.to_path_buf());
     }
-    if let Some(xdg) = env::var_os("XDG_RUNTIME_DIR").filter(|val| !val.is_empty())
+    if let Some(xdg) = xdg_runtime.filter(|val| !val.is_empty())
     {
         let p = PathBuf::from(xdg).join(DEFAULT_CONTROL_SOCKET_SUBPATH);
         if !out.contains(&p)
@@ -167,23 +190,43 @@ pub fn control_socket_candidates(configured: Option<&Path>) -> Vec<PathBuf>
             out.push(p);
         }
     }
+    if let Some(fallback) = temp_fallback
+        && !out.contains(&fallback.to_path_buf())
+    {
+        out.push(fallback.to_path_buf());
+    }
+    if let Some(sys) = system_fallback
+        && !out.contains(&sys.to_path_buf())
+    {
+        out.push(sys.to_path_buf());
+    }
+    out
+}
+
+/// Returns ordered, deduplicated control socket candidates checked when auto-attaching.
+pub fn control_socket_candidates(configured: Option<&Path>) -> Vec<PathBuf>
+{
+    let xdg = env::var_os("XDG_RUNTIME_DIR");
     #[cfg(not(unix))]
     {
-        let fallback = default_control_socket_path();
-        if !out.contains(&fallback)
-        {
-            out.push(fallback);
-        }
+        let temp_fallback = default_control_socket_path();
+        let sys_fallback = default_windows_system_control_socket_path();
+        collect_control_socket_candidates(
+            configured,
+            xdg.as_deref(),
+            Some(&temp_fallback),
+            Some(&sys_fallback),
+        )
     }
     #[cfg(unix)]
     {
-        let sys = PathBuf::from(DEFAULT_SYSTEM_CONTROL_SOCKET);
-        if !out.contains(&sys)
-        {
-            out.push(sys);
-        }
+        collect_control_socket_candidates(
+            configured,
+            xdg.as_deref(),
+            None,
+            Some(Path::new(DEFAULT_SYSTEM_CONTROL_SOCKET)),
+        )
     }
-    out
 }
 
 /// Resolves whether and where `nfqws2` should bind a control socket given config and `--intercept`.

@@ -17,18 +17,28 @@ use std::process::ExitCode;
 /// CLI flag parsing for `install` and `uninstall` subcommands.
 use clap::Parser;
 
-/// Windows `WinDivert` kernel driver service stop/delete helper run before removing `.sys` files.
+/// Default control IPC endpoint path passed into Windows Scheduled Task definitions.
 #[cfg(windows)]
-use crate::tools::installer_sys::uninstall_windivert_drivers;
+use crate::control::default_control_socket_path;
 /// Linux host integration helpers for capabilities and systemd service installation/removal.
 #[cfg(target_os = "linux")]
 use crate::tools::installer_sys::{apply_net_caps, install_systemd_service, uninstall_systemd_service};
+/// Windows Scheduled Task, SCM service, and WinDivert driver cleanup helpers.
+#[cfg(windows)]
+use crate::tools::installer_win::{
+    install_windows_service, install_windows_task, uninstall_windivert_drivers, uninstall_windows_service,
+    uninstall_windows_task,
+};
 /// Bundled Lua script extraction into `<prefix>/share/zapret-rs/lua`.
 use crate::tools::lua_bundle::extract_bundled_lua;
 /// Shared CLI parse + error-exit runner shared across multicall subcommands.
 use crate::tools::multicall::run_parsed_cli;
 /// Current invoking user's real home directory resolution (handling `sudo`).
+#[cfg(not(windows))]
 use crate::tools::strat::interactive::resolve_user_home;
+/// Default `nfqws2.toml` path passed into Windows Scheduled Task setup and user home resolution.
+#[cfg(windows)]
+use crate::tools::strat::interactive::{default_output_config_path, resolve_user_home};
 
 /// Compatibility symlink names optionally linked to `zapret-rs` inside `<prefix>/bin`.
 pub const SYMLINK_NAMES: &[&str] = &["nfqws2", "strat_finder", "ip2net", "mdig"];
@@ -57,6 +67,15 @@ struct InstallCli
     /// Render, install, and enable `/etc/systemd/system/zapret-rs.service`.
     #[arg(long = "systemd")]
     systemd: bool,
+    /// Register an elevated Windows Scheduled Task (`zapret-rs`) for zero-UAC daily runs.
+    #[arg(long = "task")]
+    task: bool,
+    /// Register a native `LocalSystem` Windows Service (`zapret-rs`, mutually exclusive with `--task`).
+    #[arg(long = "service")]
+    service: bool,
+    /// Enable logon trigger (`--task`) or automatic boot startup (`--service`).
+    #[arg(long = "autostart")]
+    autostart: bool,
     /// Override source executable path (defaults to the currently running binary).
     #[arg(long = "source-bin", value_name = "PATH")]
     source_bin: Option<PathBuf>,
@@ -77,6 +96,12 @@ struct UninstallCli
     /// Stop/disable and remove `/etc/systemd/system/zapret-rs.service` if present.
     #[arg(long = "systemd")]
     systemd: bool,
+    /// End and delete the Windows Scheduled Task (`zapret-rs`) if present.
+    #[arg(long = "task")]
+    task: bool,
+    /// Stop and delete the Windows Service (`zapret-rs`) if present.
+    #[arg(long = "service")]
+    service: bool,
 }
 
 /// Returns effective UID on Unix (used to choose default prefix `/usr/local` vs `~/.local`).
@@ -264,9 +289,18 @@ pub fn remove_windows_driver_artifacts(dir: &Path) -> Result<usize, String>
     Ok(removed)
 }
 
-/// Installs `zapret-rs`, bundled Lua scripts, optional symlinks, capabilities, and systemd unit.
+/// Installs `zapret-rs`, bundled Lua scripts, optional symlinks, capabilities, and systemd unit / Windows task.
 fn perform_install(cli: &InstallCli) -> Result<(), String>
 {
+    if cli.task && cli.service
+    {
+        return Err("--task and --service cannot be used together".to_owned());
+    }
+    #[cfg(not(windows))]
+    if cli.task || cli.service || cli.autostart
+    {
+        return Err("--task, --service, and --autostart are only supported on Windows".to_owned());
+    }
     #[cfg(windows)]
     {
         if cli.systemd
@@ -346,6 +380,21 @@ fn perform_install(cli: &InstallCli) -> Result<(), String>
         install_systemd_service(&dst_bin)?;
     }
 
+    #[cfg(windows)]
+    if cli.service
+    {
+        install_windows_service(&dst_bin, &default_output_config_path(), cli.autostart)?;
+    }
+    else if cli.task || cli.autostart
+    {
+        install_windows_task(
+            &dst_bin,
+            &default_output_config_path(),
+            &default_control_socket_path(),
+            cli.autostart,
+        )?;
+    }
+
     println!("Installed binary: {}", dst_bin.display());
     println!("Installed Lua:    {}", lua_dir.display());
     if cli.symlinks
@@ -358,6 +407,11 @@ fn perform_install(cli: &InstallCli) -> Result<(), String>
 /// Removes installed files from `prefix` (preserving `~/.config/zapret-rs` and unrelated binaries).
 fn perform_uninstall(cli: &UninstallCli) -> Result<(), String>
 {
+    #[cfg(not(windows))]
+    if cli.task || cli.service
+    {
+        return Err("--task and --service are only supported on Windows".to_owned());
+    }
     #[cfg(windows)]
     if cli.systemd
     {
@@ -425,6 +479,14 @@ fn perform_uninstall(cli: &UninstallCli) -> Result<(), String>
     }
     #[cfg(windows)]
     {
+        if cli.service
+        {
+            uninstall_windows_service()?;
+        }
+        if cli.task
+        {
+            uninstall_windows_task()?;
+        }
         uninstall_windivert_drivers()?;
         let mut removed = remove_windows_driver_artifacts(&bin_dir)?;
         if cli

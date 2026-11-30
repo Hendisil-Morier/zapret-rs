@@ -10,6 +10,8 @@ use crate::config::CliArgs;
 /// Linux daemon runtime startup and event loop runner.
 #[cfg(target_os = "linux")]
 use crate::tools::daemon::linux::run_daemon_linux;
+/// Windows Service Control Manager dispatcher (`--windows-service`).
+use crate::tools::daemon::win_service::run_windows_service;
 /// Windows WinDivert daemon runtime startup and event loop runner.
 #[cfg(windows)]
 use crate::tools::daemon::windows::run_daemon_windows;
@@ -41,27 +43,52 @@ where
         Err(code) => return code,
     };
     #[cfg(target_os = "linux")]
-    match run_daemon_linux(&cli)
     {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(err) =>
+        if cli.windows_service
         {
-            eprintln!("nfqws2 error: {err}");
-            ExitCode::FAILURE
+            return match run_windows_service(&cli)
+            {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) =>
+                {
+                    eprintln!("nfqws2 error: {err}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        match run_daemon_linux(&cli)
+        {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) =>
+            {
+                eprintln!("nfqws2 error: {err}");
+                ExitCode::FAILURE
+            }
         }
     }
     #[cfg(windows)]
-    match run_daemon_windows(&cli)
     {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(err) =>
+        let res = if cli.windows_service { run_windows_service(&cli) } else { run_daemon_windows(&cli) };
+        match res
         {
-            eprintln!("nfqws2 error: {err}");
-            ExitCode::FAILURE
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) =>
+            {
+                eprintln!("nfqws2 error: {err}");
+                ExitCode::FAILURE
+            }
         }
     }
     #[cfg(not(any(target_os = "linux", windows)))]
     {
+        if cli.windows_service
+        {
+            if let Err(err) = run_windows_service(&cli)
+            {
+                eprintln!("nfqws2 error: {err}");
+            }
+            return ExitCode::FAILURE;
+        }
         let _ = cli;
         eprintln!("nfqws2 error: packet interception is not yet implemented on this OS");
         ExitCode::FAILURE

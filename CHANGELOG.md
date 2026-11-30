@@ -4,6 +4,17 @@ All notable changes to `zapret-rs` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-11-30
+
+### Added
+
+- **Zero-UAC Windows Task Scheduler & Native SCM Service (`src/tools/installer_win.rs`, `src/tools/daemon/win_service.rs`, `src/control/socket.rs`):** Added `zapret-rs install/uninstall --task` (user-context `HighestAvailable` Scheduled Task XML via `schtasks.exe`), `zapret-rs install/uninstall --service` (`LocalSystem` Win32 Service via `sc.exe`), `--autostart` logon/boot triggers, native Win32 SCM `ServiceMain` lifecycle handling (`--windows-service`), and `%ProgramData%\zapret-rs\control.sock` IPC fallback discovery (`collect_control_socket_candidates`).
+- **Unelevated Windows TUI Launch & On-Demand UAC Elevation (`src/runtime/win_elevate.rs`, `src/tui/daemon_launch.rs`, `src/tui/modal.rs`, `src/tui/actions.rs`, `src/tui/status_probe.rs`):** Updated Tab 2 `r` to launch an installed Windows Service (`sc start`) or Scheduled Task (`schtasks /run`) with zero UAC prompts (falling back to a hidden `ShellExecuteExW` `"runas"` child daemon that attaches cleanly over loopback IPC), unlocked `[Enter] Elevate via UAC` on `g` / `GrantCaps`, and added cached Windows Service / Task status notes on Tab 5.
+
+### Changed
+
+- **Windows Installer Modularity (`src/tools/installer_win.rs`, `src/tools/installer_sys.rs`):** Split Windows host integration (`WinDivert` driver cleanup, `sc.exe`, and `schtasks.exe`) out of `installer_sys.rs` into dedicated `installer_win.rs` while keeping public `zapret_rs::tools` exports intact.
+
 ## [2.5.0] - 2026-11-30
 
 ### Added

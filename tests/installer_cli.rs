@@ -317,3 +317,33 @@ fn windows_driver_artifact_cleanup_removes_only_regular_driver_files()
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn install_rejects_conflicting_or_platform_mismatch_task_and_service_flags()
+{
+    let bin = env!("CARGO_BIN_EXE_zapret-rs");
+    let conflict = Command::new(bin)
+        .args(["install", "--task", "--service"])
+        .output()
+        .expect("run install --task --service");
+    assert!(
+        !conflict
+            .status
+            .success()
+    );
+    let stderr = String::from_utf8_lossy(&conflict.stderr);
+    assert!(stderr.contains("cannot be used together"));
+
+    #[cfg(not(windows))]
+    {
+        let on_linux = Command::new(bin)
+            .args(["install", "--service"])
+            .output()
+            .expect("run install --service on Linux");
+        assert!(
+            !on_linux
+                .status
+                .success()
+        );
+    }
+}
