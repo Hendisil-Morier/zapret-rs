@@ -99,7 +99,7 @@ pub mod state_tabs;
 /// Tab 5 operational health checks for privileges, driver, Lua, `curl`, config, and IPC.
 pub mod status_check;
 /// Background worker executing slow external Tab 5 status probes off the UI thread.
-pub(crate) mod status_probe;
+pub mod status_probe;
 /// Tab 2 daemon session lifecycle: active session type, remote IPC control, and idle socket polling.
 pub mod tab2_session;
 /// Domain-scoped sub-state structs (`StatusTabState`, etc.) extracted from `AppState`.

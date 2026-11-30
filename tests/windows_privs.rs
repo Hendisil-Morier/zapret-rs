@@ -23,9 +23,12 @@ use zapret_rs::tools::{
     ScServiceState, ScStartOutcome, WINDOWS_TASK_NAME, parse_sc_start_result, parse_schtasks_query_exists,
     try_build_windows_service_binpath, try_render_windows_task_xml,
 };
-/// TUI Windows Service vs Scheduled Task selection helper under test.
+/// TUI Windows Service vs Scheduled Task selection and Tab 5 status note formatters under test.
 #[cfg(feature = "tui")]
-use zapret_rs::tui::daemon_launch::{WindowsLaunchBackend, select_windows_launch_backend};
+use zapret_rs::tui::{
+    daemon_launch::{WindowsLaunchBackend, select_windows_launch_backend},
+    status_probe::format_windows_background_runner_note,
+};
 
 #[test]
 fn windows_system_control_socket_path_uses_program_data_with_fallback()
@@ -230,5 +233,13 @@ fn windows_service_start_parser_and_tui_backend_priority_work_cleanly()
             Some(WindowsLaunchBackend::Task)
         );
         assert_eq!(select_windows_launch_backend(ScServiceState::Missing, false), None);
+        assert_eq!(
+            format_windows_background_runner_note(ScServiceState::Running, false),
+            "Windows Service (zapret-rs): running | Scheduled Task: not installed"
+        );
+        assert_eq!(
+            format_windows_background_runner_note(ScServiceState::Missing, true),
+            "Windows Service (zapret-rs): not installed | Scheduled Task: installed"
+        );
     }
 }

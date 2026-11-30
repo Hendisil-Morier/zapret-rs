@@ -17,6 +17,9 @@ use crate::config::AppConfig;
 use crate::control::default_control_socket_path;
 /// Trusted system binary resolution preventing `PATH` hijacking on `sudo`/`systemctl`/`nfqws2`.
 use crate::runtime::resolve_trusted_system_bin;
+/// Silent elevated Win32 child spawning when starting standalone daemon from unelevated TUI.
+#[cfg(windows)]
+use crate::runtime::spawn_elevated_windows;
 /// Windows service/task state enum shared cleanly across launcher policy tests.
 use crate::tools::ScServiceState;
 /// Symlink-safe TOML writer, `~/` expansion, and non-interactive `sudo` credential probe.
@@ -325,7 +328,33 @@ fn start_standalone_daemon_windows(
         .status
         .has_net_caps
     {
-        return DaemonLaunchOutcome::Unavailable;
+        let mut args: Vec<std::ffi::OsString> = Vec::new();
+        if let Some(sub) = subcmd
+        {
+            args.push(sub.into());
+        }
+        args.extend([
+            "--config".into(),
+            cfg_path
+                .as_os_str()
+                .to_owned(),
+            "--control-socket".into(),
+            sock_path
+                .as_os_str()
+                .to_owned(),
+        ]);
+        if let Err(err) = spawn_elevated_windows(bin, &args, true, false)
+        {
+            return DaemonLaunchOutcome::Failed(err);
+        }
+        return wait_and_attach_socket(
+            state,
+            session_tab2,
+            &format!(
+                "Elevated WinDivert daemon started, but control IPC at {} did not appear",
+                sock_path.display()
+            ),
+        );
     }
     let mut cmd = Command::new(bin);
     if let Some(sub) = subcmd

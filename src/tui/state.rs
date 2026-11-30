@@ -249,7 +249,7 @@ impl AppState
             {
                 AuthModal::confirm(
                     ModalPurpose::GrantCaps,
-                    "Right-click zapret-rs.exe -> Run as administrator".to_owned(),
+                    "UAC \"runas\" -> elevated zapret-rs.exe (or install --task)".to_owned(),
                 )
             }
             else

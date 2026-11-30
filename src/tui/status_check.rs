@@ -120,6 +120,16 @@ pub fn collect_component_statuses_with_cache(
         produced = Some(fresh);
         (d, c, dns_row)
     };
+    let win_svc_note = state
+        .status
+        .probe_cache
+        .as_ref()
+        .or(produced.as_ref())
+        .and_then(|cache| {
+            cache
+                .win_svc_note
+                .as_deref()
+        });
     let checks = vec![
         check_privileges(state),
         driver,
@@ -127,7 +137,7 @@ pub fn collect_component_statuses_with_cache(
         curl,
         dns,
         check_config(state),
-        check_daemon_ipc(state),
+        check_daemon_ipc(state, win_svc_note),
         check_web_ui(state),
         check_finder_summary(state),
         check_speed_summary(state),
@@ -221,7 +231,7 @@ fn check_privileges(state: &AppState) -> ComponentCheck
                 name: "Privileges",
                 health: ComponentHealth::Err,
                 summary: "Standard user (not elevated)".to_owned(),
-                detail: "WinDivert requires Administrator privileges. Right-click zapret-rs.exe and select \"Run as administrator\", or launch from an elevated Windows Terminal."
+                detail: "WinDivert requires Administrator privileges. Press 'g' to elevate via UAC, or register 'zapret-rs install --task' / '--service' for zero-UAC runs."
                     .to_owned(),
             }
         }
@@ -380,8 +390,8 @@ fn check_config(state: &AppState) -> ComponentCheck
     }
 }
 
-/// Checks live daemon / control IPC reachability and `systemd` unit state on Linux.
-fn check_daemon_ipc(state: &AppState) -> ComponentCheck
+/// Checks live daemon / control IPC reachability and `systemd` / Windows background runner state.
+fn check_daemon_ipc(state: &AppState, win_svc_note: Option<&str>) -> ComponentCheck
 {
     let detected = detect_control_socket(
         state
@@ -434,17 +444,24 @@ fn check_daemon_ipc(state: &AppState) -> ComponentCheck
             )
     );
     #[cfg(not(target_os = "linux"))]
-    let detail = format!(
-        "Control IPC endpoint: {}.",
-        detected
+    let detail = {
+        let ep = detected
             .as_ref()
             .map_or_else(
                 || "none active".to_owned(),
-                |p| p
-                    .display()
-                    .to_string()
-            )
-    );
+                |p| {
+                    p.display()
+                        .to_string()
+                },
+            );
+        match win_svc_note
+        {
+            Some(note) => format!("Control IPC endpoint: {ep}. {note}."),
+            None => format!("Control IPC endpoint: {ep}."),
+        }
+    };
+    #[cfg(target_os = "linux")]
+    let _ = win_svc_note;
 
     let health = match &state
         .run

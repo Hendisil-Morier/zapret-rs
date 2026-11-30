@@ -302,7 +302,7 @@ fn auth_modal_metadata(purpose: ModalPurpose, t: &Theme)
     };
     let action_hint = match purpose
     {
-        ModalPurpose::GrantCaps if cfg!(windows) => "[Enter/Esc] Dismiss",
+        ModalPurpose::GrantCaps if cfg!(windows) => "[Enter] Elevate via UAC   [Esc] Dismiss",
         ModalPurpose::GrantCaps => "[Enter] Grant & Restart   [Esc] Dismiss",
         ModalPurpose::SudoForScan | ModalPurpose::SudoForDaemon =>
         {
@@ -414,9 +414,9 @@ fn draw_auth_modal_middle(frame: &mut Frame, area: Rect, modal: &AuthModal, is_c
         draw_bordered_notice(
             frame,
             area,
-            " Right-click zapret-rs.exe and select \"Run as administrator\", then retry.",
-            t.warn_bright,
-            t.warn,
+            " Opens an elevated zapret-rs window via UAC (or register --task for zero-UAC).",
+            t.ok_bright,
+            t.ok,
         );
     }
     else if modal.needs_password
