@@ -1,0 +1,33 @@
+# Built-in OS DNS / encrypted DNS (DoH on Windows, DoT on Linux) presets (`config/dns.toml`).
+#
+# Copy modified or custom `[presets.<name>]` sections to `~/.config/zapret-rs/dns.toml`
+# (`%APPDATA%\zapret-rs\dns.toml` on Windows) to override built-in labels/endpoints or add
+# your own resolver for `zapret-rs dns <name>`. Existing presets preserve omitted fields.
+
+[presets.cloudflare]
+label = "Cloudflare (1.1.1.1, DoH)"
+aliases = ["cf", "1.1.1.1"]
+ipv4 = ["1.1.1.1", "1.0.0.1"]
+ipv6 = ["2606:4700:4700::1111", "2606:4700:4700::1001"]
+doh = "https://cloudflare-dns.com/dns-query"
+
+[presets.google]
+label = "Google (8.8.8.8, DoH)"
+aliases = ["8.8.8.8"]
+ipv4 = ["8.8.8.8", "8.8.4.4"]
+ipv6 = ["2001:4860:4860::8888", "2001:4860:4860::8844"]
+doh = "https://dns.google/dns-query"
+
+[presets.quad9]
+label = "Quad9 (9.9.9.9, DoH)"
+aliases = ["9.9.9.9"]
+ipv4 = ["9.9.9.9", "149.112.112.112"]
+ipv6 = ["2620:fe::fe", "2620:fe::9"]
+doh = "https://dns.quad9.net/dns-query"
+
+[presets.adguard]
+label = "AdGuard (94.140.14.14, DoH)"
+aliases = []
+ipv4 = ["94.140.14.14", "94.140.15.15"]
+ipv6 = ["2a10:50c0::ad1:ff", "2a10:50c0::ad2:ff"]
+doh = "https://dns.adguard-dns.com/dns-query"

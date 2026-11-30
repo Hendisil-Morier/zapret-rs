@@ -4,6 +4,8 @@
 pub mod daemon;
 /// OS-level DNS and encrypted DNS (DoH/DoT) preset manager and CLI (`dns`).
 pub mod dns;
+/// Embedded and user-overlaid DNS/DoH preset catalog loader (`config/dns.toml`).
+pub mod dns_catalog;
 /// Self-installing CLI (`install` / `uninstall`) for binary, Lua scripts, caps, and systemd.
 pub mod installer;
 /// Linux capability-target lockdown, trusted `systemctl` runner, and sanitized systemd unit renderer.
@@ -27,8 +29,10 @@ pub mod web;
 
 /// Public API re-export for the shared `nfqws2` daemon CLI entry point.
 pub use daemon::run_nfqws2_cli;
-/// Public API re-exports for OS DNS/DoH preset status, apply, and CLI runner.
-pub use dns::{DnsPreset, DnsStatus, apply_dns_preset, detect_dns_status, run_dns_cli};
+/// Public API re-exports for OS DNS/DoH preset status, apply, catalog, and CLI runner.
+pub use dns::{DnsPreset, DnsStatus, apply_dns_preset, apply_dns_spec, detect_dns_status, run_dns_cli};
+/// Public API re-exports for embedded and user-overlaid DNS preset catalogs (`config/dns.toml`).
+pub use dns_catalog::{DEFAULT_DNS_TOML, DnsCatalog, DnsPresetSpec};
 /// Public API re-exports for `install` / `uninstall` CLI commands and systemd unit rendering.
 pub use installer::{
     SYMLINK_NAMES, WINDOWS_DRIVER_ARTIFACTS, remove_windows_driver_artifacts, run_install_cli,
