@@ -9,6 +9,8 @@ use ratatui::layout::{Constraint, Direction, Layout, Position, Rect};
 use crate::tui::hints_ui::handle_hint_popup_click;
 /// Tab 6 interactive Auto Hostlist / Blacklist row click and scroll handler.
 use crate::tui::hostlist_tab::handle_hostlist_mouse;
+/// Centered modal click, button chip, outside-dismiss, and scroll handler.
+use crate::tui::mouse_modals::handle_modal_mouse;
 /// Per-tab mouse click and wheel scroll handlers for Tabs 1 through 4.
 use crate::tui::mouse_tabs::{
     handle_config_mouse, handle_finder_mouse, handle_run_mouse, handle_speed_mouse,
@@ -28,14 +30,7 @@ use crate::tui::types::{ActiveTab, AppAction, step_selection, visible_window};
 /// cannot accidentally activate while a modal is visible.
 pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent, area: Rect) -> AppAction
 {
-    if state
-        .modal
-        .is_some()
-        || state
-            .prompt_modal
-            .is_some()
-        || area.width == 0
-        || area.height == 0
+    if area.width == 0 || area.height == 0
     {
         return AppAction::None;
     }
@@ -52,51 +47,9 @@ pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent, area: Rect) -
         return AppAction::None;
     }
 
-    if state.help_open
+    if let Some(action) = handle_modal_mouse(state, pos, is_left, scroll_dir, area)
     {
-        if is_left
-        {
-            state.help_open = false;
-            state.reset_hint();
-        }
-        return AppAction::None;
-    }
-    if state.tab == ActiveTab::Run
-        && state
-            .inspector
-            .detail_open
-    {
-        if is_left
-        {
-            state
-                .inspector
-                .detail_open = false;
-            state.status_banner = "Closed packet detail.".to_owned();
-        }
-        return AppAction::None;
-    }
-    if state.tab == ActiveTab::Finder
-        && state
-            .finder
-            .result_detail_open
-    {
-        if let Some(dir) = scroll_dir
-        {
-            let cur = state
-                .finder
-                .result_detail_scroll;
-            state
-                .finder
-                .result_detail_scroll = if dir < 0 { cur.saturating_sub(1) } else { cur.saturating_add(1) };
-        }
-        else if is_left
-        {
-            state
-                .finder
-                .result_detail_open = false;
-            state.status_banner = "Closed result detail.".to_owned();
-        }
-        return AppAction::None;
+        return action;
     }
 
     let chunks = Layout::default()

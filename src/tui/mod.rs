@@ -44,6 +44,8 @@ pub mod keybinds;
 pub mod modal;
 /// Mouse click and scroll wheel hit-testing aligned to the `ratatui` panel layouts.
 pub mod mouse;
+/// Mouse click, button chip, outside-dismiss, and wheel handlers for centered modals.
+pub(crate) mod mouse_modals;
 /// Per-tab mouse click and wheel scroll handlers shared with [`mouse`].
 pub(crate) mod mouse_tabs;
 /// Centered plain-text input modal for Blacklist, Auto Hostlist, and Web UI actions.

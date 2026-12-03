@@ -150,14 +150,20 @@ fn mouse_interacts_with_finder_run_config_and_speed_panels()
             .selected,
         1
     );
-    // Clicking already-selected row opens detail; next click closes it.
+    // Clicking already-selected row opens detail; inside clicks stay open, outside clicks close it.
     handle_mouse_event(&mut state, click(20, 16), AREA);
     assert!(
         state
             .inspector
             .detail_open
     );
-    handle_mouse_event(&mut state, click(20, 16), AREA);
+    handle_mouse_event(&mut state, click(30, 16), AREA);
+    assert!(
+        state
+            .inspector
+            .detail_open
+    );
+    handle_mouse_event(&mut state, click(5, 5), AREA);
     assert!(
         !state
             .inspector
@@ -356,8 +362,14 @@ fn finder_results_second_click_opens_and_closes_detail_modal()
         1
     );
 
-    // Clicking anywhere while the popup is open closes it.
-    handle_mouse_event(&mut state, click(60, 9), AREA);
+    // Inside body clicks keep popup open; clicking outside closes it.
+    handle_mouse_event(&mut state, click(60, 12), AREA);
+    assert!(
+        state
+            .finder
+            .result_detail_open
+    );
+    handle_mouse_event(&mut state, click(5, 5), AREA);
     assert!(
         !state
             .finder
