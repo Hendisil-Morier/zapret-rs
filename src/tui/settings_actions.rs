@@ -12,8 +12,8 @@ use crate::tui::app_config_save::ensure_default_app_config_file;
 use crate::tui::editor::{resolve_editor_command, spawn_unprivileged_editor};
 /// Complete remappable keymap baseline used when resetting modified bindings.
 use crate::tui::keybind_schema::Keybinds;
-/// Shared mouse two-column splitter and windowed row click mapper.
-use crate::tui::mouse::{click_windowed_row, split_header_and_columns};
+/// Shared mouse two-column splitter, single-list hit-tester, and windowed row click mapper.
+use crate::tui::mouse::{click_windowed_row, select_list_row, split_header_and_columns};
 /// Terminal alternate-screen session wrapper suspended cleanly while `$EDITOR` runs.
 use crate::tui::session::TerminalSession;
 /// Tab 7 table metrics and selectable option/keybind descriptors.
@@ -206,88 +206,93 @@ pub(crate) fn handle_settings_mouse(
 )
 {
     let cols = split_header_and_columns(body, 40, 60);
-    if cols[0].contains(pos)
+    let target_focus = if cols[0].contains(pos)
     {
-        let was_options = state
-            .settings
-            .focus
-            == SettingsFocus::Options;
-        state
-            .settings
-            .focus = SettingsFocus::Options;
-        if let Some(dir) = scroll_dir
-        {
-            if !state
-                .settings
-                .editing_option
-            {
-                state
-                    .settings
-                    .move_selection(if dir < 0 { -1 } else { 1 });
-            }
-        }
-        else if is_left && pos.y > cols[0].y && pos.y + 1 < cols[0].bottom()
-        {
-            let row = usize::from(pos.y - (cols[0].y + 1));
-            if let Some(&setting) = SettingRow::ALL.get(row)
-            {
-                let already = state
-                    .settings
-                    .option_sel
-                    == row;
-                state
-                    .settings
-                    .option_sel = row;
-                state
-                    .settings
-                    .editing_option = false;
-                let is_path = matches!(
-                    setting,
-                    SettingRow::Nfqws2Config | SettingRow::LuaDir | SettingRow::ControlSocket
-                );
-                if !is_path || (was_options && already)
-                {
-                    state.activate_selected_setting_or_keybind();
-                }
-            }
-        }
+        SettingsFocus::Options
     }
     else if cols[1].contains(pos)
     {
-        let was_kb = state
+        SettingsFocus::Keybinds
+    }
+    else
+    {
+        return;
+    };
+    let was_focused = state
+        .settings
+        .focus
+        == target_focus;
+    state
+        .settings
+        .focus = target_focus;
+
+    if let Some(dir) = scroll_dir
+    {
+        if !state
             .settings
-            .focus
-            == SettingsFocus::Keybinds;
-        state
-            .settings
-            .focus = SettingsFocus::Keybinds;
-        if let Some(dir) = scroll_dir
-        {
-            if !state
+            .editing_option
+            && !state
                 .settings
                 .capturing_rebind
-            {
-                state
-                    .settings
-                    .move_selection(if dir < 0 { -1 } else { 1 });
-            }
-        }
-        else if is_left
         {
-            let already = click_windowed_row(
-                pos.y,
-                cols[1],
-                2,
-                KEYBIND_ENTRIES.len(),
-                &mut state
-                    .settings
-                    .keybind_sel,
+            state
+                .settings
+                .move_selection(if dir < 0 { -1 } else { 1 });
+        }
+        return;
+    }
+    if !is_left
+    {
+        return;
+    }
+    if target_focus == SettingsFocus::Options
+    {
+        if let Some((row, already)) = select_list_row(
+            pos.y,
+            cols[0],
+            SettingRow::ALL.len(),
+            &mut state
+                .settings
+                .option_sel,
+        )
+        {
+            state
+                .settings
+                .editing_option = false;
+            let is_path = matches!(
+                SettingRow::ALL[row],
+                SettingRow::Nfqws2Config | SettingRow::LuaDir | SettingRow::ControlSocket
             );
-            if was_kb && already
+            if !is_path || (was_focused && already)
             {
                 state.activate_selected_setting_or_keybind();
             }
         }
+    }
+    else if was_focused
+        && click_windowed_row(
+            pos.y,
+            cols[1],
+            2,
+            KEYBIND_ENTRIES.len(),
+            &mut state
+                .settings
+                .keybind_sel,
+        )
+    {
+        state.activate_selected_setting_or_keybind();
+    }
+    else
+    {
+        click_windowed_row(
+            pos.y,
+            cols[1],
+            2,
+            KEYBIND_ENTRIES.len(),
+            &mut state
+                .settings
+                .keybind_sel,
+        );
     }
 }
 

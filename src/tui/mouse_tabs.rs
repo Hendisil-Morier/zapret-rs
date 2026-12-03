@@ -4,7 +4,9 @@
 use ratatui::layout::{Constraint, Direction, Layout, Position, Rect};
 
 /// Shared hit-testing, row selection, and wheel-scrolling helpers from the top-level mouse module.
-use crate::tui::mouse::{click_windowed_row, hit_substring, scroll_log_n, scroll_pane_n};
+use crate::tui::mouse::{
+    click_windowed_row, hit_substring, scroll_clamped_lines, scroll_log_n, select_list_row,
+};
 /// Shared Tab 2 vertical pane splitter aligned with `draw_run_tab`.
 use crate::tui::render_run::split_run_tab_rows;
 /// Application state mutated on click or wheel scroll.
@@ -43,20 +45,19 @@ pub(super) fn handle_finder_mouse(
         }
         if is_left && pos.y > cols[0].y && pos.y + 1 < cols[0].bottom()
         {
-            let row = usize::from(pos.y - (cols[0].y + 1));
-            if let Some(&field) = FinderField::ALL.get(row)
+            if let Some((row, already_focused)) = select_list_row(
+                pos.y,
+                cols[0],
+                FinderField::ALL.len(),
+                &mut state
+                    .finder
+                    .focus_idx,
+            )
             {
-                let already_focused = state
-                    .finder
-                    .focus_idx
-                    == row;
-                state
-                    .finder
-                    .focus_idx = row;
                 state
                     .finder
                     .text_scroll = 0;
-                if field.is_text()
+                if FinderField::ALL[row].is_text()
                 {
                     if already_focused
                     {
@@ -333,18 +334,12 @@ pub(super) fn handle_config_mouse(
                     .count()
                     .max(1)
             };
-            let view_h = usize::from(
-                cols[0]
-                    .height
-                    .saturating_sub(2),
-            )
-            .max(1);
-            let max_scroll = u16::try_from(total_lines.saturating_sub(view_h)).unwrap_or(u16::MAX);
-            scroll_pane_n(
+            scroll_clamped_lines(
                 &mut state
                     .config
                     .toml_scroll,
-                max_scroll,
+                cols[0],
+                total_lines,
                 dir,
                 3,
             );
@@ -373,18 +368,12 @@ pub(super) fn handle_config_mouse(
                         .div_ceil(inner_w)
                 })
                 .sum();
-            let view_h = usize::from(
-                cols[1]
-                    .height
-                    .saturating_sub(2),
-            )
-            .max(1);
-            let max_scroll = u16::try_from(visual_lines.saturating_sub(view_h)).unwrap_or(u16::MAX);
-            scroll_pane_n(
+            scroll_clamped_lines(
                 &mut state
                     .focus
                     .nft_scroll,
-                max_scroll,
+                cols[1],
+                visual_lines,
                 dir,
                 3,
             );

@@ -40,6 +40,28 @@ pub(crate) struct TerminalSession
     mouse_capture: bool,
 }
 
+/// Leaves alternate screen, optional mouse capture, bracketed paste, and raw mode cleanly.
+fn leave_terminal_modes(out: &mut impl io::Write, mouse_capture: bool)
+{
+    let _ = execute!(out, DisableBracketedPaste);
+    if mouse_capture
+    {
+        let _ = execute!(out, DisableMouseCapture);
+    }
+    let _ = execute!(out, LeaveAlternateScreen);
+    let _ = disable_raw_mode();
+}
+
+/// Applies optional mouse capture and bracketed paste onto an alternate-screen writer handle.
+fn enable_tui_input_modes(out: &mut impl io::Write, mouse_capture: bool)
+{
+    if mouse_capture
+    {
+        let _ = execute!(out, EnableMouseCapture);
+    }
+    let _ = execute!(out, EnableBracketedPaste);
+}
+
 impl TerminalSession
 {
     /// Enters raw mode, alternate screen buffer, and optional mouse capture.
@@ -68,11 +90,7 @@ impl TerminalSession
             let _ = disable_raw_mode();
             return Err(format!("failed to enter alternate screen: {err}"));
         }
-        if mouse_capture
-        {
-            let _ = execute!(stdout, EnableMouseCapture);
-        }
-        let _ = execute!(stdout, EnableBracketedPaste);
+        enable_tui_input_modes(&mut stdout, mouse_capture);
         let backend = CrosstermBackend::new(stdout);
         let mut terminal =
             Terminal::new(backend).map_err(|err| format!("failed to initialize terminal: {err}"))?;
@@ -84,43 +102,21 @@ impl TerminalSession
     /// Temporarily leaves alternate screen, mouse capture, and raw mode while running `action`.
     pub(crate) fn suspend_for<T, F: FnOnce() -> T>(&mut self, action: F) -> T
     {
-        let _ = execute!(
+        leave_terminal_modes(
             self.terminal
                 .backend_mut(),
-            DisableBracketedPaste
+            self.mouse_capture,
         );
-        if self.mouse_capture
-        {
-            let _ = execute!(
-                self.terminal
-                    .backend_mut(),
-                DisableMouseCapture
-            );
-        }
-        let _ = execute!(
-            self.terminal
-                .backend_mut(),
-            LeaveAlternateScreen
-        );
-        let _ = disable_raw_mode();
         let result = action();
         let _ = execute!(
             self.terminal
                 .backend_mut(),
             EnterAlternateScreen
         );
-        if self.mouse_capture
-        {
-            let _ = execute!(
-                self.terminal
-                    .backend_mut(),
-                EnableMouseCapture
-            );
-        }
-        let _ = execute!(
+        enable_tui_input_modes(
             self.terminal
                 .backend_mut(),
-            EnableBracketedPaste
+            self.mouse_capture,
         );
         let _ = enable_raw_mode();
         let _ = self
@@ -137,25 +133,11 @@ impl Drop for TerminalSession
     {
         if self.restore_on_drop
         {
-            let _ = execute!(
+            leave_terminal_modes(
                 self.terminal
                     .backend_mut(),
-                DisableBracketedPaste
+                self.mouse_capture,
             );
-            if self.mouse_capture
-            {
-                let _ = execute!(
-                    self.terminal
-                        .backend_mut(),
-                    DisableMouseCapture
-                );
-            }
-            let _ = execute!(
-                self.terminal
-                    .backend_mut(),
-                LeaveAlternateScreen
-            );
-            let _ = disable_raw_mode();
             let _ = self
                 .terminal
                 .show_cursor();

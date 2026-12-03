@@ -249,9 +249,46 @@ fn handle_footer_click(state: &mut AppState, col: u16, footer_area: Rect) -> App
     AppAction::None
 }
 
-/// Applies `steps` vertical wheel steps to a top-anchored scroll offset bounded by `max_scroll`.
-pub(super) fn scroll_pane_n(scroll: &mut u16, max_scroll: u16, dir: isize, steps: u16)
+/// Maps a left click inside a 1-row-bordered list panel onto `0..len` without scrolling.
+///
+/// Returns `Some((row, already_selected))` when hitting an active row inside `rect`.
+pub(crate) fn select_list_row(
+    pos_y: u16,
+    rect: Rect,
+    len: usize,
+    selected: &mut usize,
+) -> Option<(usize, bool)>
 {
+    if pos_y <= rect.y || pos_y + 1 >= rect.bottom()
+    {
+        return None;
+    }
+    let row = usize::from(pos_y - (rect.y + 1));
+    if row >= len
+    {
+        return None;
+    }
+    let already = *selected == row;
+    *selected = row;
+    Some((row, already))
+}
+
+/// Applies `steps` vertical wheel steps to a top-anchored scroll offset bounded by rendered `total_lines`.
+pub(crate) fn scroll_clamped_lines(
+    scroll: &mut u16,
+    view_rect: Rect,
+    total_lines: usize,
+    dir: isize,
+    steps: u16,
+)
+{
+    let view_h = usize::from(
+        view_rect
+            .height
+            .saturating_sub(2),
+    )
+    .max(1);
+    let max_scroll = u16::try_from(total_lines.saturating_sub(view_h)).unwrap_or(u16::MAX);
     let next = if dir < 0 { scroll.saturating_sub(steps) } else { scroll.saturating_add(steps) };
     *scroll = next.min(max_scroll);
 }

@@ -47,60 +47,61 @@ fn trigger_modal_key(state: &mut AppState, code: KeyCode) -> AppAction
     state.handle_key(KeyEvent::new(code, KeyModifiers::NONE))
 }
 
-/// Handles left clicks on [`AuthModal`] footer action chips and outside-box dismissal.
-fn handle_auth_modal_mouse(state: &mut AppState, pos: Position, is_left: bool, area: Rect) -> AppAction
+/// Matches clicked footer chips in order and triggers the mapped synthetic modal key.
+fn dispatch_footer_chips(state: &mut AppState, pos: Position, row: Rect, hint: &str) -> AppAction
 {
-    let Some(purpose) = state
-        .modal
-        .as_ref()
-        .map(|m| m.purpose)
-    else
-    {
-        return AppAction::None;
-    };
-    if !is_left
+    if pos.y != row.y || !row.contains(pos)
     {
         return AppAction::None;
     }
-    let (popup, rows, _, hint) = auth_modal_layout(area, purpose);
-    if !popup.contains(pos)
+    let rel = usize::from(pos.x - row.x);
+    for &(prefix, code) in &[
+        ("[Enter]", KeyCode::Enter),
+        ("[k]", KeyCode::Char('k')),
+        ("[l]", KeyCode::Char('l')),
+        ("[Esc]", KeyCode::Esc),
+    ]
     {
-        return trigger_modal_key(state, KeyCode::Esc);
-    }
-    if pos.y == rows[4].y && rows[4].contains(pos)
-    {
-        let rel = usize::from(pos.x - rows[4].x);
-        if hit_chip_prefix(rel, hint, "[Enter]")
+        if hit_chip_prefix(rel, hint, prefix)
         {
-            return trigger_modal_key(state, KeyCode::Enter);
-        }
-        if hit_chip_prefix(rel, hint, "[k]")
-        {
-            return trigger_modal_key(state, KeyCode::Char('k'));
-        }
-        if hit_chip_prefix(rel, hint, "[Esc]")
-        {
-            return trigger_modal_key(state, KeyCode::Esc);
+            return trigger_modal_key(state, code);
         }
     }
     AppAction::None
 }
 
-/// Handles left clicks on [`PromptModal`] chips, Web UI mode toggles, and outside-box dismissal.
-fn handle_prompt_modal_mouse(state: &mut AppState, pos: Position, is_left: bool, area: Rect) -> AppAction
+/// Handles left clicks on [`AuthModal`] footer action chips and outside-box dismissal.
+fn handle_auth_modal_mouse(state: &mut AppState, pos: Position, area: Rect) -> AppAction
 {
-    let Some(kind) = state
-        .prompt_modal
+    let Some(modal) = state
+        .modal
         .as_ref()
-        .map(|m| m.kind)
     else
     {
         return AppAction::None;
     };
-    if !is_left
+    let (popup, rows, _, hint) = auth_modal_layout(area, modal.purpose);
+    if !popup.contains(pos)
+    {
+        trigger_modal_key(state, KeyCode::Esc)
+    }
+    else
+    {
+        dispatch_footer_chips(state, pos, rows[4], hint)
+    }
+}
+
+/// Handles left clicks on [`PromptModal`] chips, Web UI mode toggles, and outside-box dismissal.
+fn handle_prompt_modal_mouse(state: &mut AppState, pos: Position, area: Rect) -> AppAction
+{
+    let Some(prompt) = state
+        .prompt_modal
+        .as_ref()
+    else
     {
         return AppAction::None;
-    }
+    };
+    let kind = prompt.kind;
     let (popup, rows, hint) = prompt_modal_layout(area, kind);
     if !popup.contains(pos)
     {
@@ -122,23 +123,7 @@ fn handle_prompt_modal_mouse(state: &mut AppState, pos: Position, is_left: bool,
             return trigger_modal_key(state, KeyCode::Char('l'));
         }
     }
-    if pos.y == rows[3].y && rows[3].contains(pos)
-    {
-        let rel = usize::from(pos.x - rows[3].x);
-        if hit_chip_prefix(rel, hint, "[Enter]")
-        {
-            return trigger_modal_key(state, KeyCode::Enter);
-        }
-        if hit_chip_prefix(rel, hint, "[l]")
-        {
-            return trigger_modal_key(state, KeyCode::Char('l'));
-        }
-        if hit_chip_prefix(rel, hint, "[Esc]")
-        {
-            return trigger_modal_key(state, KeyCode::Esc);
-        }
-    }
-    AppAction::None
+    dispatch_footer_chips(state, pos, rows[3], hint)
 }
 
 /// Handles clicks outside or on the Close chip of centered detail modals (`Tab 1` / `Tab 2`).
@@ -161,13 +146,13 @@ pub(super) fn handle_modal_mouse(
         .modal
         .is_some()
     {
-        return Some(handle_auth_modal_mouse(state, pos, is_left, area));
+        return Some(if is_left { handle_auth_modal_mouse(state, pos, area) } else { AppAction::None });
     }
     if state
         .prompt_modal
         .is_some()
     {
-        return Some(handle_prompt_modal_mouse(state, pos, is_left, area));
+        return Some(if is_left { handle_prompt_modal_mouse(state, pos, area) } else { AppAction::None });
     }
     if state.help_open
     {

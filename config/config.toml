@@ -13,6 +13,9 @@
 # Start with manual packet-filter rules instead of automatic nftables/WinDivert setup.
 no_nft = false
 
+# Capture terminal mouse clicks and scroll wheel events (`false` preserves native drag-select).
+mouse = true
+
 # Custom Unix control socket path for attaching to a background daemon.
 # control_socket = "/run/zapret-rs/control.sock"
 
