@@ -5,10 +5,15 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 /// Terminal buffer renderer verifying exact drawn chip and modal coordinates.
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
-/// Mouse handler and action enum under test.
+/// Packet record builder helpers for Tab 2 Inspector focus-gate checks.
+use zapret_rs::telemetry::{PacketRecord, PacketVerdict};
+/// Tab 1 target struct for Results focus-gate checks.
+use zapret_rs::tools::{IpFamily, ProbeOutcome, ProbeProtocol, TargetScanResult};
+/// Mouse handler, action enum, and state types under test.
 use zapret_rs::tui::{
-    AppState, AuthModal, ModalPurpose, PromptKind, PromptModal, draw_app, mouse::handle_mouse_event,
-    types::AppAction,
+    AppState, AuthModal, ModalPurpose, PromptKind, PromptModal, draw_app,
+    mouse::handle_mouse_event,
+    types::{ActiveTab, AppAction, FinderFocus, RunFocus},
 };
 
 /// Standard 120x32 terminal area used for render-to-mouse alignment tests.
@@ -111,4 +116,128 @@ fn rendered_modal_chips_and_outside_clicks_behave_accurately()
     assert!(state.help_open);
     handle_mouse_event(&mut state, click(cx, cy), AREA);
     assert!(!state.help_open);
+}
+
+#[test]
+fn setup_scroll_preserves_edit_and_unfocused_row0_click_does_not_ambush_modal()
+{
+    let mut state = AppState::new(None, None, false);
+
+    // Clicking Domains twice enters edit mode; wheel scroll over Setup preserves active edit.
+    handle_mouse_event(&mut state, click(10, 4), AREA);
+    handle_mouse_event(&mut state, click(10, 4), AREA);
+    assert!(
+        state
+            .finder
+            .editing_text
+    );
+    handle_mouse_event(
+        &mut state,
+        MouseEvent { kind: MouseEventKind::ScrollDown, column: 10, row: 6, modifiers: KeyModifiers::NONE },
+        AREA,
+    );
+    assert!(
+        state
+            .finder
+            .editing_text
+    );
+    assert_eq!(
+        state
+            .finder
+            .focus_idx,
+        0
+    );
+
+    // Unfocused click on Tab 1 Results row 0 focuses & selects row 0 without opening detail modal.
+    state
+        .finder
+        .targets
+        .push(TargetScanResult {
+            domain: "blocked.example".to_owned(),
+            proto: ProbeProtocol::Tls13,
+            ipv: IpFamily::V4,
+            baseline: ProbeOutcome::TcpReset,
+            skipped_unblocked: false,
+            tested_count: 4,
+            matches: Vec::new(),
+        });
+    handle_mouse_event(&mut state, click(60, 8), AREA);
+    assert_eq!(
+        state
+            .focus
+            .finder,
+        FinderFocus::Results
+    );
+    assert!(
+        !state
+            .finder
+            .result_detail_open
+    );
+    handle_mouse_event(&mut state, click(60, 8), AREA);
+    assert!(
+        state
+            .finder
+            .result_detail_open
+    );
+
+    // Unfocused click on Tab 2 Inspector row 0 (from Log focus) focuses without opening detail modal.
+    state.tab = ActiveTab::Run;
+    state
+        .focus
+        .run = RunFocus::Log;
+    state
+        .inspector
+        .push(PacketRecord {
+            seq: 1,
+            direction: "OUT".to_owned(),
+            proto: "TCP".to_owned(),
+            src: "10.0.0.2:5000".to_owned(),
+            dst: "1.1.1.1:443".to_owned(),
+            ttl: 64,
+            fwmark: 0,
+            iface: "eth0".to_owned(),
+            payload_len: 64,
+            tcp_detail: None,
+            info: "TLS".to_owned(),
+            verdict: PacketVerdict::Pass,
+            profile: None,
+            payload_preview: Vec::new(),
+        });
+    handle_mouse_event(&mut state, click(20, 15), AREA);
+    assert_eq!(
+        state
+            .focus
+            .run,
+        RunFocus::Inspector
+    );
+    assert!(
+        !state
+            .inspector
+            .detail_open
+    );
+
+    // Tab 3 Config scroll clamps to rendered document bounds.
+    state.tab = ActiveTab::Config;
+    state
+        .config
+        .active_toml = "a = 1\nb = 2\nc = 3".to_owned();
+    for _ in 0..10
+    {
+        handle_mouse_event(
+            &mut state,
+            MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: 20,
+                row: 10,
+                modifiers: KeyModifiers::NONE,
+            },
+            AREA,
+        );
+    }
+    assert_eq!(
+        state
+            .config
+            .toml_scroll,
+        0
+    );
 }

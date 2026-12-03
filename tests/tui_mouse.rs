@@ -170,9 +170,16 @@ fn mouse_interacts_with_finder_run_config_and_speed_panels()
             .detail_open
     );
 
-    // Tab 3: scroll wheel in left TOML and right nft focuses & scrolls.
+    // Tab 3: scroll wheel in left TOML and right nft focuses & scrolls within rendered bounds.
     state.tab = ActiveTab::Config;
-    handle_mouse_event(&mut state, scroll(20, 10, true), AREA);
+    state
+        .config
+        .active_toml = (1..=40)
+        .map(|i| format!("key_{i} = {i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let short_cfg_area = Rect::new(0, 0, 120, 14);
+    handle_mouse_event(&mut state, scroll(20, 6, true), short_cfg_area);
     assert_eq!(
         (
             state
@@ -184,7 +191,7 @@ fn mouse_interacts_with_finder_run_config_and_speed_panels()
         ),
         (ConfigFocus::Toml, 3)
     );
-    handle_mouse_event(&mut state, scroll(90, 10, true), AREA);
+    handle_mouse_event(&mut state, scroll(90, 6, true), short_cfg_area);
     assert_eq!(
         (
             state

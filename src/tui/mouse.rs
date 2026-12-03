@@ -247,10 +247,11 @@ fn handle_footer_click(state: &mut AppState, col: u16, footer_area: Rect) -> App
     AppAction::None
 }
 
-/// Applies `steps` vertical wheel steps to a top-anchored scroll offset.
-pub(super) fn scroll_pane_n(scroll: &mut u16, dir: isize, steps: u16)
+/// Applies `steps` vertical wheel steps to a top-anchored scroll offset bounded by `max_scroll`.
+pub(super) fn scroll_pane_n(scroll: &mut u16, max_scroll: u16, dir: isize, steps: u16)
 {
-    *scroll = if dir < 0 { scroll.saturating_sub(steps) } else { scroll.saturating_add(steps) };
+    let next = if dir < 0 { scroll.saturating_sub(steps) } else { scroll.saturating_add(steps) };
+    *scroll = next.min(max_scroll);
 }
 
 /// Applies `steps` vertical wheel steps to a bottom-anchored log scroll offset (`0` = live tail).

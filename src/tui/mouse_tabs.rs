@@ -33,10 +33,12 @@ pub(super) fn handle_finder_mouse(
             .finder = FinderFocus::Setup;
         if let Some(dir) = scroll_dir
         {
-            state
+            if !state
                 .finder
-                .editing_text = false;
-            state.step_finder_setup_focus(dir > 0);
+                .editing_text
+            {
+                state.step_finder_setup_focus(dir > 0);
+            }
             return;
         }
         if is_left && pos.y > cols[0].y && pos.y + 1 < cols[0].bottom()
@@ -76,6 +78,12 @@ pub(super) fn handle_finder_mouse(
                     state.activate_focused_finder_field();
                 }
             }
+            else
+            {
+                state
+                    .finder
+                    .editing_text = false;
+            }
         }
         return;
     }
@@ -90,6 +98,10 @@ pub(super) fn handle_finder_mouse(
 
     if right[1].contains(pos)
     {
+        let was_focused = state
+            .focus
+            .finder
+            == FinderFocus::Results;
         state
             .focus
             .finder = FinderFocus::Results;
@@ -123,7 +135,7 @@ pub(super) fn handle_finder_mouse(
                 &mut state
                     .focus
                     .finder_results_sel,
-            )
+            ) && was_focused
             {
                 state
                     .finder
@@ -219,6 +231,10 @@ pub(super) fn handle_run_mouse(
 
     if rows[2].contains(pos)
     {
+        let was_focused = state
+            .focus
+            .run
+            == RunFocus::Inspector;
         state
             .focus
             .run = RunFocus::Inspector;
@@ -249,6 +265,7 @@ pub(super) fn handle_run_mouse(
                     .inspector
                     .selected,
             )
+            && was_focused
         {
             state
                 .inspector
@@ -279,7 +296,7 @@ pub(super) fn handle_run_mouse(
     AppAction::None
 }
 
-/// Focuses and scrolls `nfqws2.toml` or `nftables` panes on Tab 3.
+/// Focuses and scrolls `nfqws2.toml` or `nftables` panes on Tab 3 within rendered line bounds.
 pub(super) fn handle_config_mouse(
     state: &mut AppState,
     pos: Position,
@@ -300,10 +317,34 @@ pub(super) fn handle_config_mouse(
             .config = ConfigFocus::Toml;
         if let Some(dir) = scroll_dir
         {
+            let total_lines = if state
+                .config
+                .active_toml
+                .is_empty()
+            {
+                2
+            }
+            else
+            {
+                state
+                    .config
+                    .active_toml
+                    .lines()
+                    .count()
+                    .max(1)
+            };
+            let view_h = usize::from(
+                cols[0]
+                    .height
+                    .saturating_sub(2),
+            )
+            .max(1);
+            let max_scroll = u16::try_from(total_lines.saturating_sub(view_h)).unwrap_or(u16::MAX);
             scroll_pane_n(
                 &mut state
                     .config
                     .toml_scroll,
+                max_scroll,
                 dir,
                 3,
             );
@@ -316,10 +357,34 @@ pub(super) fn handle_config_mouse(
             .config = ConfigFocus::Nft;
         if let Some(dir) = scroll_dir
         {
+            let (_, script) = state.filter_preview();
+            let inner_w = usize::from(
+                cols[1]
+                    .width
+                    .saturating_sub(2),
+            )
+            .max(1);
+            let visual_lines: usize = script
+                .lines()
+                .map(|l| {
+                    l.chars()
+                        .count()
+                        .max(1)
+                        .div_ceil(inner_w)
+                })
+                .sum();
+            let view_h = usize::from(
+                cols[1]
+                    .height
+                    .saturating_sub(2),
+            )
+            .max(1);
+            let max_scroll = u16::try_from(visual_lines.saturating_sub(view_h)).unwrap_or(u16::MAX);
             scroll_pane_n(
                 &mut state
                     .focus
                     .nft_scroll,
+                max_scroll,
                 dir,
                 3,
             );
