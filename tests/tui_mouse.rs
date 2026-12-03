@@ -2,8 +2,8 @@
 
 /// Mouse event construction for driving [`handle_mouse_event`].
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
-/// Terminal frame bounds matching `ratatui::TestBackend` test dimensions.
-use ratatui::layout::Rect;
+/// Terminal frame bounds and headless `TestBackend` buffer renderer matching live TUI output.
+use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
 /// Shared packet snapshot type used when testing Tab 2 packet selection by click.
 use zapret_rs::telemetry::{PacketRecord, PacketVerdict};
@@ -15,7 +15,7 @@ use zapret_rs::tools::{
 use zapret_rs::tui::mouse::handle_mouse_event;
 /// TUI state, tab, and panel focus enums under test.
 use zapret_rs::tui::types::{ActiveTab, ConfigFocus, FinderField, FinderFocus, RunFocus};
-use zapret_rs::tui::{AppState, speed::Side};
+use zapret_rs::tui::{AppState, draw_app, speed::Side};
 
 /// Standard 120x32 terminal area used across headless mouse tests.
 const AREA: Rect = Rect { x: 0, y: 0, width: 120, height: 32 };
@@ -363,4 +363,51 @@ fn finder_results_second_click_opens_and_closes_detail_modal()
             .finder
             .result_detail_open
     );
+}
+
+#[test]
+fn rendered_header_tab_bounds_match_click_targets_across_widths()
+{
+    for (w, h, compact) in [(120u16, 32u16, false), (96u16, 24u16, true)]
+    {
+        let mut state = AppState::new(None, None, false);
+        let mut term = Terminal::new(TestBackend::new(w, h)).expect("test backend");
+        term.draw(|f| draw_app(f, &state))
+            .expect("draw header");
+        let buf = term
+            .backend()
+            .buffer();
+        let row_txt: String = (0..w)
+            .map(|x| buf[(x, 1)].symbol())
+            .collect();
+        let frame_area = Rect::new(0, 0, w, h);
+
+        for spec in ActiveTab::SPECS
+            .iter()
+            .rev()
+        {
+            let title =
+                format!("{}{}", spec.num_prefix, if compact { spec.compact_label } else { spec.short_label });
+            let byte_col = row_txt
+                .find(&title)
+                .unwrap_or_else(|| panic!("missing rendered tab `{title}` in `{row_txt}`"));
+            let start = row_txt[..byte_col]
+                .chars()
+                .count() as u16;
+            let len = title
+                .chars()
+                .count() as u16;
+            for x in [start, start + len / 2, start + len - 1]
+            {
+                handle_mouse_event(&mut state, click(x, 1), frame_area);
+                assert_eq!(state.tab, spec.tab, "tab `{title}` click at x={x} width={w}");
+            }
+            if start + len < w && buf[(start + len, 1)].symbol() == "|"
+            {
+                let before = state.tab;
+                handle_mouse_event(&mut state, click(start + len, 1), frame_area);
+                assert_eq!(state.tab, before, "divider click must not switch tab");
+            }
+        }
+    }
 }
