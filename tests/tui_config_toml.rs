@@ -206,11 +206,8 @@ fn startup_resolver_distinguishes_app_config_from_nfqws2_and_honors_overrides()
 
     let (resolved, warn) = resolve_startup_app_config(StartupConfigRequest {
         cli_config: Some(&app_cfg_path),
-        cli_nfqws2_config: None,
-        cli_lua_dir: None,
-        cli_no_nft: false,
-        cli_control_socket: None,
         cli_theme: Some("dracula"),
+        ..Default::default()
     });
     assert!(warn.is_none(), "unexpected warning: {warn:?}");
     assert_eq!(resolved.app_config_path, app_cfg_path);
@@ -236,10 +233,8 @@ fn startup_resolver_distinguishes_app_config_from_nfqws2_and_honors_overrides()
     let (direct, _) = resolve_startup_app_config(StartupConfigRequest {
         cli_config: Some(&nfq_path),
         cli_nfqws2_config: Some(&override_nfq),
-        cli_lua_dir: None,
         cli_no_nft: true,
-        cli_control_socket: None,
-        cli_theme: None,
+        ..Default::default()
     });
     assert_eq!(direct.nfqws2_config, Some(override_nfq));
     assert!(direct.no_nft);
@@ -422,11 +417,7 @@ fn first_run_auto_generates_config_toml_and_imports_sibling_theme()
 
     let (resolved, _) = resolve_startup_app_config(StartupConfigRequest {
         cli_config: Some(&cfg_path),
-        cli_nfqws2_config: None,
-        cli_lua_dir: None,
-        cli_no_nft: false,
-        cli_control_socket: None,
-        cli_theme: None,
+        ..Default::default()
     });
     assert!(!cfg_path.exists());
     let warn = ensure_default_app_config_file(&resolved, "");
@@ -438,11 +429,7 @@ fn first_run_auto_generates_config_toml_and_imports_sibling_theme()
 
     let (reloaded, _) = resolve_startup_app_config(StartupConfigRequest {
         cli_config: Some(&cfg_path),
-        cli_nfqws2_config: None,
-        cli_lua_dir: None,
-        cli_no_nft: false,
-        cli_control_socket: None,
-        cli_theme: None,
+        ..Default::default()
     });
     assert_eq!(
         reloaded

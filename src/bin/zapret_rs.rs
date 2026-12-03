@@ -50,6 +50,9 @@ struct ZapretTuiCli
     /// Start with manual `nftables` mode enabled (skip automatic `nft` calls).
     #[arg(long = "no-nft")]
     no_nft: bool,
+    /// Disable terminal mouse capture (preserves native terminal drag selection and copy).
+    #[arg(long = "no-mouse")]
+    no_mouse: bool,
     /// Optional daemon Unix control socket path override for attach mode.
     #[arg(long = "control-socket")]
     control_socket: Option<PathBuf>,
@@ -73,6 +76,7 @@ fn main() -> ExitCode
             nfqws2_config: cli.nfqws2_config,
             lua_dir: cli.lua_dir,
             no_nft: cli.no_nft,
+            no_mouse: cli.no_mouse,
             control_socket: cli.control_socket,
             theme: cli.theme,
         };

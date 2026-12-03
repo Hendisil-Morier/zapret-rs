@@ -83,6 +83,8 @@ pub struct TuiOptions
     pub lua_dir: Option<PathBuf>,
     /// Start with manual `nftables` mode enabled (`--no-nft`).
     pub no_nft: bool,
+    /// Disable terminal mouse click and scroll-wheel capture (`--no-mouse`).
+    pub no_mouse: bool,
     /// Optional explicit daemon Unix control socket path overriding auto-detection.
     pub control_socket: Option<PathBuf>,
     /// Optional theme preset name or path to a TOML theme file (`--theme`).
@@ -104,6 +106,7 @@ fn initialize_tui_state(opts: TuiOptions) -> (AppState, bool, Option<PostCapsAct
             .lua_dir
             .as_deref(),
         cli_no_nft: opts.no_nft,
+        cli_no_mouse: opts.no_mouse,
         cli_control_socket: opts
             .control_socket
             .as_deref(),
@@ -489,7 +492,7 @@ pub fn run_tui(opts: TuiOptions) -> Result<(), String>
         .status
         .bg_probe_available = true;
     let mut rt = TuiSessionHandles {
-        session: TerminalSession::enter()?,
+        session: TerminalSession::enter(state.mouse_capture)?,
         active_scan: None,
         pending_scan: None,
         tab2_session: None,

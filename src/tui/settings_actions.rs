@@ -160,6 +160,7 @@ pub(crate) fn edit_app_config_in_editor(state: &mut AppState, session: &mut Term
         no_nft: state
             .finder
             .no_nft,
+        mouse: state.mouse_capture,
         control_socket: state
             .run
             .control_socket_override
@@ -207,40 +208,73 @@ pub(crate) fn handle_settings_mouse(
     let cols = split_header_and_columns(body, 40, 60);
     if cols[0].contains(pos)
     {
+        let was_options = state
+            .settings
+            .focus
+            == SettingsFocus::Options;
         state
             .settings
             .focus = SettingsFocus::Options;
         if let Some(dir) = scroll_dir
         {
-            state
+            if !state
                 .settings
-                .move_selection(if dir < 0 { -1 } else { 1 });
+                .editing_option
+            {
+                state
+                    .settings
+                    .move_selection(if dir < 0 { -1 } else { 1 });
+            }
         }
         else if is_left && pos.y > cols[0].y && pos.y + 1 < cols[0].bottom()
         {
             let row = usize::from(pos.y - (cols[0].y + 1));
-            if row < SettingRow::ALL.len()
+            if let Some(&setting) = SettingRow::ALL.get(row)
             {
+                let already = state
+                    .settings
+                    .option_sel
+                    == row;
                 state
                     .settings
                     .option_sel = row;
+                state
+                    .settings
+                    .editing_option = false;
+                let is_path = matches!(
+                    setting,
+                    SettingRow::Nfqws2Config | SettingRow::LuaDir | SettingRow::ControlSocket
+                );
+                if !is_path || (was_options && already)
+                {
+                    state.activate_selected_setting_or_keybind();
+                }
             }
         }
     }
     else if cols[1].contains(pos)
     {
+        let was_kb = state
+            .settings
+            .focus
+            == SettingsFocus::Keybinds;
         state
             .settings
             .focus = SettingsFocus::Keybinds;
         if let Some(dir) = scroll_dir
         {
-            state
+            if !state
                 .settings
-                .move_selection(if dir < 0 { -1 } else { 1 });
+                .capturing_rebind
+            {
+                state
+                    .settings
+                    .move_selection(if dir < 0 { -1 } else { 1 });
+            }
         }
         else if is_left
         {
-            click_windowed_row(
+            let already = click_windowed_row(
                 pos.y,
                 cols[1],
                 2,
@@ -249,6 +283,10 @@ pub(crate) fn handle_settings_mouse(
                     .settings
                     .keybind_sel,
             );
+            if was_kb && already
+            {
+                state.activate_selected_setting_or_keybind();
+            }
         }
     }
 }

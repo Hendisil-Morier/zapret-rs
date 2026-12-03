@@ -128,19 +128,21 @@ fn handle_status_mouse(
             dir,
         );
     }
-    else if is_left && pos.y >= rows[0].y + 2 && pos.y + 1 < rows[0].bottom()
+    else if is_left
     {
-        let idx = usize::from(pos.y - (rows[0].y + 2));
-        if idx
-            < state
+        let len = state
+            .status
+            .checks
+            .len();
+        click_windowed_row(
+            pos.y,
+            rows[0],
+            2,
+            len,
+            &mut state
                 .status
-                .checks
-                .len()
-        {
-            state
-                .status
-                .selected = idx;
-        }
+                .selected,
+        );
     }
 }
 

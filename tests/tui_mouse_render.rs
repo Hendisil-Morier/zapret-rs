@@ -9,10 +9,13 @@ use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 use zapret_rs::telemetry::{PacketRecord, PacketVerdict};
 /// Tab 1 target struct for Results focus-gate checks.
 use zapret_rs::tools::{IpFamily, ProbeOutcome, ProbeProtocol, TargetScanResult};
-/// Mouse handler, action enum, and state types under test.
+/// Mouse handler, config parsing, and state types under test.
 use zapret_rs::tui::{
-    AppState, AuthModal, ModalPurpose, PromptKind, PromptModal, draw_app,
+    AppState, AuthModal, ModalPurpose, PromptKind, PromptModal,
+    app_config::{StartupConfigRequest, parse_app_config_str, resolve_startup_app_config},
+    draw_app,
     mouse::handle_mouse_event,
+    settings_tab::SettingsFocus,
     types::{ActiveTab, AppAction, FinderFocus, RunFocus},
 };
 
@@ -240,4 +243,156 @@ fn setup_scroll_preserves_edit_and_unfocused_row0_click_does_not_ambush_modal()
             .toml_scroll,
         0
     );
+}
+
+#[test]
+fn status_window_pagination_renders_and_clicks_accurately()
+{
+    // Tab 5 Status pagination: on 120x16 terminal, scrolling to row 7 reveals & selects it cleanly.
+    let mut state = AppState::new(None, None, false);
+    state.tab = ActiveTab::Status;
+    state.refresh_status_checks();
+    assert!(
+        state
+            .status
+            .checks
+            .len()
+            >= 8
+    );
+    let compact = Rect::new(0, 0, 120, 16);
+    for _ in 0..7
+    {
+        handle_mouse_event(
+            &mut state,
+            MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: 20,
+                row: 6,
+                modifiers: KeyModifiers::NONE,
+            },
+            compact,
+        );
+    }
+    assert_eq!(
+        state
+            .status
+            .selected,
+        7
+    );
+    let mut term = Terminal::new(TestBackend::new(compact.width, compact.height)).expect("test backend");
+    term.draw(|f| draw_app(f, &state))
+        .expect("draw compact status");
+    let buf = term
+        .backend()
+        .buffer();
+    let row7_name = state
+        .status
+        .checks[7]
+        .name;
+    let row7_y = (5..compact
+        .height
+        .saturating_sub(5))
+        .find(|&y| {
+            let line: String = (1..20u16)
+                .map(|x| buf[(x, y)].symbol())
+                .collect();
+            line.contains(row7_name)
+        })
+        .expect("windowed row 7 rendered");
+    handle_mouse_event(&mut state, click(20, row7_y.saturating_sub(1)), compact);
+    assert_eq!(
+        state
+            .status
+            .selected,
+        6
+    );
+    term.draw(|f| draw_app(f, &state))
+        .expect("redraw compact status");
+    let buf2 = term
+        .backend()
+        .buffer();
+    let row5_name = state
+        .status
+        .checks[5]
+        .name;
+    let row5_y = (5..compact
+        .height
+        .saturating_sub(5))
+        .find(|&y| {
+            let line: String = (1..20u16)
+                .map(|x| buf2[(x, y)].symbol())
+                .collect();
+            line.contains(row5_name)
+        })
+        .expect("windowed row 5 rendered");
+    handle_mouse_event(&mut state, click(20, row5_y), compact);
+    assert_eq!(
+        state
+            .status
+            .selected,
+        5
+    );
+}
+
+#[test]
+fn settings_click_activation_and_mouse_opt_out_work()
+{
+    let mut state = AppState::new(None, None, false);
+    state.tab = ActiveTab::Settings;
+    let no_nft_pos = find_rendered(&state, "no_nft");
+    assert!(
+        !state
+            .finder
+            .no_nft
+    );
+    handle_mouse_event(&mut state, click(no_nft_pos.0, no_nft_pos.1), AREA);
+    assert!(
+        state
+            .finder
+            .no_nft
+    );
+    let cfg_pos = find_rendered(&state, "nfqws2_config");
+    handle_mouse_event(&mut state, click(cfg_pos.0, cfg_pos.1), AREA);
+    assert!(
+        !state
+            .settings
+            .editing_option
+    );
+    handle_mouse_event(&mut state, click(cfg_pos.0, cfg_pos.1), AREA);
+    assert!(
+        state
+            .settings
+            .editing_option
+    );
+    state.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+
+    let kb_pos = find_rendered(&state, "global.quit");
+    handle_mouse_event(&mut state, click(kb_pos.0, kb_pos.1), AREA);
+    assert_eq!(
+        state
+            .settings
+            .focus,
+        SettingsFocus::Keybinds
+    );
+    assert!(
+        !state
+            .settings
+            .capturing_rebind
+    );
+    handle_mouse_event(&mut state, click(kb_pos.0, kb_pos.1), AREA);
+    assert!(
+        state
+            .settings
+            .capturing_rebind
+    );
+
+    // `mouse = false` in `config.toml` and `cli_no_mouse` propagate cleanly to `AppState`.
+    let (parsed, _) =
+        parse_app_config_str("mouse = false\n", std::path::PathBuf::new(), None).expect("parse mouse=false");
+    assert!(!parsed.mouse);
+    let no_mouse_state = AppState::from_startup_config(parsed, None);
+    assert!(!no_mouse_state.mouse_capture);
+    let (cli_overridden, _) =
+        resolve_startup_app_config(StartupConfigRequest { cli_no_mouse: true, ..Default::default() });
+    assert!(!cli_overridden.mouse);
 }
