@@ -436,20 +436,20 @@ fn draw_auth_modal_middle(frame: &mut Frame, area: Rect, modal: &AuthModal, is_c
     }
 }
 
-/// Renders `modal` as a centered floating overlay on top of the active TUI screen using `t`.
-pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, t: &Theme)
+/// Computes outer `popup` rect, inner `[rows; 5]`, confirmation flag, and footer hint for [`AuthModal`].
+pub(crate) fn auth_modal_layout(area: Rect, purpose: ModalPurpose) -> (Rect, [Rect; 5], bool, &'static str)
 {
     let is_confirm = matches!(
-        modal.purpose,
+        purpose,
         ModalPurpose::ConfirmStopDaemon
             | ModalPurpose::ConfirmSpeedTest
             | ModalPurpose::ConfirmMergeConfig
             | ModalPurpose::ConfirmApplyDns
     );
-    let popup = clamped_centered_rect(frame.area(), 70, 24, if is_confirm { 11 } else { 13 }, 9);
-    let (title, summary, border_col, action_hint) = auth_modal_metadata(modal.purpose, t);
-    let inner = draw_popup_chrome(frame, popup, title, border_col, t);
-
+    let popup = clamped_centered_rect(area, 70, 24, if is_confirm { 11 } else { 13 }, 9);
+    let inner = Block::default()
+        .borders(Borders::ALL)
+        .inner(popup);
     let middle_height = if is_confirm { 2 } else { 3 };
     let rows = Layout::default()
         .direction(Direction::Vertical)
@@ -461,6 +461,16 @@ pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, t: &Theme)
             Constraint::Min(1),
         ])
         .split(inner);
+    let action_hint = auth_modal_metadata(purpose, &Theme::neon()).3;
+    (popup, [rows[0], rows[1], rows[2], rows[3], rows[4]], is_confirm, action_hint)
+}
+
+/// Renders `modal` as a centered floating overlay on top of the active TUI screen using `t`.
+pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, t: &Theme)
+{
+    let (popup, rows, is_confirm, action_hint) = auth_modal_layout(frame.area(), modal.purpose);
+    let (title, summary, border_col, _) = auth_modal_metadata(modal.purpose, t);
+    draw_popup_chrome(frame, popup, title, border_col, t);
 
     frame.render_widget(
         Paragraph::new(Span::styled(summary, Style::default().fg(t.text))).wrap(Wrap { trim: true }),

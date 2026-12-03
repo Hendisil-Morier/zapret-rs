@@ -3,8 +3,8 @@
 /// `ratatui` overlay (`Clear`), layout, styling, and widget primitives.
 use ratatui::{
     Frame,
-    layout::{Constraint, Direction, Layout},
-    style::{Modifier, Style},
+    layout::{Constraint, Direction, Layout, Rect},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Clear, Paragraph, Wrap},
 };
@@ -424,13 +424,35 @@ fn push_management_tab_keybinds(lines: &mut Vec<Line<'static>>, state: &AppState
     }
 }
 
+/// Computes outer `popup` rect, `[body, footer]` rows, and close hint string for `draw_keybinds_modal`.
+pub(crate) fn keybinds_modal_layout(area: Rect, state: &AppState) -> (Rect, [Rect; 2], String)
+{
+    let popup = clamped_centered_rect(area, 84, 44, 14, 8);
+    let inner = panel_block("", Color::Reset, Color::Reset).inner(popup);
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(1), Constraint::Length(1)])
+        .split(inner);
+    let g = &state
+        .keybinds
+        .global;
+    let close_hint = format!(
+        "[{}/Esc/Enter/{}] Close",
+        g.help
+            .primary_label(),
+        g.quit
+            .primary_label()
+    );
+    (popup, [chunks[0], chunks[1]], close_hint)
+}
+
 /// Renders the centered `[?]` keybindings reference modal over the active tab.
 ///
 /// The tab-specific section below is determined by `state.tab`, keeping the popup compact.
 pub fn draw_keybinds_modal(frame: &mut Frame, state: &AppState)
 {
     let t = &state.theme;
-    let popup = clamped_centered_rect(frame.area(), 84, 44, 14, 8);
+    let (popup, chunks, close_hint) = keybinds_modal_layout(frame.area(), state);
     frame.render_widget(Clear, popup);
 
     let tab_label = state
@@ -440,13 +462,7 @@ pub fn draw_keybinds_modal(frame: &mut Frame, state: &AppState)
     // `panel_block` takes `&'static str`; leak the formatted title for the lifetime of this frame.
     let title = format!(" Keybindings \u{2014} {tab_label} [?] ");
     let outer = panel_block(Box::leak(title.into_boxed_str()), t.accent_bright, t.warn_bright);
-    let inner = outer.inner(popup);
     frame.render_widget(outer, popup);
-
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(1), Constraint::Length(1)])
-        .split(inner);
 
     let mut lines = Vec::new();
     push_global_keybinds(&mut lines, state);
@@ -477,16 +493,6 @@ pub fn draw_keybinds_modal(frame: &mut Frame, state: &AppState)
         push_other_tab_keybinds(&mut lines, state, &v_nav, &page_nav);
     }
 
-    let g = &state
-        .keybinds
-        .global;
-    let close_hint = format!(
-        "[{}/Esc/Enter/{}] Close",
-        g.help
-            .primary_label(),
-        g.quit
-            .primary_label()
-    );
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), chunks[0]);
     frame.render_widget(Paragraph::new(Line::from(styled_key_hints_owned(&close_hint, t))), chunks[1]);
 }

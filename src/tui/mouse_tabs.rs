@@ -4,7 +4,9 @@
 use ratatui::layout::{Constraint, Direction, Layout, Position, Rect};
 
 /// Shared hit-testing, row selection, and wheel-scrolling helpers from the top-level mouse module.
-use crate::tui::mouse::{click_windowed_row, hit_substring, scroll_log_n, scroll_pane_n};
+use crate::tui::mouse::{
+    click_windowed_row, hit_substring, scroll_clamped_lines, scroll_log_n, select_list_row,
+};
 /// Shared Tab 2 vertical pane splitter aligned with `draw_run_tab`.
 use crate::tui::render_run::split_run_tab_rows;
 /// Application state mutated on click or wheel scroll.
@@ -33,28 +35,29 @@ pub(super) fn handle_finder_mouse(
             .finder = FinderFocus::Setup;
         if let Some(dir) = scroll_dir
         {
-            state
+            if !state
                 .finder
-                .editing_text = false;
-            state.step_finder_setup_focus(dir > 0);
+                .editing_text
+            {
+                state.step_finder_setup_focus(dir > 0);
+            }
             return;
         }
         if is_left && pos.y > cols[0].y && pos.y + 1 < cols[0].bottom()
         {
-            let row = usize::from(pos.y - (cols[0].y + 1));
-            if let Some(&field) = FinderField::ALL.get(row)
+            if let Some((row, already_focused)) = select_list_row(
+                pos.y,
+                cols[0],
+                FinderField::ALL.len(),
+                &mut state
+                    .finder
+                    .focus_idx,
+            )
             {
-                let already_focused = state
-                    .finder
-                    .focus_idx
-                    == row;
-                state
-                    .finder
-                    .focus_idx = row;
                 state
                     .finder
                     .text_scroll = 0;
-                if field.is_text()
+                if FinderField::ALL[row].is_text()
                 {
                     if already_focused
                     {
@@ -76,6 +79,12 @@ pub(super) fn handle_finder_mouse(
                     state.activate_focused_finder_field();
                 }
             }
+            else
+            {
+                state
+                    .finder
+                    .editing_text = false;
+            }
         }
         return;
     }
@@ -90,6 +99,10 @@ pub(super) fn handle_finder_mouse(
 
     if right[1].contains(pos)
     {
+        let was_focused = state
+            .focus
+            .finder
+            == FinderFocus::Results;
         state
             .focus
             .finder = FinderFocus::Results;
@@ -123,7 +136,7 @@ pub(super) fn handle_finder_mouse(
                 &mut state
                     .focus
                     .finder_results_sel,
-            )
+            ) && was_focused
             {
                 state
                     .finder
@@ -219,6 +232,10 @@ pub(super) fn handle_run_mouse(
 
     if rows[2].contains(pos)
     {
+        let was_focused = state
+            .focus
+            .run
+            == RunFocus::Inspector;
         state
             .focus
             .run = RunFocus::Inspector;
@@ -249,6 +266,7 @@ pub(super) fn handle_run_mouse(
                     .inspector
                     .selected,
             )
+            && was_focused
         {
             state
                 .inspector
@@ -279,7 +297,7 @@ pub(super) fn handle_run_mouse(
     AppAction::None
 }
 
-/// Focuses and scrolls `nfqws2.toml` or `nftables` panes on Tab 3.
+/// Focuses and scrolls `nfqws2.toml` or `nftables` panes on Tab 3 within rendered line bounds.
 pub(super) fn handle_config_mouse(
     state: &mut AppState,
     pos: Position,
@@ -300,10 +318,28 @@ pub(super) fn handle_config_mouse(
             .config = ConfigFocus::Toml;
         if let Some(dir) = scroll_dir
         {
-            scroll_pane_n(
+            let total_lines = if state
+                .config
+                .active_toml
+                .is_empty()
+            {
+                2
+            }
+            else
+            {
+                state
+                    .config
+                    .active_toml
+                    .lines()
+                    .count()
+                    .max(1)
+            };
+            scroll_clamped_lines(
                 &mut state
                     .config
                     .toml_scroll,
+                cols[0],
+                total_lines,
                 dir,
                 3,
             );
@@ -316,10 +352,28 @@ pub(super) fn handle_config_mouse(
             .config = ConfigFocus::Nft;
         if let Some(dir) = scroll_dir
         {
-            scroll_pane_n(
+            let (_, script) = state.filter_preview();
+            let inner_w = usize::from(
+                cols[1]
+                    .width
+                    .saturating_sub(2),
+            )
+            .max(1);
+            let visual_lines: usize = script
+                .lines()
+                .map(|l| {
+                    l.chars()
+                        .count()
+                        .max(1)
+                        .div_ceil(inner_w)
+                })
+                .sum();
+            scroll_clamped_lines(
                 &mut state
                     .focus
                     .nft_scroll,
+                cols[1],
+                visual_lines,
                 dir,
                 3,
             );

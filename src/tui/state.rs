@@ -87,6 +87,8 @@ pub struct AppState
     pub settings: SettingsTabState,
     /// Shared TUI-wide contextual hint visibility, dwell clock, and catalog state.
     pub hints: HintState,
+    /// When `true`, terminal mouse click and scroll-wheel capture is enabled.
+    pub mouse_capture: bool,
 }
 
 impl AppState
@@ -99,6 +101,7 @@ impl AppState
             nfqws2_config: initial_config,
             lua_dir: initial_lua_dir,
             no_nft,
+            mouse: true,
             control_socket: None,
             finder: FinderPrefs::default(),
             hints: HintsPrefs::default(),
@@ -152,6 +155,7 @@ impl AppState
             hostlist: HostlistTabState::default(),
             settings: SettingsTabState::default(),
             hints: HintState::from_startup(resolved.hints, catalog),
+            mouse_capture: resolved.mouse,
         };
         state
             .run

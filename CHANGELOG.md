@@ -4,6 +4,19 @@ All notable changes to `zapret-rs` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.1] - 2026-12-03
+
+### Added
+
+- **TUI Mouse Capture Opt-Out (`config.toml` `mouse`, `--no-mouse`):** Added `mouse = true|false` in `config.toml` ([app_config.rs](src/tui/app_config.rs)) and `--no-mouse` ([zapret_rs.rs](src/bin/zapret_rs.rs), [session.rs](src/tui/session.rs)) to disable terminal mouse capture cleanly when native drag-selection is preferred.
+
+### Fixed
+
+- **Header Tab Hitbox Alignment (`src/tui/render.rs`, `tests/tui_mouse.rs`):** Disabled `ratatui`'s default extra 1-cell per-tab padding (`.padding("", "")`) on `Tabs::new(...)` so rendered tab widths match `TabSpec::hit_width` and `handle_header_click` across wide and compact terminal widths without drifting or prematurely clipping `7: Settings`.
+- **Hint Popup Dismissal & Event-Loop Mouse Dispatch (`src/tui/hints_ui.rs`, `src/tui/runner_loop.rs`):** Dismissed contextual hint overlays cleanly when clicking inside their popup body, routed mouse-returned `AppAction`s (including `SaveHintsPrefs`, `SubmitModal`, and `SubmitPrompt`) through `handle_tui_key_action`, and prevented `MouseMoved` / `Drag` bursts from exhausting the per-frame input batch budget ahead of clicks or wheel ticks.
+- **Modal Mouse Support (`src/tui/mouse_modals.rs`, `src/tui/modal.rs`, `src/tui/prompt_modal.rs`, `src/tui/keybinds.rs`, `src/tui/theme.rs`):** Added footer button-chip clicks, outside-box dismissal, and wheel scrolling across `AuthModal`, `PromptModal`, `KeybindsModal`, `PacketDetailModal`, and `FinderResultDetailModal` while keeping inside-body clicks open.
+- **Tab 1–7 Scroll, Windowing & Click Ergonomics (`src/tui/mouse_tabs.rs`, `src/tui/render_status.rs`, `src/tui/settings_actions.rs`, `tests/tui_mouse_render.rs`):** Kept active Tab 1 `Setup` text edits intact on wheel scroll, gated Tab 1 Results / Tab 2 Inspector row-click detail popups behind prior panel focus, clamped Tab 3 Config `toml_scroll` and `nft_scroll` to actual rendered line counts, aligned Tab 5 Status rendering and clicks with `visible_window` pagination, and enabled single-click toggle/cycle activation (plus two-click path edit and keybind capture) on Tab 7 Settings.
+
 ## [2.6.0] - 2026-11-30
 
 ### Added

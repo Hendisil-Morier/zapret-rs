@@ -5,7 +5,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 /// `ratatui` overlay widgets, layout, bordered inputs, and styled spans.
 use ratatui::{
     Frame,
-    layout::{Constraint, Direction, Layout},
+    layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Paragraph, Wrap},
@@ -106,34 +106,13 @@ impl PromptModal
     }
 }
 
-/// Renders [`PromptModal`] cleanly centered over the active screen.
-pub fn draw_prompt_modal(frame: &mut Frame, modal: &PromptModal, t: &Theme)
+/// Computes outer `popup` rect, inner `[rows; 4]`, and footer `hint` string for [`PromptModal`].
+pub(crate) fn prompt_modal_layout(area: Rect, kind: PromptKind) -> (Rect, [Rect; 4], &'static str)
 {
-    let popup = clamped_centered_rect(frame.area(), 76, 24, 12, 9);
-    let (title, prompt, hint, border_col) = match modal.kind
-    {
-        PromptKind::BlacklistDomain => (
-            " Blacklist Domain (Never Desync) ",
-            "Enter domain to exclude via hostlist_exclude_domains (e.g. bank.com):",
-            "[Enter] Blacklist Domain   [Esc] Cancel",
-            t.warn,
-        ),
-        PromptKind::AddAutoHostlist => (
-            " Add Domain to Auto Hostlist ",
-            "Enter blocked domain to append into configured autohostlist.txt:",
-            "[Enter] Add Domain   [Esc] Cancel",
-            t.accent_bright,
-        ),
-        PromptKind::LaunchWebUi => (
-            " Launch Web Control UI ",
-            "Expose mobile/browser UI with a fresh pairing passcode on port 8787:",
-            "[Enter] LAN (0.0.0.0:8787)  [l] Localhost (127.0.0.1:8787)  [Esc] Cancel",
-            t.info,
-        ),
-    };
-
-    let inner = draw_popup_chrome(frame, popup, title, border_col, t);
-
+    let popup = clamped_centered_rect(area, 76, 24, 12, 9);
+    let inner = Block::default()
+        .borders(Borders::ALL)
+        .inner(popup);
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -143,6 +122,39 @@ pub fn draw_prompt_modal(frame: &mut Frame, modal: &PromptModal, t: &Theme)
             Constraint::Min(2),
         ])
         .split(inner);
+    let hint = match kind
+    {
+        PromptKind::BlacklistDomain => "[Enter] Blacklist Domain   [Esc] Cancel",
+        PromptKind::AddAutoHostlist => "[Enter] Add Domain   [Esc] Cancel",
+        PromptKind::LaunchWebUi => "[Enter] LAN (0.0.0.0:8787)  [l] Localhost (127.0.0.1:8787)  [Esc] Cancel",
+    };
+    (popup, [rows[0], rows[1], rows[2], rows[3]], hint)
+}
+
+/// Renders [`PromptModal`] cleanly centered over the active screen.
+pub fn draw_prompt_modal(frame: &mut Frame, modal: &PromptModal, t: &Theme)
+{
+    let (popup, rows, hint) = prompt_modal_layout(frame.area(), modal.kind);
+    let (title, prompt, border_col) = match modal.kind
+    {
+        PromptKind::BlacklistDomain => (
+            " Blacklist Domain (Never Desync) ",
+            "Enter domain to exclude via hostlist_exclude_domains (e.g. bank.com):",
+            t.warn,
+        ),
+        PromptKind::AddAutoHostlist => (
+            " Add Domain to Auto Hostlist ",
+            "Enter blocked domain to append into configured autohostlist.txt:",
+            t.accent_bright,
+        ),
+        PromptKind::LaunchWebUi => (
+            " Launch Web Control UI ",
+            "Expose mobile/browser UI with a fresh pairing passcode on port 8787:",
+            t.info,
+        ),
+    };
+
+    draw_popup_chrome(frame, popup, title, border_col, t);
 
     frame.render_widget(
         Paragraph::new(Span::styled(prompt, Style::default().fg(t.text))).wrap(Wrap { trim: true }),

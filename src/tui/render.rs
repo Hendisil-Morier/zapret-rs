@@ -143,6 +143,7 @@ fn draw_header(frame: &mut Frame, area: Rect, state: &AppState)
         })
         .collect::<Vec<_>>();
     let tabs = Tabs::new(tab_titles)
+        .padding("", "")
         .divider("|")
         .block(panel_block(format!(" zapret-rs v{} ", env!("CARGO_PKG_VERSION")), t.frame, t.accent_bright))
         .select(

@@ -55,8 +55,18 @@ const NFQWS2_ONLY_KEYS: &[&str] = &[
 pub const DEFAULT_APP_CONFIG_TOML: &str = include_str!("../../config/config.toml");
 
 /// Keys exclusive to centralized TUI `config.toml`.
-const APP_CONFIG_ONLY_KEYS: &[&str] =
-    &["import", "imports", "nfqws2_config", "lua_dir", "no_nft", "finder", "hints", "theme", "keybinds"];
+const APP_CONFIG_ONLY_KEYS: &[&str] = &[
+    "import",
+    "imports",
+    "nfqws2_config",
+    "lua_dir",
+    "no_nft",
+    "mouse",
+    "finder",
+    "hints",
+    "theme",
+    "keybinds",
+];
 
 /// Persistent Tab 1 (`Strategy Finder`) protocol, IP family, scan level, and scope preferences.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,6 +121,8 @@ pub struct ResolvedAppConfig
     pub lua_dir: Option<PathBuf>,
     /// Optional configured manual `nftables` toggle override.
     pub no_nft: bool,
+    /// Capture terminal mouse clicks and scroll wheel events (`false` preserves native terminal selection).
+    pub mouse: bool,
     /// Optional configured daemon Unix control socket override.
     pub control_socket: Option<PathBuf>,
     /// Persistent Tab 1 Strategy Finder form preferences loaded from `[finder]`.
@@ -133,6 +145,7 @@ impl ResolvedAppConfig
             nfqws2_config: None,
             lua_dir: None,
             no_nft: false,
+            mouse: true,
             control_socket: None,
             finder: FinderPrefs::default(),
             hints: HintsPrefs::default(),
@@ -167,6 +180,8 @@ struct RawAppConfigFile
     lua_dir: Option<String>,
     /// Start with manual `nftables` mode enabled (`--no-nft`).
     no_nft: Option<bool>,
+    /// Enable terminal mouse capture inside the TUI (`false` leaves terminal text selection active).
+    mouse: Option<bool>,
     /// Default Unix control socket override (`--control-socket`).
     control_socket: Option<String>,
     /// Optional `[finder]` overrides preserving Tab 1 form selections across restarts.
@@ -239,6 +254,9 @@ pub fn parse_app_config_str(
         no_nft: raw
             .no_nft
             .unwrap_or(false),
+        mouse: raw
+            .mouse
+            .unwrap_or(true),
         control_socket: raw
             .control_socket
             .as_deref()
@@ -285,6 +303,8 @@ pub struct StartupConfigRequest<'a>
     pub cli_lua_dir: Option<&'a Path>,
     /// Explicit `--no-nft` CLI flag.
     pub cli_no_nft: bool,
+    /// Explicit `--no-mouse` CLI flag disabling terminal mouse capture.
+    pub cli_no_mouse: bool,
     /// Explicit `--control-socket` CLI override.
     pub cli_control_socket: Option<&'a Path>,
     /// Explicit `--theme` CLI preset or path override.
@@ -365,6 +385,10 @@ pub fn resolve_startup_app_config(req: StartupConfigRequest<'_>) -> (ResolvedApp
     if req.cli_no_nft
     {
         resolved.no_nft = true;
+    }
+    if req.cli_no_mouse
+    {
+        resolved.mouse = false;
     }
     if let Some(p) = req.cli_control_socket
     {

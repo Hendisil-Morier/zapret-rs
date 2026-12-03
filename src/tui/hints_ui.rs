@@ -312,5 +312,6 @@ pub(crate) fn handle_hint_popup_click(state: &mut AppState, pos: Position, bound
             return Some(AppAction::SaveHintsPrefs);
         }
     }
+    state.dismiss_hint_for_session();
     Some(AppAction::None)
 }

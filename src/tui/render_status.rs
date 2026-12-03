@@ -17,6 +17,8 @@ use crate::tui::state::AppState;
 use crate::tui::status_check::ComponentHealth;
 /// Shared panel border builder for Tab 5 cards.
 use crate::tui::theme::panel_block;
+/// Shared visible-window slice helper aligned with mouse hit-testing.
+use crate::tui::types::visible_window;
 
 /// Builds one styled table row for a [`ComponentCheck`] item.
 fn build_status_row<'a>(
@@ -75,16 +77,30 @@ pub fn draw_status_tab(frame: &mut Frame, area: Rect, state: &AppState)
     let summary_width = rows[0]
         .width
         .saturating_sub(32) as usize;
+    let capacity = usize::from(
+        rows[0]
+            .height
+            .saturating_sub(3),
+    )
+    .max(1);
+    let len = state
+        .status
+        .checks
+        .len();
+    let clamped_sel = state
+        .status
+        .selected
+        .min(len.saturating_sub(1));
+    let (start, end) = visible_window(len, clamped_sel, capacity);
     let table_rows: Vec<Row<'_>> = state
         .status
         .checks
         .iter()
         .enumerate()
+        .take(end)
+        .skip(start)
         .map(|(idx, item)| {
-            let selected = idx
-                == state
-                    .status
-                    .selected;
+            let selected = idx == clamped_sel;
             let hscroll = if selected
             {
                 state

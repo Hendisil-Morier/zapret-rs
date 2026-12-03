@@ -9,6 +9,8 @@ use ratatui::layout::{Constraint, Direction, Layout, Position, Rect};
 use crate::tui::hints_ui::handle_hint_popup_click;
 /// Tab 6 interactive Auto Hostlist / Blacklist row click and scroll handler.
 use crate::tui::hostlist_tab::handle_hostlist_mouse;
+/// Centered modal click, button chip, outside-dismiss, and scroll handler.
+use crate::tui::mouse_modals::handle_modal_mouse;
 /// Per-tab mouse click and wheel scroll handlers for Tabs 1 through 4.
 use crate::tui::mouse_tabs::{
     handle_config_mouse, handle_finder_mouse, handle_run_mouse, handle_speed_mouse,
@@ -28,14 +30,7 @@ use crate::tui::types::{ActiveTab, AppAction, step_selection, visible_window};
 /// cannot accidentally activate while a modal is visible.
 pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent, area: Rect) -> AppAction
 {
-    if state
-        .modal
-        .is_some()
-        || state
-            .prompt_modal
-            .is_some()
-        || area.width == 0
-        || area.height == 0
+    if area.width == 0 || area.height == 0
     {
         return AppAction::None;
     }
@@ -52,51 +47,9 @@ pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent, area: Rect) -
         return AppAction::None;
     }
 
-    if state.help_open
+    if let Some(action) = handle_modal_mouse(state, pos, is_left, scroll_dir, area)
     {
-        if is_left
-        {
-            state.help_open = false;
-            state.reset_hint();
-        }
-        return AppAction::None;
-    }
-    if state.tab == ActiveTab::Run
-        && state
-            .inspector
-            .detail_open
-    {
-        if is_left
-        {
-            state
-                .inspector
-                .detail_open = false;
-            state.status_banner = "Closed packet detail.".to_owned();
-        }
-        return AppAction::None;
-    }
-    if state.tab == ActiveTab::Finder
-        && state
-            .finder
-            .result_detail_open
-    {
-        if let Some(dir) = scroll_dir
-        {
-            let cur = state
-                .finder
-                .result_detail_scroll;
-            state
-                .finder
-                .result_detail_scroll = if dir < 0 { cur.saturating_sub(1) } else { cur.saturating_add(1) };
-        }
-        else if is_left
-        {
-            state
-                .finder
-                .result_detail_open = false;
-            state.status_banner = "Closed result detail.".to_owned();
-        }
-        return AppAction::None;
+        return action;
     }
 
     let chunks = Layout::default()
@@ -175,19 +128,21 @@ fn handle_status_mouse(
             dir,
         );
     }
-    else if is_left && pos.y >= rows[0].y + 2 && pos.y + 1 < rows[0].bottom()
+    else if is_left
     {
-        let idx = usize::from(pos.y - (rows[0].y + 2));
-        if idx
-            < state
+        let len = state
+            .status
+            .checks
+            .len();
+        click_windowed_row(
+            pos.y,
+            rows[0],
+            2,
+            len,
+            &mut state
                 .status
-                .checks
-                .len()
-        {
-            state
-                .status
-                .selected = idx;
-        }
+                .selected,
+        );
     }
 }
 
@@ -294,10 +249,48 @@ fn handle_footer_click(state: &mut AppState, col: u16, footer_area: Rect) -> App
     AppAction::None
 }
 
-/// Applies `steps` vertical wheel steps to a top-anchored scroll offset.
-pub(super) fn scroll_pane_n(scroll: &mut u16, dir: isize, steps: u16)
+/// Maps a left click inside a 1-row-bordered list panel onto `0..len` without scrolling.
+///
+/// Returns `Some((row, already_selected))` when hitting an active row inside `rect`.
+pub(crate) fn select_list_row(
+    pos_y: u16,
+    rect: Rect,
+    len: usize,
+    selected: &mut usize,
+) -> Option<(usize, bool)>
 {
-    *scroll = if dir < 0 { scroll.saturating_sub(steps) } else { scroll.saturating_add(steps) };
+    if pos_y <= rect.y || pos_y + 1 >= rect.bottom()
+    {
+        return None;
+    }
+    let row = usize::from(pos_y - (rect.y + 1));
+    if row >= len
+    {
+        return None;
+    }
+    let already = *selected == row;
+    *selected = row;
+    Some((row, already))
+}
+
+/// Applies `steps` vertical wheel steps to a top-anchored scroll offset bounded by rendered `total_lines`.
+pub(crate) fn scroll_clamped_lines(
+    scroll: &mut u16,
+    view_rect: Rect,
+    total_lines: usize,
+    dir: isize,
+    steps: u16,
+)
+{
+    let view_h = usize::from(
+        view_rect
+            .height
+            .saturating_sub(2),
+    )
+    .max(1);
+    let max_scroll = u16::try_from(total_lines.saturating_sub(view_h)).unwrap_or(u16::MAX);
+    let next = if dir < 0 { scroll.saturating_sub(steps) } else { scroll.saturating_add(steps) };
+    *scroll = next.min(max_scroll);
 }
 
 /// Applies `steps` vertical wheel steps to a bottom-anchored log scroll offset (`0` = live tail).
