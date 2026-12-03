@@ -1,7 +1,7 @@
 //! Integration tests for mouse click and scroll-wheel handling across all TUI tabs.
 
-/// Mouse event construction for driving [`handle_mouse_event`].
-use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+/// Mouse and keyboard event construction for driving [`handle_mouse_event`].
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 /// Terminal frame bounds and headless `TestBackend` buffer renderer matching live TUI output.
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
@@ -410,4 +410,51 @@ fn rendered_header_tab_bounds_match_click_targets_across_widths()
             }
         }
     }
+}
+
+#[test]
+fn clicking_hint_popup_body_dismisses_hint_for_session()
+{
+    let mut state = AppState::new(None, None, false);
+    state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
+    assert!(
+        state
+            .hints
+            .visible
+    );
+    let mut term = Terminal::new(TestBackend::new(120, 32)).expect("test backend");
+    term.draw(|f| draw_app(f, &state))
+        .expect("draw hint");
+    let buf = term
+        .backend()
+        .buffer();
+    let title_pos = (0..32u16)
+        .find_map(|y| {
+            let line: String = (0..120u16)
+                .map(|x| buf[(x, y)].symbol())
+                .collect();
+            line.find("? Target Domains")
+                .map(|b| {
+                    (
+                        line[..b]
+                            .chars()
+                            .count() as u16
+                            + 2,
+                        y + 1,
+                    )
+                })
+        })
+        .expect("rendered hint popup title");
+
+    handle_mouse_event(&mut state, click(title_pos.0, title_pos.1), AREA);
+    assert!(
+        !state
+            .hints
+            .visible
+    );
+    assert!(
+        state
+            .hints
+            .session_muted
+    );
 }

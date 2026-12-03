@@ -28,10 +28,10 @@ use crate::tui::state::AppState;
 use crate::tui::status_probe::StatusProbeJob;
 /// Tab 2 daemon session lifecycle and idle socket polling.
 use crate::tui::tab2_session::{Tab2Session, poll_tab2_session};
-/// Navigation and mouse/footer action enums.
-use crate::tui::types::{ActiveTab, AppAction};
-/// Embedded Web UI handle and launch/copy/stop helpers.
-use crate::tui::web_actions::{ActiveWebUi, copy_web_passcode, open_web_ui, stop_web_ui};
+/// Navigation and active-tab state.
+use crate::tui::types::ActiveTab;
+/// Embedded Web UI server handle type stored in [`TuiSessionHandles`].
+use crate::tui::web_actions::ActiveWebUi;
 /// Background strategy scan worker handle.
 use crate::tui::workers::ActiveScan;
 
@@ -166,21 +166,16 @@ fn dispatch_tui_event(ev: Event, state: &mut AppState, rt: &mut TuiSessionHandle
                     | MouseEventKind::ScrollDown
             ) =>
         {
-            if let Ok(sz) = rt
+            let quit = rt
                 .session
                 .terminal
                 .size()
-            {
-                match handle_mouse_event(state, mouse, Rect::new(0, 0, sz.width, sz.height))
-                {
-                    AppAction::OpenWebUi => open_web_ui(state),
-                    AppAction::CopyWebPasscode => copy_web_passcode(state),
-                    AppAction::StopWebUi => stop_web_ui(state, &mut rt.web_ui),
-                    _ =>
-                    {}
-                }
-            }
-            (false, true)
+                .ok()
+                .is_some_and(|sz| {
+                    let action = handle_mouse_event(state, mouse, Rect::new(0, 0, sz.width, sz.height));
+                    handle_tui_key_action(action, state, rt)
+                });
+            (quit, true)
         }
         Event::Key(key) if key.kind == KeyEventKind::Press =>
         {
@@ -197,7 +192,7 @@ fn dispatch_tui_event(ev: Event, state: &mut AppState, rt: &mut TuiSessionHandle
     }
 }
 
-/// Polls up to `UI_TICK` and drains up to `64` queued input events before returning `(quit, redraw_needed)`.
+/// Polls up to `UI_TICK` and drains queued input events without letting move bursts starve clicks.
 pub(crate) fn drain_tui_events(
     state: &mut AppState,
     rt: &mut TuiSessionHandles,
@@ -208,15 +203,27 @@ pub(crate) fn drain_tui_events(
         return Ok((false, false));
     }
     let mut redraw = false;
-    for _ in 0..64
+    let mut active = 0usize;
+    let mut skipped = 0usize;
+    loop
     {
         let ev = event::read().map_err(|err| format!("event read failed: {err}"))?;
         let (quit, changed) = dispatch_tui_event(ev, state, rt);
         redraw |= changed;
-        if quit || !event::poll(Duration::ZERO).map_err(|err| format!("event poll failed: {err}"))?
+        if changed
+        {
+            active += 1;
+        }
+        else
+        {
+            skipped += 1;
+        }
+        if quit
+            || active >= 64
+            || skipped >= 1024
+            || !event::poll(Duration::ZERO).map_err(|err| format!("event poll failed: {err}"))?
         {
             return Ok((quit, redraw));
         }
     }
-    Ok((false, redraw))
 }
