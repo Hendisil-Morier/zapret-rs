@@ -474,3 +474,101 @@ fn embedded_strategies_toml_parses_and_rejects_empty_quick_catalogs()
             .any(|s| s.id == "http3:ipv4:fake:rep=1")
     );
 }
+
+#[test]
+fn select_circular_cover_wraps_distinct_backup_strategies_and_loads_in_engine()
+{
+    use zapret_rs::tools::{DEFAULT_CIRCULAR_MAX_STRATEGIES, select_circular_cover};
+
+    let cat = build_catalog(ProbeProtocol::Tls13, ScanLevel::Standard, IpFamily::V4);
+    let split = cat
+        .iter()
+        .find(|s| s.family == "multisplit")
+        .expect("multisplit")
+        .clone();
+    let rec = cat
+        .iter()
+        .find(|s| s.family == "tls_rec_split")
+        .expect("tls_rec_split")
+        .clone();
+    let fake = cat
+        .iter()
+        .find(|s| s.family == "fake")
+        .expect("fake")
+        .clone();
+
+    let results = vec![DomainStrategies {
+        domain: "example.com".to_owned(),
+        proto: ProbeProtocol::Tls13,
+        ipv: IpFamily::V4,
+        matches: vec![
+            StrategyMatch { strategy: split, latency_ms: 40 },
+            StrategyMatch { strategy: rec, latency_ms: 55 },
+            StrategyMatch { strategy: fake, latency_ms: 70 },
+        ],
+    }];
+
+    let cover = select_circular_cover(&results, DEFAULT_CIRCULAR_MAX_STRATEGIES);
+    assert_eq!(cover.len(), 1);
+    assert!(
+        cover[0]
+            .strategy
+            .id
+            .contains("~circular+2")
+    );
+    assert_eq!(
+        cover[0]
+            .strategy
+            .actions[0]
+            .func,
+        "circular"
+    );
+    assert_eq!(
+        cover[0]
+            .strategy
+            .actions[1]
+            .args
+            .get("strategy")
+            .map(String::as_str),
+        Some("1")
+    );
+    assert_eq!(
+        cover[0]
+            .strategy
+            .actions[2]
+            .args
+            .get("strategy")
+            .map(String::as_str),
+        Some("2")
+    );
+    assert_eq!(
+        cover[0]
+            .strategy
+            .actions[3]
+            .args
+            .get("strategy")
+            .map(String::as_str),
+        Some("3")
+    );
+
+    let lua_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("lua");
+    let opts = TomlRenderOptions {
+        qnum: 205,
+        fwmark: 0x4000_0000,
+        lua_init: vec![
+            lua_dir.join("zapret-lib.lua"),
+            lua_dir.join("zapret-antidpi.lua"),
+            lua_dir.join("zapret-auto.lua"),
+        ],
+    };
+    let rendered = render_nfqws2_toml(&cover, &opts);
+    let parsed = AppConfig::from_toml_str(&rendered, None).expect("circular toml parses cleanly");
+    assert_eq!(
+        parsed
+            .profiles
+            .len(),
+        1
+    );
+    let sender: Rc<RefCell<dyn PacketSender>> = Rc::new(RefCell::new(NoopSender));
+    DesyncEngine::with_sender(&parsed, sender).expect("circular profile validates in DesyncEngine");
+}

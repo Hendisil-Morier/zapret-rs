@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 
 /// Profile, action, L7 filter, and packet-range models constructed by the catalog.
 use crate::config::{
-    DesyncAction, DesyncProfile, IcmpFilter, IppFilter, L7Payload, L7Proto, MarkFilter, PortFilter,
-    ProfileListsConfig,
+    DesyncAction, DesyncProfile, IcmpFilter, IppFilter, L7Payload, L7Proto, MarkFilter, PacketRange,
+    PortFilter, ProfileListsConfig,
 };
 /// Catalog expansion builders separated into `catalog_rules`.
 use crate::tools::strat::catalog_rules::build_catalog_entries;
@@ -278,10 +278,7 @@ impl StrategySpec
             filter_udp,
             filter_icmp: vec![IcmpFilter::skip()],
             filter_ipp: vec![IppFilter::skip()],
-            filter_l7: self
-                .proto
-                .l7_proto()
-                .bit(),
+            filter_l7: effective_filter_l7(self.proto, &self.actions),
             filter_mark: MarkFilter::default(),
             lists,
             actions: self
@@ -289,6 +286,22 @@ impl StrategySpec
                 .clone(),
         }
     }
+}
+
+/// Returns the L7 protocol filter bitmask for `(proto, actions)`, adding `Unknown` when any action runs on handshake or empty packets.
+pub(crate) fn effective_filter_l7(proto: ProbeProtocol, actions: &[DesyncAction]) -> u64
+{
+    let base = proto
+        .l7_proto()
+        .bit();
+    let needs_pre_l7 = actions
+        .iter()
+        .any(|act| {
+            act.payload_mask == 0
+                || (act.payload_mask & L7Payload::Empty.bit()) != 0
+                || act.in_range != PacketRange::NEVER
+        });
+    if needs_pre_l7 { base | L7Proto::Unknown.bit() } else { base }
 }
 
 /// Expands the deterministic, weight-sorted candidate catalog for `(proto, level, ipv)`.

@@ -116,15 +116,21 @@ pub fn strip_windows_verbatim_prefix(path: PathBuf) -> PathBuf
     path
 }
 
-/// Returns canonical paths to `zapret-lib.lua` and `zapret-antidpi.lua` inside `dir`.
+/// Returns canonical paths to `zapret-lib.lua`, `zapret-antidpi.lua`, and optional `zapret-auto.lua` inside `dir`.
 fn canonical_pair(dir: &Path) -> Vec<PathBuf>
 {
     let lib = dir.join("zapret-lib.lua");
     let anti = dir.join("zapret-antidpi.lua");
-    vec![
+    let auto = dir.join("zapret-auto.lua");
+    let mut out = vec![
         strip_windows_verbatim_prefix(fs::canonicalize(&lib).unwrap_or(lib)),
         strip_windows_verbatim_prefix(fs::canonicalize(&anti).unwrap_or(anti)),
-    ]
+    ];
+    if auto.is_file()
+    {
+        out.push(strip_windows_verbatim_prefix(fs::canonicalize(&auto).unwrap_or(auto)));
+    }
+    out
 }
 
 /// Materializes all [`BUNDLED_LUA_SCRIPTS`] into `dir` without following symlinks.

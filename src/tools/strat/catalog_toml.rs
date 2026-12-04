@@ -103,6 +103,10 @@ pub struct QuicRuleTables
     pub ipfrag_quick: Vec<String>,
     /// `ipfrag_pos_udp` offsets for [`ScanLevel::Standard`] and [`ScanLevel::Force`].
     pub ipfrag_extended: Vec<String>,
+    /// UDP payload length increments for [`ScanLevel::Quick`].
+    pub udplen_quick: Vec<String>,
+    /// UDP payload length increments for [`ScanLevel::Standard`] and [`ScanLevel::Force`].
+    pub udplen_extended: Vec<String>,
 }
 
 /// Complete strategy catalog schema parsed from `config/strategies.toml`.
@@ -196,6 +200,8 @@ impl StrategyRulesCatalog
                 repeats_force: vec!["1".to_owned()],
                 ipfrag_quick: vec!["8".to_owned()],
                 ipfrag_extended: vec!["8".to_owned()],
+                udplen_quick: vec!["64".to_owned()],
+                udplen_extended: vec!["64".to_owned()],
             },
         }
     }

@@ -28,6 +28,8 @@ use crate::tools::lua_bundle::{detect_lua_dir, resolve_lua_scripts};
 use crate::tools::multicall::run_parsed_cli;
 /// Strategy catalog types and expansion function.
 use crate::tools::strat::catalog::{IpFamily, ProbeProtocol, ScanLevel, build_catalog};
+/// Multi-strategy `circular` failover cover builder paired with `--circular`.
+use crate::tools::strat::circular_cover::{DEFAULT_CIRCULAR_MAX_STRATEGIES, select_circular_cover};
 /// JSON and stdout scan report formatters.
 use crate::tools::strat::cli_report::{format_report_json, print_report_summary};
 /// Temporary `nftables` queue guard backend and ruleset printer on Linux.
@@ -46,7 +48,7 @@ use crate::tools::strat::nft::{NftFirewallBackend, build_nft_cleanup_cmd};
 /// Live `curl` connectivity probe backend (runs children with zero capabilities).
 use crate::tools::strat::probe::CurlProbeBackend;
 /// In-process NFQUEUE worker thread and scan orchestrator.
-use crate::tools::strat::runner::{ProgressEvent, ScanConfig, run_scan};
+use crate::tools::strat::runner::{ProgressEvent, ScanConfig, domain_strategies_from_targets, run_scan};
 /// Minimal profile cover and symlink-safe `nfqws2.toml` serializer.
 use crate::tools::strat::toml::{
     CoveredProfile, TomlRenderOptions, render_nfqws2_toml, write_config_nofollow,
@@ -98,6 +100,9 @@ pub struct StratFinderCli
     /// Write a ready-to-use `nfqws2.toml` for the minimal covering strategies.
     #[arg(short = 'w', long = "write-config")]
     pub write_config: Option<PathBuf>,
+    /// Wrap generated profiles in `circular` failover chains using backup passing strategies (`strategy=1..=3`).
+    #[arg(long = "circular")]
+    pub circular: bool,
     /// Emit a machine-readable JSON summary to stdout.
     #[arg(long = "json")]
     pub json: bool,
@@ -407,7 +412,7 @@ fn execute_and_report_scan(
         protos: inputs.protos,
         families: inputs.families,
         level: inputs.level,
-        stop_on_first: inputs.stop_on_first,
+        stop_on_first: inputs.stop_on_first && !cli.circular,
         timeout: Duration::from_secs_f64(
             cli.timeout
                 .clamp(0.2, 60.0),
@@ -489,10 +494,21 @@ fn execute_and_report_scan(
         }
         else
         {
-            let toml = render_nfqws2_toml(
-                &report.cover,
-                &TomlRenderOptions { qnum: 200, fwmark, lua_init: lua_scripts },
-            );
+            let cover = if cli.circular
+            {
+                select_circular_cover(
+                    &domain_strategies_from_targets(&report.targets),
+                    DEFAULT_CIRCULAR_MAX_STRATEGIES,
+                )
+            }
+            else
+            {
+                report
+                    .cover
+                    .clone()
+            };
+            let toml =
+                render_nfqws2_toml(&cover, &TomlRenderOptions { qnum: 200, fwmark, lua_init: lua_scripts });
             write_config_nofollow(&out_path, &toml)
                 .map_err(|err| format!("failed to write {}: {err}", out_path.display()))?;
             eprintln!(

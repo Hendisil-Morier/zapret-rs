@@ -4,8 +4,12 @@
 pub mod catalog;
 /// Strategy candidate expansion rules and fooling matrix helpers.
 pub(crate) mod catalog_rules;
+/// Extended combo, `tcpseg`, `hostfakesplit`, and QUIC strategy rule builders.
+pub(crate) mod catalog_rules_ext;
 /// Compiled strategy catalog rule tables loaded from `config/strategies.toml`.
 pub mod catalog_toml;
+/// Multi-strategy `circular` failover profile construction helpers.
+pub mod circular_cover;
 /// Shared CLI runner powering both `nfqws2 --strat-finder` and the standalone `strat_finder` binary.
 pub mod cli;
 /// Strategy CLI summary and JSON report formatters.
@@ -40,6 +44,8 @@ pub mod worker;
 pub use catalog::{IpFamily, ProbeProtocol, ScanLevel, StrategySpec, build_catalog};
 /// Public API re-exports for compiled `config/strategies.toml` catalog tables.
 pub use catalog_toml::{DEFAULT_STRATEGIES_TOML, StrategyRulesCatalog};
+/// Public API re-exports for multi-strategy `circular` failover cover builders.
+pub use circular_cover::{DEFAULT_CIRCULAR_MAX_STRATEGIES, select_circular_cover};
 /// Public API re-exports for `strat_finder` CLI entry point and `nfqws2 --strat-finder` dispatch.
 pub use cli::{
     DEFAULT_STRAT_QNUM, StratFinderCli, extract_strat_finder_args, run_strat_finder, run_strat_finder_cli,
@@ -77,8 +83,8 @@ pub use probe::{CurlProbeBackend, ProbeBackend, ProbeRequest, format_resolve_arg
 pub use probe_classify::{PROBE_WRITE_OUT, ProbeOutcome, classify_curl_output, is_spoof_redirect};
 /// Public API re-exports for `strat_finder` multi-domain scan orchestration.
 pub use runner::{
-    ProgressEvent, ScanConfig, ScanReport, TargetScanResult, build_scan_base_config, prioritize_sticky,
-    run_scan,
+    ProgressEvent, ScanConfig, ScanReport, TargetScanResult, build_scan_base_config,
+    domain_strategies_from_targets, prioritize_sticky, run_scan,
 };
 /// Public API re-exports for `strat_finder` ranking, set cover, and TOML rendering.
 pub use toml::{

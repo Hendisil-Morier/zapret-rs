@@ -15,9 +15,9 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 /// Core config models serialized back into `nfqws2.toml`.
-use crate::config::{DesyncAction, L7Payload, PacketPos, PacketPosMode, PacketRange};
+use crate::config::{DesyncAction, L7Payload, L7Proto, PacketPos, PacketPosMode, PacketRange};
 /// Strategy catalog types ranked, covered, and rendered into TOML profiles.
-use crate::tools::strat::catalog::{IpFamily, ProbeProtocol, StrategySpec};
+use crate::tools::strat::catalog::{IpFamily, ProbeProtocol, StrategySpec, effective_filter_l7};
 
 /// One successful probe pairing a [`StrategySpec`] with its observed round-trip latency.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,7 +103,7 @@ pub fn rank_matches(matches: &mut [StrategyMatch])
 }
 
 /// Maps [`ProbeProtocol`] to its runtime `nfqws2` profile bucket (`tls12` and `tls13` share TLS).
-const fn runtime_bucket_key(proto: ProbeProtocol) -> u8
+pub(crate) const fn runtime_bucket_key(proto: ProbeProtocol) -> u8
 {
     match proto
     {
@@ -114,7 +114,7 @@ const fn runtime_bucket_key(proto: ProbeProtocol) -> u8
 }
 
 /// Extracts the protocol-agnostic strategy suffix (after the first `':'`, e.g. `"ipv4:multisplit:2"`).
-fn strategy_runtime_key(spec: &StrategySpec) -> &str
+pub(crate) fn strategy_runtime_key(spec: &StrategySpec) -> &str
 {
     spec.id
         .split_once(':')
@@ -130,7 +130,7 @@ fn strategy_runtime_key(spec: &StrategySpec) -> &str
 /// When both TLS 1.2 and TLS 1.3 succeeded for a domain, keeps strategies that passed both (with
 /// mean latency) so one profile serves both versions; if disjoint, prefers TLS 1.3 over TLS 1.2 so
 /// a TLS 1.2 profile never shadows TLS 1.3 on identical `filter_l7 = ["tls"]` rules.
-fn merge_domain_bucket_matches(entries: &[&DomainStrategies]) -> Vec<StrategyMatch>
+pub(crate) fn merge_domain_bucket_matches(entries: &[&DomainStrategies]) -> Vec<StrategyMatch>
 {
     if entries.len() == 1
     {
@@ -195,14 +195,12 @@ fn merge_domain_bucket_matches(entries: &[&DomainStrategies]) -> Vec<StrategyMat
         .clone()
 }
 
-/// Selects a minimal set of [`CoveredProfile`] entries covering all domains with passing strategies.
-///
-/// Domains are grouped by runtime `(L7Proto, ipv)` bucket so TCP HTTP, TLS, and QUIC UDP profiles
-/// remain separated while TLS 1.2 and TLS 1.3 merge into one non-shadowing TLS profile per domain.
-/// Within each bucket, a greedy set cover repeatedly chooses the strategy covering the most
-/// uncovered domains, breaking ties by lowest complexity weight, then lowest mean latency, then
-/// lexicographic runtime strategy key.
-pub fn select_minimal_cover(results: &[DomainStrategies]) -> Vec<CoveredProfile>
+/// Groups passing strategies into `(runtime_bucket, ipv) -> candidate_key -> (spec, domain -> best_latency)`.
+pub(crate) type BucketCandidateMap =
+    BTreeMap<(u8, IpFamily), BTreeMap<String, (StrategySpec, BTreeMap<String, u64>)>>;
+
+/// Collects bucket-merged candidate maps from `results` for cover and circular failover builders.
+pub(crate) fn collect_bucket_candidates(results: &[DomainStrategies]) -> BucketCandidateMap
 {
     let mut buckets: BTreeMap<(u8, IpFamily), BTreeMap<String, Vec<&DomainStrategies>>> = BTreeMap::new();
     for entry in results
@@ -224,14 +222,9 @@ pub fn select_minimal_cover(results: &[DomainStrategies]) -> Vec<CoveredProfile>
         }
     }
 
-    let mut covered = Vec::new();
-    for ((_bucket, _ipv), by_domain) in buckets
+    let mut out = BTreeMap::new();
+    for ((bucket, ipv), by_domain) in buckets
     {
-        let mut uncovered: BTreeSet<String> = by_domain
-            .keys()
-            .cloned()
-            .collect();
-        // Map runtime key -> (StrategySpec, domain -> best latency_ms).
         let mut candidates: BTreeMap<String, (StrategySpec, BTreeMap<String, u64>)> = BTreeMap::new();
         for (domain, entries) in &by_domain
         {
@@ -260,10 +253,34 @@ pub fn select_minimal_cover(results: &[DomainStrategies]) -> Vec<CoveredProfile>
                     .or_insert(m.latency_ms);
             }
         }
+        out.insert((bucket, ipv), candidates);
+    }
+    out
+}
 
+/// Selects a minimal set of [`CoveredProfile`] entries covering all domains with passing strategies.
+///
+/// Domains are grouped by runtime `(L7Proto, ipv)` bucket so TCP HTTP, TLS, and QUIC UDP profiles
+/// remain separated while TLS 1.2 and TLS 1.3 merge into one non-shadowing TLS profile per domain.
+/// Within each bucket, a greedy set cover repeatedly chooses the strategy covering the most
+/// uncovered domains, breaking ties by lowest complexity weight, then lowest mean latency, then
+/// lexicographic runtime strategy key.
+pub fn select_minimal_cover(results: &[DomainStrategies]) -> Vec<CoveredProfile>
+{
+    let bucket_candidates = collect_bucket_candidates(results);
+    let mut covered = Vec::new();
+    for candidates in bucket_candidates.values()
+    {
+        let mut uncovered: BTreeSet<String> = candidates
+            .values()
+            .flat_map(|(_, doms)| {
+                doms.keys()
+                    .cloned()
+            })
+            .collect();
         while !uncovered.is_empty()
         {
-            let Some((avg_latency_ms, best_key, domains)) = pick_best_candidate(&candidates, &uncovered)
+            let Some((avg_latency_ms, best_key, domains)) = pick_best_candidate(candidates, &uncovered)
             else
             {
                 break;
@@ -505,15 +522,19 @@ pub fn render_nfqws2_toml(profiles: &[CoveredProfile], opts: &TomlRenderOptions)
         {
             let _ = writeln!(out, "filter_tcp = [{}]", toml_quote(&port));
         }
-        let _ = writeln!(
-            out,
-            "filter_l7 = [{}]",
-            toml_quote(
-                spec.proto
-                    .l7_proto()
-                    .as_str()
-            )
-        );
+        let l7_mask = effective_filter_l7(spec.proto, &spec.actions);
+        let l7_base = spec
+            .proto
+            .l7_proto()
+            .as_str();
+        if (l7_mask & L7Proto::Unknown.bit()) != 0
+        {
+            let _ = writeln!(out, "filter_l7 = [{}, {}]", toml_quote("unknown"), toml_quote(l7_base));
+        }
+        else
+        {
+            let _ = writeln!(out, "filter_l7 = [{}]", toml_quote(l7_base));
+        }
         if !covered
             .domains
             .is_empty()

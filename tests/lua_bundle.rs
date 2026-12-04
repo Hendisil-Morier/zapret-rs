@@ -40,9 +40,16 @@ fn extract_bundled_lua_writes_all_scripts_and_is_idempotent()
         .len();
     assert!(lib_len > 10_000, "embedded zapret-lib.lua unexpectedly small: {lib_len}");
 
-    // Second call succeeds without errors and preserves valid script pair discovery.
+    // Second call succeeds without errors and includes `zapret-auto.lua` alongside core scripts.
     let resolved = resolve_lua_scripts(Some(&dir)).expect("resolve extracted lua dir");
-    assert_eq!(resolved.len(), 2);
+    assert_eq!(resolved.len(), 3);
+    assert!(
+        resolved
+            .iter()
+            .any(|p| p
+                .file_name()
+                .is_some_and(|n| n == "zapret-auto.lua"))
+    );
     let repeat = extract_bundled_lua(&dir).expect("idempotent re-extract");
     assert_eq!(repeat.len(), BUNDLED_LUA_SCRIPTS.len());
 

@@ -257,29 +257,36 @@ where
     Ok((target_reqs, targets))
 }
 
+/// Converts completed [`TargetScanResult`] entries with passing matches into [`DomainStrategies`] buckets.
+pub fn domain_strategies_from_targets(targets: &[TargetScanResult]) -> Vec<DomainStrategies>
+{
+    targets
+        .iter()
+        .filter(|t| {
+            !t.matches
+                .is_empty()
+        })
+        .map(|t| DomainStrategies {
+            domain: t
+                .domain
+                .clone(),
+            proto: t.proto,
+            ipv: t.ipv,
+            matches: t
+                .matches
+                .clone(),
+        })
+        .collect()
+}
+
 /// Ranks per-target strategy matches and selects the minimal cross-domain covering set.
 fn finalize_scan_report(mut targets: Vec<TargetScanResult>, interrupted: bool) -> ScanReport
 {
-    let mut domain_strategies = Vec::new();
     for t in &mut targets
     {
         rank_matches(&mut t.matches);
-        if !t
-            .matches
-            .is_empty()
-        {
-            domain_strategies.push(DomainStrategies {
-                domain: t
-                    .domain
-                    .clone(),
-                proto: t.proto,
-                ipv: t.ipv,
-                matches: t
-                    .matches
-                    .clone(),
-            });
-        }
     }
+    let domain_strategies = domain_strategies_from_targets(&targets);
     let cover = select_minimal_cover(&domain_strategies);
     ScanReport { targets, cover, interrupted }
 }
