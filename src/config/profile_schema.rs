@@ -20,8 +20,8 @@ use crate::config::model::{DesyncAction, DesyncProfile};
 use crate::config::range::PacketRange;
 /// Validated per-profile hostlist/ipset configuration model.
 use crate::config::runtime_cfg::ProfileListsConfig;
-/// Optional field assignment and relative config path helpers shared with top-level TOML parsing.
-use crate::config::schema::{assign_some, resolve_path};
+/// Scalar field copy macro and relative config path helper shared with top-level TOML parsing.
+use crate::config::schema::{copy_some_fields, resolve_path};
 /// Per-profile autohostlist thresholds structure.
 use crate::lists::AutoHostlistSettings;
 
@@ -251,24 +251,21 @@ pub(super) fn build_profile(
 fn build_profile_lists(raw: &RawProfile, base_dir: Option<&Path>) -> Result<ProfileListsConfig, ConfigError>
 {
     let mut settings = AutoHostlistSettings::default();
-    assign_some(&mut settings.fail_threshold, raw.hostlist_auto_fail_threshold);
-    assign_some(&mut settings.fail_time_sec, raw.hostlist_auto_fail_time);
-    assign_some(&mut settings.retrans_threshold, raw.hostlist_auto_retrans_threshold);
-    assign_some(&mut settings.retrans_maxseq, raw.hostlist_auto_retrans_maxseq);
-    assign_some(&mut settings.incoming_maxseq, raw.hostlist_auto_incoming_maxseq);
-    assign_some(&mut settings.fail_cooldown_sec, raw.hostlist_auto_fail_cooldown);
-    settings.retrans_reset = raw
-        .hostlist_auto_retrans_reset
-        .unwrap_or(settings.retrans_reset);
-    settings.confirm_block = raw
-        .hostlist_auto_confirm
-        .unwrap_or(settings.confirm_block);
-    settings.ignore_ip = raw
-        .hostlist_auto_ignore_ip
-        .unwrap_or(settings.ignore_ip);
-    assign_some(&mut settings.udp_out, raw.hostlist_auto_udp_out);
-    assign_some(&mut settings.udp_in, raw.hostlist_auto_udp_in);
-    assign_some(&mut settings.sibling_threshold, raw.hostlist_auto_sibling_threshold);
+    copy_some_fields!(
+        raw => settings;
+        hostlist_auto_fail_threshold => fail_threshold,
+        hostlist_auto_fail_time => fail_time_sec,
+        hostlist_auto_retrans_threshold => retrans_threshold,
+        hostlist_auto_retrans_maxseq => retrans_maxseq,
+        hostlist_auto_retrans_reset => retrans_reset,
+        hostlist_auto_incoming_maxseq => incoming_maxseq,
+        hostlist_auto_udp_out => udp_out,
+        hostlist_auto_udp_in => udp_in,
+        hostlist_auto_fail_cooldown => fail_cooldown_sec,
+        hostlist_auto_sibling_threshold => sibling_threshold,
+        hostlist_auto_confirm => confirm_block,
+        hostlist_auto_ignore_ip => ignore_ip,
+    );
     if let Err(msg) = settings.validate()
     {
         return Err(ConfigError::Validation(msg.to_owned()));
