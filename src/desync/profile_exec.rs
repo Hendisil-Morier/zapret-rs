@@ -67,9 +67,7 @@ pub(super) fn execute_profile_run(
     state.profile_n = run
         .profile
         .index;
-    state.incoming = run
-        .ps
-        .incoming;
+    state.incoming = run.ps.incoming;
     state.ctrack = run
         .ps
         .ctrack_replay
@@ -81,10 +79,7 @@ pub(super) fn execute_profile_run(
         .clear();
     state
         .raw_packet
-        .extend_from_slice(
-            run.pkt
-                .payload,
-        );
+        .extend_from_slice(run.pkt.payload);
     drop(state);
     let _session_guard = SessionCtxGuard(ctx_state);
 
@@ -97,9 +92,7 @@ pub(super) fn execute_profile_run(
         .ps
         .ctrack_replay
         .clone();
-    let mut active_incoming = run
-        .ps
-        .incoming;
+    let mut active_incoming = run.ps.incoming;
     let mut verdict = VERDICT_PASS;
     for (idx, action) in run
         .profile
@@ -190,18 +183,10 @@ fn build_profile_desync_table(lua: &mlua::Lua, run: &ProfileRunInput<'_>) -> Res
     let table_input = DesyncTableInput {
         dis: run.dis,
         profile: run.profile,
-        incoming: run
-            .ps
-            .incoming,
-        ifin: run
-            .pkt
-            .ifin,
-        ifout: run
-            .pkt
-            .ifout,
-        fwmark: run
-            .pkt
-            .mark,
+        incoming: run.ps.incoming,
+        ifin: run.pkt.ifin,
+        ifout: run.pkt.ifout,
+        fwmark: run.pkt.mark,
         target_ip4: run
             .ps
             .target_ip4,
@@ -214,13 +199,9 @@ fn build_profile_desync_table(lua: &mlua::Lua, run: &ProfileRunInput<'_>) -> Res
         l7payload: run
             .ps
             .l7payload,
-        l7proto: run
-            .ps
-            .l7proto,
+        l7proto: run.ps.l7proto,
         track: track_ref.as_deref(),
-        tpos: run
-            .replay
-            .tpos,
+        tpos: run.replay.tpos,
         b_reverse: run
             .ps
             .b_reverse,

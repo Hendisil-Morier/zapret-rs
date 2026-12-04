@@ -32,15 +32,7 @@ pub fn format_report_json(report: &ScanReport) -> String
         let best = t
             .matches
             .first()
-            .map_or_else(
-                || "null".to_owned(),
-                |m| {
-                    json_quote(
-                        &m.strategy
-                            .id,
-                    )
-                },
-            );
+            .map_or_else(|| "null".to_owned(), |m| json_quote(&m.strategy.id));
         out.push_str(&format!(
             "    {{\"domain\": {}, \"proto\": {}, \"ipv\": {}, \"baseline\": {}, \"skipped_unblocked\": {}, \"tested\": {}, \"matches\": {}, \"best\": {}}}{sep}\n",
             json_quote(&t.domain), json_quote(t.proto.as_str()), json_quote(t.ipv.as_str()),
@@ -71,10 +63,7 @@ pub fn format_report_json(report: &ScanReport) -> String
             .collect();
         out.push_str(&format!(
             "    {{\"strategy\": {}, \"weight\": {}, \"avg_latency_ms\": {}, \"domains\": [{}]}}{sep}\n",
-            json_quote(
-                &c.strategy
-                    .id
-            ),
+            json_quote(&c.strategy.id),
             c.strategy
                 .weight,
             c.avg_latency_ms,
@@ -115,8 +104,7 @@ pub fn print_report_summary(report: &ScanReport)
                 t.domain,
                 t.proto,
                 t.ipv,
-                t.matches
-                    .len(),
+                t.matches.len(),
                 best.strategy
                     .id,
                 best.latency_ms,
@@ -150,8 +138,7 @@ pub fn print_report_summary(report: &ScanReport)
         {
             println!(
                 "  * {} (weight {}, avg {} ms) -> {}",
-                c.strategy
-                    .id,
+                c.strategy.id,
                 c.strategy
                     .weight,
                 c.avg_latency_ms,

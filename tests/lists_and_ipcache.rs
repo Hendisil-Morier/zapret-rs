@@ -337,9 +337,7 @@ fn assert_tcp_udp_autohost_triggers(settings: &AutoHostlistSettings, fail_pool: 
     entry
         .pos
         .ipproto = IPPROTO_TCP;
-    entry
-        .pos
-        .state = ConnState::Established;
+    entry.pos.state = ConnState::Established;
     entry
         .pos
         .client

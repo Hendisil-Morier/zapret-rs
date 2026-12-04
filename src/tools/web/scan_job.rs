@@ -319,10 +319,7 @@ fn parse_protos(raw: &[String]) -> Result<Vec<ProbeProtocol>, String>
 /// Appends one line to capped `logs` and broadcasts the current scan snapshot.
 fn push_scan_log(st: &mut WebScanSnapshot, line: String)
 {
-    if st
-        .logs
-        .len()
-        >= MAX_SCAN_LOGS
+    if st.logs.len() >= MAX_SCAN_LOGS
     {
         st.logs
             .remove(0);

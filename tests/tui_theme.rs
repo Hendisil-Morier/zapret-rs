@@ -31,13 +31,9 @@ fn render_to_string(state: &AppState, width: u16, height: u16) -> String
         .backend()
         .buffer();
     let mut out = String::new();
-    for y in 0..buf
-        .area
-        .height
+    for y in 0..buf.area.height
     {
-        for x in 0..buf
-            .area
-            .width
+        for x in 0..buf.area.width
         {
             out.push_str(buf[(x, y)].symbol());
         }
@@ -73,18 +69,14 @@ fn verify_syntax_highlighters(custom: &Theme)
         toml_lines[2]
             .spans
             .last()
-            .and_then(|s| s
-                .style
-                .fg),
+            .and_then(|s| s.style.fg),
         Some(custom.warn_bright)
     );
     assert_eq!(
         toml_lines[3]
             .spans
             .last()
-            .and_then(|s| s
-                .style
-                .fg),
+            .and_then(|s| s.style.fg),
         Some(custom.ok_bright)
     );
     let nft_lines = theme::highlight_nft("table inet zapret {\n  meta mark & 0x4000 != 0 accept\n}", custom);
@@ -98,19 +90,13 @@ fn verify_syntax_highlighters(custom: &Theme)
         nft_lines[1]
             .spans
             .iter()
-            .any(|s| s.content == "meta"
-                && s.style
-                    .fg
-                    == Some(custom.accent_bright))
+            .any(|s| s.content == "meta" && s.style.fg == Some(custom.accent_bright))
     );
     assert!(
         nft_lines[1]
             .spans
             .iter()
-            .any(|s| s.content == "accept"
-                && s.style
-                    .fg
-                    == Some(custom.ok_bright))
+            .any(|s| s.content == "accept" && s.style.fg == Some(custom.ok_bright))
     );
 }
 
@@ -177,9 +163,7 @@ fn theme_syntax_highlighters_and_buffer_palette_apply_distinct_colors()
         state
             .theme
             .frame,
-        state
-            .theme
-            .ok,
+        state.theme.ok,
         state
             .theme
             .special,
@@ -357,19 +341,9 @@ fn tab_cycles_panel_focus_within_tabs_and_scrolls_logs_results_and_nft_preview()
     state.handle_key(key(KeyCode::Char('2')));
     state.push_run_log("[info] daemon line 1");
     state.push_run_log("[info] daemon line 2");
-    assert_eq!(
-        state
-            .focus
-            .run,
-        RunFocus::Inspector
-    );
+    assert_eq!(state.focus.run, RunFocus::Inspector);
     state.handle_key(key(KeyCode::Tab));
-    assert_eq!(
-        state
-            .focus
-            .run,
-        RunFocus::Log
-    );
+    assert_eq!(state.focus.run, RunFocus::Log);
     state.handle_key(key(KeyCode::Up));
     assert_eq!(
         state

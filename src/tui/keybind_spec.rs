@@ -199,11 +199,7 @@ impl KeyList
         for kb in self
             .0
             .iter()
-            .chain(
-                other
-                    .0
-                    .iter(),
-            )
+            .chain(other.0.iter())
         {
             let lbl = kb.format_label();
             if !labels.contains(&lbl)
@@ -219,10 +215,7 @@ impl Serialize for KeyList
 {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error>
     {
-        if self
-            .0
-            .len()
-            == 1
+        if self.0.len() == 1
         {
             serializer.serialize_str(&self.0[0].format_label())
         }

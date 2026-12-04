@@ -60,10 +60,7 @@ impl StrategyApplier for MockApplier
         st.swap_count += 1;
         st.active_strategy = profiles
             .first()
-            .and_then(|p| {
-                p.name
-                    .clone()
-            });
+            .and_then(|p| p.name.clone());
         Ok(())
     }
 }
@@ -84,9 +81,7 @@ impl ProbeBackend for MockProbe
     /// Looks up `(req.domain, active_strategy)` in scripted outcomes.
     fn probe(&self, req: &ProbeRequest) -> ProbeOutcome
     {
-        let st = self
-            .0
-            .borrow();
+        let st = self.0.borrow();
         if let Some(out) = st
             .outcomes
             .get(&(

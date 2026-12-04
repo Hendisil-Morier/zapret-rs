@@ -206,10 +206,7 @@ pub(crate) fn probe_tcp_outgoing(
         && tpos.is_some_and(|p| {
             p.client
                 .seq_last
-                .wrapping_sub(
-                    p.client
-                        .seq0,
-                )
+                .wrapping_sub(p.client.seq0)
                 == 1
         })
     {

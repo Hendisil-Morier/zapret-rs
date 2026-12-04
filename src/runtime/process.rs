@@ -211,8 +211,7 @@ pub fn drop_privileges_for(
         // SAFETY: `id.gids` stays valid across `setgroups` with exact length `id.gids.len()`.
         if unsafe {
             libc::setgroups(
-                id.gids
-                    .len() as _,
+                id.gids.len() as _,
                 id.gids
                     .as_ptr(),
             )

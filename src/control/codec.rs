@@ -145,11 +145,7 @@ impl<R: BufRead> LineReader<R>
                 .position(|&b| b == b'\n')
             {
                 let take = pos + 1;
-                if self
-                    .buf
-                    .len()
-                    + take
-                    > self.max_bytes
+                if self.buf.len() + take > self.max_bytes
                 {
                     self.buf
                         .clear();
@@ -164,11 +160,7 @@ impl<R: BufRead> LineReader<R>
                 break std::mem::take(&mut self.buf);
             }
             let chunk_len = available.len();
-            if self
-                .buf
-                .len()
-                + chunk_len
-                > self.max_bytes
+            if self.buf.len() + chunk_len > self.max_bytes
             {
                 self.buf
                     .clear();

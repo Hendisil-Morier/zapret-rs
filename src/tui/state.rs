@@ -230,12 +230,7 @@ impl AppState
     /// Appends a bounded line to the Run daemon log buffer.
     pub fn push_run_log(&mut self, msg: impl Into<String>)
     {
-        Self::push_bounded_log(
-            &mut self
-                .run
-                .logs,
-            msg.into(),
-        );
+        Self::push_bounded_log(&mut self.run.logs, msg.into());
     }
 
     /// Opens the centered floating modal for granting `CAP_NET_ADMIN|CAP_NET_RAW`.

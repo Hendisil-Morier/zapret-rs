@@ -307,25 +307,11 @@ pub fn build_desync_table(lua: &Lua, input: &DesyncTableInput<'_>) -> mlua::Resu
             });
         let mss = match positions
         {
-            Some(tp)
-                if tp
-                    .client
+            Some(tp) if tp.client.mss != 0 && tp.server.mss != 0 => i64::from(
+                tp.client
                     .mss
-                    != 0
-                    && tp
-                        .server
-                        .mss
-                        != 0 =>
-            {
-                i64::from(
-                    tp.client
-                        .mss
-                        .min(
-                            tp.server
-                                .mss,
-                        ),
-                )
-            }
+                    .min(tp.server.mss),
+            ),
             _ => i64::from(DEFAULT_MSS),
         };
         tbl.raw_set("tcp_mss", mss)?;

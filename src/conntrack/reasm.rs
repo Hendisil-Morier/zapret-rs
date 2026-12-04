@@ -41,8 +41,7 @@ impl GlobalBufferBudget
     /// Returns total currently reserved bytes across all tracked flows sharing this budget.
     pub fn used_bytes(&self) -> usize
     {
-        self.used
-            .get()
+        self.used.get()
     }
 
     /// Returns the configured byte limit (`0` = unbounded).
@@ -62,9 +61,7 @@ impl GlobalBufferBudget
     /// Attempts to reserve `bytes` under the budget, returning `false` when full.
     pub fn try_reserve(&self, bytes: usize) -> bool
     {
-        let current = self
-            .used
-            .get();
+        let current = self.used.get();
         let cap = self
             .max_bytes
             .get();
@@ -80,12 +77,11 @@ impl GlobalBufferBudget
     /// Releases `bytes` previously acquired via [`Self::try_reserve`].
     pub fn release(&self, bytes: usize)
     {
-        self.used
-            .set(
-                self.used
-                    .get()
-                    .saturating_sub(bytes),
-            );
+        self.used.set(
+            self.used
+                .get()
+                .saturating_sub(bytes),
+        );
     }
 }
 

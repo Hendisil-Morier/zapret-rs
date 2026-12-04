@@ -44,9 +44,7 @@ fn ingest_discovered_hostname(
     now_sec: i64,
 ) -> (Option<String>, bool, bool)
 {
-    let Some(raw_host) = ps
-        .host
-        .take()
+    let Some(raw_host) = ps.host.take()
     else
     {
         return (None, false, false);

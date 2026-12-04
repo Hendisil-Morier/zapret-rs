@@ -185,9 +185,7 @@ fn setup_scroll_preserves_edit_and_unfocused_row0_click_does_not_ambush_modal()
 
     // Unfocused click on Tab 2 Inspector row 0 (from Log focus) focuses without opening detail modal.
     state.tab = ActiveTab::Run;
-    state
-        .focus
-        .run = RunFocus::Log;
+    state.focus.run = RunFocus::Log;
     state
         .inspector
         .push(PacketRecord {
@@ -207,12 +205,7 @@ fn setup_scroll_preserves_edit_and_unfocused_row0_click_does_not_ambush_modal()
             payload_preview: Vec::new(),
         });
     handle_mouse_event(&mut state, click(20, 15), AREA);
-    assert_eq!(
-        state
-            .focus
-            .run,
-        RunFocus::Inspector
-    );
+    assert_eq!(state.focus.run, RunFocus::Inspector);
     assert!(
         !state
             .inspector

@@ -276,9 +276,7 @@ impl ConntrackPool
                 );
                 let limit = match conn.l4proto
                 {
-                    IPPROTO_TCP => match entry
-                        .pos
-                        .state
+                    IPPROTO_TCP => match entry.pos.state
                     {
                         ConnState::Syn => i64::from(t.syn),
                         ConnState::Established => i64::from(t.established),
@@ -412,10 +410,7 @@ impl ConntrackPool
                     // Reject unexpected reverse-direction SYN so it cannot reset an active flow.
                     return Ok(());
                 }
-                if entry
-                    .pos
-                    .state
-                    != ConnState::Syn
+                if entry.pos.state != ConnState::Syn
                 {
                     entry.reinit(lua)?;
                 }
@@ -433,10 +428,7 @@ impl ConntrackPool
                 let derived_client_seq0 = tcp
                     .ack
                     .wrapping_sub(1);
-                if entry
-                    .pos
-                    .state
-                    != ConnState::Syn
+                if entry.pos.state != ConnState::Syn
                     && entry
                         .pos
                         .client
@@ -463,18 +455,11 @@ impl ConntrackPool
             }
             else if (tcp.flags & (TH_FIN | TH_RST)) != 0
             {
-                entry
-                    .pos
-                    .state = ConnState::Fin;
+                entry.pos.state = ConnState::Fin;
             }
-            else if entry
-                .pos
-                .state
-                == ConnState::Syn
+            else if entry.pos.state == ConnState::Syn
             {
-                entry
-                    .pos
-                    .state = ConnState::Established;
+                entry.pos.state = ConnState::Established;
                 if !b_reverse
                     && entry
                         .pos
@@ -547,9 +532,7 @@ impl ConntrackPool
         len_u16: u16,
     )
     {
-        let state = entry
-            .pos
-            .state;
+        let state = entry.pos.state;
         let (direct, reverse) = if b_reverse
         {
             (

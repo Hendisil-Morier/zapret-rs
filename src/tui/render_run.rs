@@ -328,30 +328,16 @@ pub(super) fn draw_run_tab(frame: &mut Frame, area: Rect, state: &AppState)
         frame.render_widget(card, metric_cols[idx]);
     }
 
-    draw_packet_inspector(
-        frame,
-        rows[2],
-        &state.inspector,
-        state
-            .focus
-            .run
-            == RunFocus::Inspector,
-        t,
-    );
+    draw_packet_inspector(frame, rows[2], &state.inspector, state.focus.run == RunFocus::Inspector, t);
     draw_log_list(
         frame,
         rows[3],
         " Daemon Log ",
-        &state
-            .run
-            .logs,
+        &state.run.logs,
         state
             .focus
             .run_log_scroll,
-        state
-            .focus
-            .run
-            == RunFocus::Log,
+        state.focus.run == RunFocus::Log,
         t,
     );
 }

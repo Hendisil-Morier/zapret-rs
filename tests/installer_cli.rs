@@ -201,9 +201,10 @@ fn systemd_unit_rendering_rejects_and_strips_newline_injections()
     assert!(
         sanitized
             .lines()
-            .all(|l| !l
-                .trim_start()
-                .starts_with("ExecStart=/evil"))
+            .all(|l| {
+                !l.trim_start()
+                    .starts_with("ExecStart=/evil")
+            })
     );
 }
 

@@ -250,9 +250,7 @@ fn apply_scalar_fields(
     cfg.user = raw
         .user
         .clone();
-    cfg.uid = raw
-        .uid
-        .clone();
+    cfg.uid = raw.uid.clone();
     if let Some(timeouts) = raw
         .ctrack_timeouts
         .as_deref()

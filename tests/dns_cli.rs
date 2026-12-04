@@ -163,9 +163,7 @@ fn dns_toml_catalog_loads_embedded_and_supports_partial_user_overlay()
     assert_eq!(
         embedded
             .find("cf")
-            .map(|e| e
-                .id
-                .as_str()),
+            .map(|e| e.id.as_str()),
         Some("cloudflare")
     );
 

@@ -247,21 +247,11 @@ impl HintCatalog
                     .get(&id);
                 let title = raw
                     .title
-                    .or_else(|| {
-                        existing.map(|e| {
-                            e.title
-                                .clone()
-                        })
-                    })
+                    .or_else(|| existing.map(|e| e.title.clone()))
                     .unwrap_or_default();
                 let body = raw
                     .body
-                    .or_else(|| {
-                        existing.map(|e| {
-                            e.body
-                                .clone()
-                        })
-                    })
+                    .or_else(|| existing.map(|e| e.body.clone()))
                     .unwrap_or_default();
                 self.entries
                     .insert(id, HintEntry { title, body });

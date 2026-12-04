@@ -270,10 +270,7 @@ impl StrategySpec
             ProfileListsConfig { hostlist_domains: domains.to_vec(), ..ProfileListsConfig::default() };
         DesyncProfile {
             index,
-            name: Some(
-                self.id
-                    .clone(),
-            ),
+            name: Some(self.id.clone()),
             cookie: None,
             filter_ipv4: matches!(self.ipv, IpFamily::V4),
             filter_ipv6: matches!(self.ipv, IpFamily::V6),

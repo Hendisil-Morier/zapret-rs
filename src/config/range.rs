@@ -132,15 +132,7 @@ impl PacketRange
     /// Evaluates whether this range matches without connection tracking (`'a'..'a'` only).
     pub const fn matches_without_conntrack(self) -> bool
     {
-        matches!(
-            self.from
-                .mode,
-            PacketPosMode::Always
-        ) && matches!(
-            self.to
-                .mode,
-            PacketPosMode::Always
-        )
+        matches!(self.from.mode, PacketPosMode::Always) && matches!(self.to.mode, PacketPosMode::Always)
     }
 
     /// Returns `true` when relative TCP sequence tracking overflowed past 2 GiB on `mode` (`'s'` or `'p'`).
@@ -172,38 +164,17 @@ impl PacketRange
     /// Evaluates whether the lower endpoint `self.from` has been reached (`check_pos_from` in `desync.c`).
     pub fn check_pos_from(self, pos: Option<&CtrackPosition>) -> bool
     {
-        if self
-            .from
-            .mode
-            == PacketPosMode::Never
-            || Self::pos_overflow(
-                pos,
-                self.from
-                    .mode,
-            )
+        if self.from.mode == PacketPosMode::Never || Self::pos_overflow(pos, self.from.mode)
         {
             return false;
         }
-        if self
-            .from
-            .mode
-            == PacketPosMode::Always
+        if self.from.mode == PacketPosMode::Always
         {
             return true;
         }
         match pos
         {
-            Some(p) =>
-            {
-                Self::pos_get(
-                    Some(p),
-                    self.from
-                        .mode,
-                ) >= u64::from(
-                    self.from
-                        .pos,
-                )
-            }
+            Some(p) => Self::pos_get(Some(p), self.from.mode) >= u64::from(self.from.pos),
             None => false,
         }
     }
@@ -211,22 +182,11 @@ impl PacketRange
     /// Evaluates whether the upper endpoint `self.to` has not yet been passed (`check_pos_to` in `desync.c`).
     pub fn check_pos_to(self, pos: Option<&CtrackPosition>) -> bool
     {
-        if self
-            .to
-            .mode
-            == PacketPosMode::Never
-            || Self::pos_overflow(
-                pos,
-                self.to
-                    .mode,
-            )
+        if self.to.mode == PacketPosMode::Never || Self::pos_overflow(pos, self.to.mode)
         {
             return false;
         }
-        if self
-            .to
-            .mode
-            == PacketPosMode::Always
+        if self.to.mode == PacketPosMode::Always
         {
             return true;
         }
@@ -234,20 +194,8 @@ impl PacketRange
         {
             Some(p) =>
             {
-                let ps = Self::pos_get(
-                    Some(p),
-                    self.to
-                        .mode,
-                );
-                ps < u64::from(
-                    self.to
-                        .pos,
-                ) || (!self.upper_cutoff
-                    && ps
-                        == u64::from(
-                            self.to
-                                .pos,
-                        ))
+                let ps = Self::pos_get(Some(p), self.to.mode);
+                ps < u64::from(self.to.pos) || (!self.upper_cutoff && ps == u64::from(self.to.pos))
             }
             None => false,
         }

@@ -259,9 +259,7 @@ impl CtrackEntry
         {
             return false;
         }
-        let pkt_bytes = pkt
-            .raw
-            .len();
+        let pkt_bytes = pkt.raw.len();
         if !self
             .budget
             .try_reserve(pkt_bytes)

@@ -97,11 +97,7 @@ impl<'a> ByteReader<'a>
     /// Shrinks the readable end of the buffer to `max_len`, dropping trailing link-layer padding.
     pub fn truncate(&mut self, max_len: usize) -> PEResult<()>
     {
-        if max_len
-            > self
-                .data
-                .len()
-            || max_len < self.pos
+        if max_len > self.data.len() || max_len < self.pos
         {
             return Err(PacketError::Truncated);
         }

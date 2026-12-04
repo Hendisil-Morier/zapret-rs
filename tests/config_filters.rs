@@ -135,9 +135,7 @@ fn assert_compound_and_invalid_packet_ranges()
                 .from
                 .mode
                 .as_char(),
-            n1_n5
-                .from
-                .pos
+            n1_n5.from.pos
         ),
         ('n', 1)
     );
@@ -147,9 +145,7 @@ fn assert_compound_and_invalid_packet_ranges()
                 .to
                 .mode
                 .as_char(),
-            n1_n5
-                .to
-                .pos
+            n1_n5.to.pos
         ),
         ('n', 5)
     );

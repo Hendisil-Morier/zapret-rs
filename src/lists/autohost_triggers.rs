@@ -35,10 +35,7 @@ pub fn check_tcp_retrans_trigger(entry: &mut CtrackEntry, settings: &AutoHostlis
         .pos
         .ipproto
         == IPPROTO_TCP
-        && entry
-            .pos
-            .state
-            != ConnState::Syn
+        && entry.pos.state != ConnState::Syn
     {
         let client = &entry
             .pos

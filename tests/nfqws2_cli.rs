@@ -72,10 +72,7 @@ impl ChildGuard
         let Some(mut stderr) = self
             .child
             .as_mut()
-            .and_then(|c| {
-                c.stderr
-                    .take()
-            })
+            .and_then(|c| c.stderr.take())
         else
         {
             return String::new();

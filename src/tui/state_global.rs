@@ -79,22 +79,12 @@ impl AppState
         if g.prev_tab
             .contains(key)
         {
-            return Some(
-                self.switch_tab(
-                    self.tab
-                        .prev(),
-                ),
-            );
+            return Some(self.switch_tab(self.tab.prev()));
         }
         if g.next_tab
             .contains(key)
         {
-            return Some(
-                self.switch_tab(
-                    self.tab
-                        .next(),
-                ),
-            );
+            return Some(self.switch_tab(self.tab.next()));
         }
         if g.next_panel
             .contains(key)
@@ -212,8 +202,7 @@ impl AppState
         );
         self.run
             .remote_meta = Some(meta);
-        self.run
-            .status = RunStatus::Attached;
+        self.run.status = RunStatus::Attached;
         self.run
             .auto_reattach = true;
         self.run
@@ -226,8 +215,7 @@ impl AppState
     {
         self.run
             .remote_meta = None;
-        self.run
-            .status = RunStatus::Stopped;
+        self.run.status = RunStatus::Stopped;
         self.run
             .counter_baseline = (0, 0, 0, 0, 0);
         self.push_run_log(log_line);

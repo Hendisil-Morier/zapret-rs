@@ -267,9 +267,7 @@ fn handle_protected_route(
         (HttpMethod::Get, "/api/events") =>
         {
             // Release short-request worker slot before entering long-lived SSE loop.
-            if let Some(c) = slot
-                .0
-                .take()
+            if let Some(c) = slot.0.take()
             {
                 c.fetch_sub(1, Ordering::AcqRel);
             }
@@ -297,11 +295,7 @@ fn handle_request(
     slot: &mut WorkerSlotGuard<'_>,
 )
 {
-    if !WebAuth::passes_host_and_origin_guard(
-        req,
-        st.cfg
-            .bind,
-    )
+    if !WebAuth::passes_host_and_origin_guard(req, st.cfg.bind)
     {
         let _ = write_error(stream, 403, "Forbidden", "invalid Host or cross-origin request");
         return;

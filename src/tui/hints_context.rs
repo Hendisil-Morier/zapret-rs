@@ -106,15 +106,11 @@ pub(crate) fn resolve_hint_context(state: &AppState, body: Rect) -> Option<(Hint
         ActiveTab::Run =>
         {
             let rows = split_run_tab_rows(state, body);
-            Some(
-                match state
-                    .focus
-                    .run
-                {
-                    RunFocus::Inspector => (HintId::RunInspector, rows[2]),
-                    RunFocus::Log => (HintId::RunLog, rows[3]),
-                },
-            )
+            Some(match state.focus.run
+            {
+                RunFocus::Inspector => (HintId::RunInspector, rows[2]),
+                RunFocus::Log => (HintId::RunLog, rows[3]),
+            })
         }
         ActiveTab::Config =>
         {

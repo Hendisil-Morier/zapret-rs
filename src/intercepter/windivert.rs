@@ -203,19 +203,11 @@ impl<'a> OverlappedRecvGuard<'a>
         {
             // SAFETY: No kernel I/O is pending (`!self.pending`), so resetting `overlapped` is exclusive.
             unsafe {
-                let _ = ResetEvent(
-                    self.event
-                        .0,
-                );
+                let _ = ResetEvent(self.event.0);
                 self.io
                     .overlapped
                     .get()
-                    .write(Overlapped {
-                        h_event: self
-                            .event
-                            .0,
-                        ..Overlapped::default()
-                    });
+                    .write(Overlapped { h_event: self.event.0, ..Overlapped::default() });
             }
             // SAFETY: `buf` is heap-allocated and no `&mut` references exist while `pending` can become `true`.
             let (buf_ptr, buf_cap) = unsafe {
@@ -259,13 +251,7 @@ impl<'a> OverlappedRecvGuard<'a>
         }
 
         // SAFETY: `self.event.0` stays valid until after `Drop` drains pending I/O.
-        let wait_rc = unsafe {
-            WaitForSingleObject(
-                self.event
-                    .0,
-                wait_ms,
-            )
-        };
+        let wait_rc = unsafe { WaitForSingleObject(self.event.0, wait_ms) };
         if wait_rc == WAIT_TIMEOUT
         {
             return Ok(RecvStep::TimedOut);

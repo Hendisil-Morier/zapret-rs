@@ -97,10 +97,7 @@ pub fn rank_matches(matches: &mut [StrategyMatch])
             .then_with(|| {
                 a.strategy
                     .id
-                    .cmp(
-                        &b.strategy
-                            .id,
-                    )
+                    .cmp(&b.strategy.id)
             })
     });
 }

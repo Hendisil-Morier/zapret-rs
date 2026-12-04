@@ -160,27 +160,18 @@ fn merge_preset_entry(
     {
         Some(pair) => validate_ip_pair::<Ipv4Addr>(&canonical, "IPv4", pair)?,
         None => existing
-            .map(|e| {
-                e.ipv4
-                    .clone()
-            })
+            .map(|e| e.ipv4.clone())
             .ok_or_else(|| format!("DNS preset '{canonical}' is missing required `ipv4` pair"))?,
     };
     let ipv6 = match raw.ipv6
     {
         Some(pair) => Some(validate_ip_pair::<Ipv6Addr>(&canonical, "IPv6", pair)?),
-        None => existing.and_then(|e| {
-            e.ipv6
-                .clone()
-        }),
+        None => existing.and_then(|e| e.ipv6.clone()),
     };
     let doh = match raw.doh
     {
         Some(tpl) => validate_doh_uri(&canonical, Some(tpl))?,
-        None => existing.and_then(|e| {
-            e.doh
-                .clone()
-        }),
+        None => existing.and_then(|e| e.doh.clone()),
     };
     let label = raw
         .label
@@ -189,12 +180,7 @@ fn merge_preset_entry(
                 .to_owned()
         })
         .filter(|s| !s.is_empty())
-        .or_else(|| {
-            existing.map(|e| {
-                e.label
-                    .clone()
-            })
-        })
+        .or_else(|| existing.map(|e| e.label.clone()))
         .unwrap_or_else(|| format!("{canonical} ({})", ipv4[0]));
     let aliases = raw
         .aliases

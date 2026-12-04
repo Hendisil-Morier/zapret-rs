@@ -78,9 +78,7 @@ impl GhashTable
     fn mul(&self, x: [u8; 16]) -> [u8; 16]
     {
         let mut z = 0u128;
-        for &byte in x
-            .iter()
-            .rev()
+        for &byte in x.iter().rev()
         {
             let rem_lo = (z as usize) & 0x0f;
             z = (z >> 4) ^ (u128::from(LAST4_RED[rem_lo]) << 112) ^ self.0[(byte & 0x0f) as usize];

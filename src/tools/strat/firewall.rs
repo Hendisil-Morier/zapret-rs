@@ -112,9 +112,7 @@ fn push_port_interval(out: &mut BTreeSet<(u16, u16)>, pf: &crate::config::PortFi
     {
         return;
     }
-    let from = pf
-        .from
-        .max(1);
+    let from = pf.from.max(1);
     if from > pf.to || (from == 1 && pf.to == u16::MAX)
     {
         return;
@@ -134,9 +132,7 @@ fn merge_port_intervals(intervals: BTreeSet<(u16, u16)>) -> Vec<(u16, u16)>
                     .1
                     .saturating_add(1)
         {
-            last.1 = last
-                .1
-                .max(to);
+            last.1 = last.1.max(to);
         }
         else
         {

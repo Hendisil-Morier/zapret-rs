@@ -157,9 +157,7 @@ impl TimerPool
         self.timers
             .get(name)
             .map(|e| TimerInfo {
-                name: e
-                    .name
-                    .clone(),
+                name: e.name.clone(),
                 period_ms: e.period_ms,
                 oneshot: e.oneshot,
                 fires: e.fires,
@@ -213,15 +211,7 @@ impl TimerPool
                 pool.timers
                     .values()
                     .find(|e| now_ms >= e.bt_next)
-                    .map(|e| {
-                        (
-                            e.name
-                                .clone(),
-                            e.seq,
-                            e.oneshot,
-                            e.period_ms,
-                        )
-                    })
+                    .map(|e| (e.name.clone(), e.seq, e.oneshot, e.period_ms))
             };
 
             let Some((name, seq, oneshot, period_ms)) = next_to_run

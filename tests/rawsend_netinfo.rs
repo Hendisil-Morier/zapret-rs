@@ -80,11 +80,7 @@ fn raw_sender_constructs_and_send_repeat_forwards_n_times()
     mock.send_repeat(3, dst, 0x4000_0001, Some("eth0"), b"pkt")
         .expect("mock send_repeat should succeed");
 
-    assert_eq!(
-        mock.sent
-            .len(),
-        3
-    );
+    assert_eq!(mock.sent.len(), 3);
     for entry in &mock.sent
     {
         assert_eq!(entry.0, dst);

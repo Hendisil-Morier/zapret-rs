@@ -156,9 +156,7 @@ fn verify_finder_scan_events(state: &mut AppState)
         domain: "q1.example.com".to_owned(),
         index: 1,
         total: 5,
-        strategy_id: spec
-            .id
-            .clone(),
+        strategy_id: spec.id.clone(),
         passed: true,
         summary: "OK (HTTP 200, 42 ms)".to_owned(),
     });

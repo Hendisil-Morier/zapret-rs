@@ -90,9 +90,7 @@ pub fn reconstruct_ipv6_header(ip6: &Ipv6Header, last_proto: u8, preserve_next: 
 
     for ext in &ip6.exthdr
     {
-        let data_len = ext
-            .data
-            .len();
+        let data_len = ext.data.len();
         if data_len < 6
         {
             return Err(PacketError::InvalidExtHeader);

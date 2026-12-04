@@ -233,8 +233,7 @@ impl HintState
     /// Switches persistent mode to [`HintsMode::Off`] and closes the active popup cleanly.
     pub fn mute_all_forever(&mut self)
     {
-        self.prefs
-            .mode = HintsMode::Off;
+        self.prefs.mode = HintsMode::Off;
         self.visible = false;
         self.manual_open = false;
         self.since = None;
@@ -318,11 +317,7 @@ impl HintState
     /// Returns `true` when focus changes should arm the automatic dwell clock.
     fn should_arm_auto(&self) -> bool
     {
-        !self.session_muted
-            && self
-                .prefs
-                .mode
-                == HintsMode::Auto
+        !self.session_muted && self.prefs.mode == HintsMode::Auto
     }
 
     /// Returns `true` while an automatic dwell countdown is armed and awaiting trigger.

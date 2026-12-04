@@ -95,10 +95,7 @@ impl IfNameResolver
                 cache
                     .iter()
                     .find(|e| e.ifindex == indev)
-                    .map(|e| {
-                        e.name
-                            .as_ref()
-                    })
+                    .map(|e| e.name.as_ref())
             })
             .flatten();
         let ifout = out_present
@@ -106,10 +103,7 @@ impl IfNameResolver
                 cache
                     .iter()
                     .find(|e| e.ifindex == outdev)
-                    .map(|e| {
-                        e.name
-                            .as_ref()
-                    })
+                    .map(|e| e.name.as_ref())
             })
             .flatten();
         f(ifin, ifout)

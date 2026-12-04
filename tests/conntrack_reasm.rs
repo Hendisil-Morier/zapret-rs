@@ -139,11 +139,7 @@ fn verify_syn_handshake_and_wrap(
     assert!(!rev);
     {
         let e = entry_rc.borrow();
-        assert_eq!(
-            e.pos
-                .state,
-            ConnState::Syn
-        );
+        assert_eq!(e.pos.state, ConnState::Syn);
         assert_eq!(
             e.pos
                 .client

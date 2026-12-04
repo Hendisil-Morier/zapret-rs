@@ -342,11 +342,8 @@ impl AppState
                     .settings
                     .save
                     .primary_label();
-                self.status_banner = format!(
-                    "Selected theme '{}' (press '{save_key}' to save).",
-                    self.theme
-                        .name
-                );
+                self.status_banner =
+                    format!("Selected theme '{}' (press '{save_key}' to save).", self.theme.name);
             }
             Some(SettingRow::NoNft) =>
             {

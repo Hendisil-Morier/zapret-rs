@@ -108,10 +108,7 @@ impl SpeedState
         self.reset_rows(
             targets
                 .iter()
-                .map(|t| {
-                    t.label
-                        .clone()
-                }),
+                .map(|t| t.label.clone()),
         );
     }
 
@@ -121,10 +118,7 @@ impl SpeedState
         self.reset_rows(
             targets
                 .iter()
-                .map(|(t, _)| {
-                    t.label
-                        .clone()
-                }),
+                .map(|(t, _)| t.label.clone()),
         );
     }
 
@@ -160,12 +154,7 @@ impl SpeedState
     /// Moves the row selection by `delta`, clamped to the table.
     pub fn move_selection(&mut self, delta: isize)
     {
-        self.selected = step_selection(
-            self.selected,
-            self.rows
-                .len(),
-            delta,
-        );
+        self.selected = step_selection(self.selected, self.rows.len(), delta);
     }
 }
 

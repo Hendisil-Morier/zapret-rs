@@ -203,10 +203,7 @@ fn process_tcp_outgoing_payload(
         let live_tpos = match (replay.tpos, &ps.ctrack_replay)
         {
             (Some(tp), _) => Some(*tp),
-            (None, Some(rc)) => Some(
-                rc.borrow()
-                    .pos,
-            ),
+            (None, Some(rc)) => Some(rc.borrow().pos),
             (None, None) => None,
         };
         probe_tcp_outgoing(

@@ -205,24 +205,20 @@ impl IpSet
     /// Returns the count of stored disjoint IPv4 prefixes.
     pub fn len_v4(&self) -> usize
     {
-        self.v4
-            .len()
+        self.v4.len()
     }
 
     /// Returns the count of stored disjoint IPv6 prefixes.
     pub fn len_v6(&self) -> usize
     {
-        self.v6
-            .len()
+        self.v6.len()
     }
 
     /// Removes all IPv4 and IPv6 prefixes (`ipsetDestroy`).
     pub fn clear(&mut self)
     {
-        self.v4
-            .clear();
-        self.v6
-            .clear();
+        self.v4.clear();
+        self.v6.clear();
     }
 
     /// Inserts an IPv4 CIDR into the disjoint v4 prefix tree (`ipset4Add`).

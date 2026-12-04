@@ -472,9 +472,7 @@ pub(super) fn build_catalog_entries(
         .sort_by(|a, b| {
             a.weight
                 .cmp(&b.weight)
-                .then_with(|| {
-                    a.id.cmp(&b.id)
-                })
+                .then_with(|| a.id.cmp(&b.id))
         });
     builder.out
 }

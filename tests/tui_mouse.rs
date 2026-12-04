@@ -138,12 +138,7 @@ fn mouse_interacts_with_finder_run_config_and_speed_panels()
         .inspector
         .push(dummy_pkt(2));
     handle_mouse_event(&mut state, click(20, 16), AREA);
-    assert_eq!(
-        state
-            .focus
-            .run,
-        RunFocus::Inspector
-    );
+    assert_eq!(state.focus.run, RunFocus::Inspector);
     assert_eq!(
         state
             .inspector

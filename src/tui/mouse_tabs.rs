@@ -232,13 +232,8 @@ pub(super) fn handle_run_mouse(
 
     if rows[2].contains(pos)
     {
-        let was_focused = state
-            .focus
-            .run
-            == RunFocus::Inspector;
-        state
-            .focus
-            .run = RunFocus::Inspector;
+        let was_focused = state.focus.run == RunFocus::Inspector;
+        state.focus.run = RunFocus::Inspector;
         let visible_len = state
             .inspector
             .visible_packets()
@@ -276,9 +271,7 @@ pub(super) fn handle_run_mouse(
     }
     else if rows[3].contains(pos)
     {
-        state
-            .focus
-            .run = RunFocus::Log;
+        state.focus.run = RunFocus::Log;
         if let Some(dir) = scroll_dir
         {
             scroll_log_n(

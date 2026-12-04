@@ -38,10 +38,7 @@ impl AppState
             && !self
                 .inspector
                 .filter_editing
-            && self
-                .focus
-                .run
-                == RunFocus::Log
+            && self.focus.run == RunFocus::Log
             && adjust_log_scroll_key(
                 &mut self
                     .focus
@@ -68,10 +65,7 @@ impl AppState
         let r = &self
             .keybinds
             .run;
-        if self
-            .run
-            .status
-            == RunStatus::Attached
+        if self.run.status == RunStatus::Attached
         {
             if r.stop_or_detach
                 .contains(key)
@@ -117,10 +111,7 @@ impl AppState
         if r.start_stop
             .contains(key)
         {
-            return if self
-                .run
-                .status
-                == RunStatus::Running
+            return if self.run.status == RunStatus::Running
             {
                 AppAction::StopDaemon
             }
@@ -129,10 +120,7 @@ impl AppState
                 AppAction::StartDaemon
             };
         }
-        if self
-            .run
-            .status
-            == RunStatus::Running
+        if self.run.status == RunStatus::Running
             && r.stop_or_detach
                 .contains(key)
         {

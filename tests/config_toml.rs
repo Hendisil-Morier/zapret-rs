@@ -327,11 +327,7 @@ fn assert_m3_profile_lists(cfg: &AppConfig, dir: &std::path::Path)
         &p.lists
             .hostlist_auto_settings,
     );
-    assert_eq!(
-        p.lists
-            .ipset,
-        vec![dir.join("lists/cidrs.txt")]
-    );
+    assert_eq!(p.lists.ipset, vec![dir.join("lists/cidrs.txt")]);
     assert_eq!(
         p.lists
             .ipset_ip,

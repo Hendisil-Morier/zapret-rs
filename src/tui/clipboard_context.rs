@@ -65,14 +65,7 @@ fn copyable_finder_text(state: &AppState) -> Option<(&'static str, String)>
                             t.baseline
                                 .summary()
                         },
-                        |m| {
-                            format!(
-                                "{} ({}ms)",
-                                m.strategy
-                                    .id,
-                                m.latency_ms
-                            )
-                        },
+                        |m| format!("{} ({}ms)", m.strategy.id, m.latency_ms),
                     );
                 let text = if state
                     .finder
@@ -81,22 +74,14 @@ fn copyable_finder_text(state: &AppState) -> Option<(&'static str, String)>
                     let all: Vec<String> = t
                         .matches
                         .iter()
-                        .map(|m| {
-                            format!(
-                                "{} ({}ms)",
-                                m.strategy
-                                    .id,
-                                m.latency_ms
-                            )
-                        })
+                        .map(|m| format!("{} ({}ms)", m.strategy.id, m.latency_ms))
                         .collect();
                     format!(
                         "{} ({}/{}) | tested={} | baseline={} | matches=[{}]",
                         t.domain,
                         t.proto
                             .as_str(),
-                        t.ipv
-                            .as_str(),
+                        t.ipv.as_str(),
                         t.tested_count,
                         t.baseline
                             .summary(),
@@ -110,8 +95,7 @@ fn copyable_finder_text(state: &AppState) -> Option<(&'static str, String)>
                         t.domain,
                         t.proto
                             .as_str(),
-                        t.ipv
-                            .as_str()
+                        t.ipv.as_str()
                     )
                 };
                 ("scan result", text)
@@ -138,10 +122,7 @@ fn copyable_run_text(state: &AppState) -> Option<(&'static str, String)>
     if state
         .inspector
         .detail_open
-        || state
-            .focus
-            .run
-            == RunFocus::Inspector
+        || state.focus.run == RunFocus::Inspector
     {
         if let Some(pkt) = state
             .inspector

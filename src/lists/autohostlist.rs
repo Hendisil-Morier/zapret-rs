@@ -247,9 +247,7 @@ pub fn promote_autohost(
             .autolist_file
             .borrow();
         (
-            auto.pool
-                .len()
-                >= DEFAULT_MAX_AUTOHOSTLIST_ENTRIES,
+            auto.pool.len() >= DEFAULT_MAX_AUTOHOSTLIST_ENTRIES,
             auto.path
                 .clone(),
         )

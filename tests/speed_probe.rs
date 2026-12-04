@@ -94,8 +94,7 @@ fn targets_have_expected_urls_and_control_gets_longer_timeout()
         (
             d.label
                 .as_str(),
-            d.url
-                .as_str()
+            d.url.as_str()
         ),
         ("example.com", "https://example.com/")
     );

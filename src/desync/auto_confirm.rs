@@ -386,8 +386,7 @@ impl Drop for AutoConfirmWorker
 {
     fn drop(&mut self)
     {
-        self.tx
-            .take();
+        self.tx.take();
         if let Some(handle) = self
             .join
             .take()

@@ -66,27 +66,18 @@ fn format_finder_target(t: &crate::tools::TargetScanResult) -> String
                     "none".to_owned()
                 }
             },
-            |m| {
-                format!(
-                    "{} ({} ms)",
-                    m.strategy
-                        .id,
-                    m.latency_ms
-                )
-            },
+            |m| format!("{} ({} ms)", m.strategy.id, m.latency_ms),
         );
     format!(
         "{} ({}/{}): baseline={} tested={} matches={} best={best}",
         t.domain,
         t.proto
             .as_str(),
-        t.ipv
-            .as_str(),
+        t.ipv.as_str(),
         t.baseline
             .summary(),
         t.tested_count,
-        t.matches
-            .len()
+        t.matches.len()
     )
 }
 
@@ -329,8 +320,7 @@ fn append_finder_section(out: &mut String, state: &AppState)
             let _ = writeln!(
                 out,
                 "  - {}: domains=[{}] avg={} ms",
-                p.strategy
-                    .id,
+                p.strategy.id,
                 p.domains
                     .join(", "),
                 p.avg_latency_ms

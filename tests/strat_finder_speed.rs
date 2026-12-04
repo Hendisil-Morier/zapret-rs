@@ -149,10 +149,7 @@ impl StrategyApplier for SpeedMockApplier
             st.swap_count += 1;
             st.active_strategy = profiles
                 .first()
-                .and_then(|p| {
-                    p.name
-                        .clone()
-                });
+                .and_then(|p| p.name.clone());
         }
         Ok(())
     }
@@ -170,9 +167,7 @@ impl ProbeBackend for SpeedMockProbe
 
     fn probe(&self, req: &ProbeRequest) -> ProbeOutcome
     {
-        let st = self
-            .0
-            .borrow();
+        let st = self.0.borrow();
         st.outcomes
             .get(&(
                 req.domain

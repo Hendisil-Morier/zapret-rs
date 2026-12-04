@@ -128,11 +128,7 @@ fn parse_ipv4_tcp_preserves_md5_zero_bytes_and_strips_trailing_end_padding()
             .data_offset,
         10
     );
-    assert_eq!(
-        dis.tcp
-            .options,
-        vec![TcpOption { kind: 19, data: Some(vec![0u8; 16]) }]
-    );
+    assert_eq!(dis.tcp.options, vec![TcpOption { kind: 19, data: Some(vec![0u8; 16]) }]);
     assert_eq!(dis.payload, b"tls");
 }
 
@@ -145,8 +141,7 @@ fn parse_ipv4_tcp_parses_noop_and_timestamp_options()
     let dis = parse_ipv4_tcp(&pkt).expect("packet with NOOP and Timestamp options should parse");
 
     assert_eq!(
-        dis.tcp
-            .options,
+        dis.tcp.options,
         vec![
             TcpOption { kind: 1, data: None },
             TcpOption { kind: 1, data: None },
