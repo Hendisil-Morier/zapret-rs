@@ -415,3 +415,84 @@ fn background_active_confirmation_verifies_tls_and_http_blocks_and_healthy_origi
     let _ = std::fs::remove_dir_all(&dir);
     assert!(promoted.contains("confirmed.example"), "expected confirmed.example in {promoted}");
 }
+
+/// Verifies bare IP literals are skipped by default (`ignore_ip = true`) and allowed on `hostlist_auto_ignore_ip = false`.
+#[test]
+fn autohostlist_ignores_bare_ip_literals_by_default_and_allows_opt_in()
+{
+    assert!(AutoHostlistSettings::default().ignore_ip);
+
+    let dir = clean_temp_dir("ignore-ip");
+    let auto_default = dir.join("auto-default.txt");
+    let toml_default = format!(
+        "[[profiles]]\nfilter_tcp = [\"80\"]\nhostlist_auto = \"{}\"\nhostlist_auto_fail_threshold = 1\nhostlist_auto_fail_cooldown = 0\n",
+        auto_default.display()
+    );
+    let engine_default =
+        DesyncEngine::new(&AppConfig::from_toml_str(&toml_default, None).expect("default TOML"))
+            .expect("engine default");
+
+    let client = [10, 0, 0, 2];
+    let server = [172, 237, 72, 43];
+    let http_req = b"GET / HTTP/1.1\r\nHost: 172.237.72.43\r\n\r\n";
+    let drive_http_rst = |eng: &DesyncEngine| {
+        let syn = build_tcp4((client, server, 42000, 80), 1000, 0, TH_SYN, &[]);
+        let synack = build_tcp4((server, client, 80, 42000), 2000, 1001, TH_SYN | TH_ACK, &[]);
+        let req = build_tcp4((client, server, 42000, 80), 1001, 2001, TH_ACK | TH_PUSH, http_req);
+        let rst =
+            build_tcp4((server, client, 80, 42000), 2001, 1001 + http_req.len() as u32, TH_RST | TH_ACK, &[]);
+        for (id, raw) in [(1, &syn), (2, &synack), (3, &req), (4, &rst)]
+        {
+            let _ = eng.process_packet(&QueuedPacket {
+                packet_id: id,
+                mark: 0,
+                ifin: None,
+                ifout: None,
+                payload: raw,
+            });
+        }
+    };
+    drive_http_rst(&engine_default);
+    let default_contents = std::fs::read_to_string(&auto_default).unwrap_or_default();
+    assert!(
+        !default_contents.contains("172.237.72.43"),
+        "bare IP must not be promoted by default: {default_contents}"
+    );
+
+    // Direct `record_autohost_failure` also rejects IP literals even if `no_subdomains` was passed false.
+    let mut fail_pool = HostFailPool::new();
+    let file_rc = Rc::new(RefCell::new(HostlistFile::from_path(auto_default.clone())));
+    let hostlists = HostlistCollection {
+        include: vec![HostlistRef { file: Rc::clone(&file_rc), is_autolist: true }],
+        exclude: Vec::new(),
+    };
+    let settings = AutoHostlistSettings { fail_threshold: 1, ..AutoHostlistSettings::default() };
+    let mut ctx = AutoHostlistRecordCtx {
+        settings: &settings,
+        fail_pool: &mut fail_pool,
+        hostlists: &hostlists,
+        autolist_file: &file_rc,
+        debug_log: None,
+        profile_n: 1,
+        profile_name: "auto",
+        client_label: "127.0.0.1:1234",
+        l7proto: L7Proto::Http,
+        now_sec: 100,
+    };
+    assert_eq!(record_autohost_failure(&mut ctx, "102.67.165.36", false), AutoHostlistAction::Ignored);
+    assert_eq!(record_autohost_failure(&mut ctx, "2001:db8::1", true), AutoHostlistAction::Ignored);
+
+    // Explicit `hostlist_auto_ignore_ip = false` restores bare-IP tracking when opted in.
+    let auto_opt_in = dir.join("auto-optin.txt");
+    let toml_opt_in = format!(
+        "[[profiles]]\nfilter_tcp = [\"80\"]\nhostlist_auto = \"{}\"\nhostlist_auto_fail_threshold = 1\nhostlist_auto_fail_cooldown = 0\nhostlist_auto_ignore_ip = false\n",
+        auto_opt_in.display()
+    );
+    let engine_opt_in =
+        DesyncEngine::new(&AppConfig::from_toml_str(&toml_opt_in, None).expect("opt-in TOML"))
+            .expect("engine opt-in");
+    drive_http_rst(&engine_opt_in);
+    let opt_in_contents = std::fs::read_to_string(&auto_opt_in).unwrap_or_default();
+    assert!(opt_in_contents.contains("172.237.72.43"), "expected opt-in bare IP in {opt_in_contents}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

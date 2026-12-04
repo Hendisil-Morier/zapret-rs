@@ -125,6 +125,8 @@ pub(super) struct RawProfile
     hostlist_auto_sibling_threshold: Option<u32>,
     /// Enable non-blocking background TCP/TLS/HTTP confirmation probes for failing hosts.
     hostlist_auto_confirm: Option<bool>,
+    /// Ignore bare IPv4/IPv6 literals when discovering autohostlist failures (`true` by default).
+    hostlist_auto_ignore_ip: Option<bool>,
     /// Include CIDR ipset files (`--ipset`).
     #[serde(default)]
     ipset: Vec<PathBuf>,
@@ -253,13 +255,20 @@ fn build_profile_lists(raw: &RawProfile, base_dir: Option<&Path>) -> Result<Prof
     assign_some(&mut settings.fail_time_sec, raw.hostlist_auto_fail_time);
     assign_some(&mut settings.retrans_threshold, raw.hostlist_auto_retrans_threshold);
     assign_some(&mut settings.retrans_maxseq, raw.hostlist_auto_retrans_maxseq);
-    assign_some(&mut settings.retrans_reset, raw.hostlist_auto_retrans_reset);
     assign_some(&mut settings.incoming_maxseq, raw.hostlist_auto_incoming_maxseq);
+    assign_some(&mut settings.fail_cooldown_sec, raw.hostlist_auto_fail_cooldown);
+    settings.retrans_reset = raw
+        .hostlist_auto_retrans_reset
+        .unwrap_or(settings.retrans_reset);
+    settings.confirm_block = raw
+        .hostlist_auto_confirm
+        .unwrap_or(settings.confirm_block);
+    settings.ignore_ip = raw
+        .hostlist_auto_ignore_ip
+        .unwrap_or(settings.ignore_ip);
     assign_some(&mut settings.udp_out, raw.hostlist_auto_udp_out);
     assign_some(&mut settings.udp_in, raw.hostlist_auto_udp_in);
-    assign_some(&mut settings.fail_cooldown_sec, raw.hostlist_auto_fail_cooldown);
     assign_some(&mut settings.sibling_threshold, raw.hostlist_auto_sibling_threshold);
-    assign_some(&mut settings.confirm_block, raw.hostlist_auto_confirm);
     if let Err(msg) = settings.validate()
     {
         return Err(ConfigError::Validation(msg.to_owned()));

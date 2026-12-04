@@ -291,6 +291,7 @@ fn assert_m3_hostlist_settings(settings: &zapret_rs::lists::AutoHostlistSettings
     assert_eq!(settings.fail_cooldown_sec, 5);
     assert_eq!(settings.sibling_threshold, 3);
     assert!(settings.confirm_block);
+    assert!(!settings.ignore_ip);
 }
 
 /// Verifies parsed per-profile hostlist, autohostlist, and ipset paths under `dir`.
@@ -414,6 +415,7 @@ hostlist_auto_udp_in = 2
 hostlist_auto_fail_cooldown = 5
 hostlist_auto_sibling_threshold = 3
 hostlist_auto_confirm = true
+hostlist_auto_ignore_ip = false
 ipset = ["lists/cidrs.txt"]
 ipset_ip = ["10.0.0.0/8,192.0.2.1"]
 ipset_exclude = ["lists/skip-cidrs.txt"]

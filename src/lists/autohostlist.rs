@@ -2,6 +2,8 @@
 
 /// Interior mutability for updating the profile's shared autohostlist file in place.
 use std::cell::RefCell;
+/// IPv4/IPv6 literal detection for skipping bare IPs during autohostlist discovery.
+use std::net::IpAddr;
 /// Optional autohostlist debug log file path.
 use std::path::Path;
 /// Shared reference handle to the profile's autohostlist [`HostlistFile`].
@@ -54,6 +56,8 @@ pub struct AutoHostlistSettings
     pub sibling_threshold: u32,
     /// Run a non-blocking background TCP/TLS/HTTP confirmation probe before/alongside passive promotion (`false`).
     pub confirm_block: bool,
+    /// Ignore bare IPv4/IPv6 literals when counting or promoting autohostlist failures (`true`).
+    pub ignore_ip: bool,
 }
 
 impl Default for AutoHostlistSettings
@@ -72,6 +76,7 @@ impl Default for AutoHostlistSettings
             fail_cooldown_sec: 2,
             sibling_threshold: 2,
             confirm_block: false,
+            ignore_ip: true,
         }
     }
 }
@@ -206,13 +211,28 @@ pub fn reset_autohost_failure(
     }
 }
 
-/// Promotes sanitized `clean_host` into `ctx.autolist_file` after duplicate, exempt, and cap checks.
+/// Returns `true` when `settings.ignore_ip` is enabled and `host` is a bare IPv4/IPv6 literal.
+fn is_ignored_ip_host(settings: &AutoHostlistSettings, host: &str, no_subdomains: bool) -> bool
+{
+    settings.ignore_ip
+        && (no_subdomains
+            || host
+                .parse::<IpAddr>()
+                .is_ok())
+}
+
+/// Promotes sanitized `clean_host` into `ctx.autolist_file` after IP, duplicate, exempt, and cap checks.
 pub fn promote_autohost(
     ctx: &AutoHostlistRecordCtx<'_>,
     clean_host: &str,
     no_subdomains: bool,
 ) -> AutoHostlistAction
 {
+    if is_ignored_ip_host(ctx.settings, clean_host, no_subdomains)
+    {
+        ctx.log(clean_host, "NOT adding, ignoring bare IP literal");
+        return AutoHostlistAction::SkippedDuplicateOrExempt;
+    }
     let outcome = ctx
         .hostlists
         .check(clean_host, no_subdomains, false);
@@ -277,6 +297,10 @@ pub fn record_autohost_failure(
     {
         return AutoHostlistAction::Ignored;
     };
+    if is_ignored_ip_host(ctx.settings, &clean_host, no_subdomains)
+    {
+        return AutoHostlistAction::Ignored;
+    }
     let count = ctx
         .fail_pool
         .record_failure_with_cooldown(
