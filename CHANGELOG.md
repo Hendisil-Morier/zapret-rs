@@ -4,6 +4,12 @@ All notable changes to `zapret-rs` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.2] - 2026-12-04
+
+### Changed
+
+- **Ignore Bare IP Literals in `autohostlist` Discovery (`src/lists/autohostlist.rs`, `src/desync/rediscovery.rs`, `src/config/profile_schema.rs`):** Added `hostlist_auto_ignore_ip` (enabled by default, `ignore_ip: true`) so flows with `hostname_is_ip = true` or bare IPv4/IPv6 hostnames are excluded from failure tracking, synthetic retransmission resets, background `confirm_block` probes, and `autohostlist.txt` promotion unless explicitly opted in with `hostlist_auto_ignore_ip = false`.
+
 ## [2.6.1] - 2026-12-03
 
 ### Added

@@ -153,7 +153,12 @@ fn evaluate_autolist_membership(
         }
         else
         {
-            e.hostname_ah_check = !*check_excluded;
+            let ignore_ip = e.hostname_is_ip
+                && svc.profiles[idx]
+                    .lists
+                    .hostlist_auto_settings
+                    .ignore_ip;
+            e.hostname_ah_check = !*check_excluded && !ignore_ip;
             if is_tcp && !e.hostname_ah_check
             {
                 e.req_retrans_counter = RETRANS_COUNTER_STOP;
