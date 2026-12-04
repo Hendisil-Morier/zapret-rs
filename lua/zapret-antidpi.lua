@@ -1248,3 +1248,108 @@ function dht_dn(ctx, desync)
 		return VERDICT_MODIFY
 	end
 end
+
+-- Helper to split the first TLS Handshake (0x16) record at a body byte boundary into two valid records (+5 bytes total).
+local function tls_build_split_records(data, l7payload, spos)
+	if #data < 7 or string.byte(data, 1) ~= 0x16 then
+		return nil
+	end
+	local rlen = u16(data, 4)
+	if rlen < 2 or #data < (5 + rlen) then
+		return nil
+	end
+	local cut = resolve_pos(data, l7payload, spos or "midsld")
+	if not cut or cut < 7 or cut > (5 + rlen) then
+		cut = 6 + divint(rlen, 2)
+	end
+	local ver = string.sub(data, 2, 3)
+	local body1 = string.sub(data, 6, cut - 1)
+	local body2 = string.sub(data, cut, 5 + rlen)
+	local tail = (#data > 5 + rlen) and string.sub(data, 6 + rlen) or ""
+	local rec1 = "\x16"..ver..bu16(#body1)..body1
+	local rec2 = "\x16"..ver..bu16(#body2)..body2..tail
+	return rec1, rec2, cut
+end
+
+-- Split first TLS ClientHello record into two TLS Plaintext records while keeping post-ClientHello TCP seq aligned.
+-- Requires in_range="-s1" and SYN visibility (same pre-allocation lifecycle as `oob`).
+-- arg : pos=<posmarker> - TLS record split position inside the first handshake record (default "midsld")
+-- arg : tcp_split - send the two TLS records in two separate TCP segments
+-- arg : disorder - send the second TLS record segment before the first
+-- arg : nodrop - do not drop original dissect packet
+function tls_rec_split(ctx, desync)
+	if not desync.track then return end
+	if not desync.dis.tcp then
+		if not desync.dis.icmp then instance_cutoff_shim(ctx, desync) end
+		return
+	end
+	local key = desync.func_instance.."_syn"
+	if not desync.track.lua_state[key] then
+		if bitand(desync.dis.tcp.th_flags, TH_SYN + TH_ACK) ~= TH_SYN then
+			DLOG("tls_rec_split: must be applied since connection SYN packet")
+			instance_cutoff_shim(ctx, desync)
+			return
+		end
+		desync.track.lua_state[key] = true
+	end
+	local shift = 5
+	if desync.outgoing then
+		local pos = pos_get(desync, 's', false)
+		if pos <= 1 then
+			desync.dis.tcp.th_seq = u32add(desync.dis.tcp.th_seq, -shift)
+		end
+		if pos == 0 then
+			return VERDICT_MODIFY
+		elseif pos == 1 then
+			local data = desync.reasm_data or desync.dis.payload
+			if #data == 0 then
+				return VERDICT_MODIFY
+			end
+			if replay_first(desync) then
+				local rec1, rec2, cut = tls_build_split_records(data, desync.l7payload, desync.arg.pos)
+				if not rec1 then
+					DLOG("tls_rec_split: payload is not a splittable TLS record; disabling for flow")
+					desync.dis.tcp.th_seq = u32add(desync.dis.tcp.th_seq, shift)
+					instance_cutoff_shim(ctx, desync)
+					return VERDICT_MODIFY
+				end
+				DLOG("tls_rec_split: splitting TLS record at byte "..(cut - 1).." ("..#rec1.."+"..#rec2.." bytes)")
+				local sent
+				if desync.arg.disorder then
+					sent = rawsend_payload_segmented(desync, rec2, #rec1) and rawsend_payload_segmented(desync, rec1, 0)
+				elseif desync.arg.tcp_split then
+					sent = rawsend_payload_segmented(desync, rec1, 0) and rawsend_payload_segmented(desync, rec2, #rec1)
+				else
+					sent = rawsend_payload_segmented(desync, rec1..rec2, 0)
+				end
+				if not sent then
+					desync.dis.tcp.th_seq = u32add(desync.dis.tcp.th_seq, shift)
+					instance_cutoff_shim(ctx, desync)
+					return VERDICT_PASS
+				end
+				replay_drop_set(desync)
+				if not desync.replay then
+					instance_cutoff_shim(ctx, desync)
+				end
+			else
+				DLOG("tls_rec_split: dropping replay piece")
+			end
+			if desync.replay and desync.replay_piece_last then
+				instance_cutoff_shim(ctx, desync)
+			end
+			if replay_drop(desync) then
+				return desync.arg.nodrop and VERDICT_PASS or VERDICT_DROP
+			end
+			return desync.arg.nodrop and VERDICT_PASS or VERDICT_DROP
+		else
+			instance_cutoff_shim(ctx, desync)
+		end
+	else
+		-- SYN,ACK ACKs the -shift SYN sequence number directly, so check TH_SYN+TH_ACK instead of wrapped client rseq.
+		if bitand(desync.dis.tcp.th_flags, TH_SYN + TH_ACK) == (TH_SYN + TH_ACK) then
+			desync.dis.tcp.th_ack = u32add(desync.dis.tcp.th_ack, shift)
+			return VERDICT_MODIFY
+		end
+		instance_cutoff_shim(ctx, desync)
+	end
+end

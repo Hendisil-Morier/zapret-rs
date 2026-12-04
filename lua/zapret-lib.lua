@@ -518,6 +518,49 @@ function deepcopy(orig, copies)
     return copy
 end
 
+-- Shallow copy flat table entries (scalars, strings, or non-mutated refs) for fast packet dissect cloning.
+function shallow_copy(orig)
+	if type(orig) ~= "table" then return orig end
+	local copy = {}
+	for k, v in next, orig, nil do
+		copy[k] = v
+	end
+	return copy
+end
+
+-- Copy packet dissect L3/L4 header tables without recursive deep-copying immutable payload/protocol strings.
+function dis_shallow_copy(dis)
+	if type(dis) ~= "table" then return dis end
+	local copy = shallow_copy(dis)
+	if dis.ip then
+		copy.ip = shallow_copy(dis.ip)
+		if dis.ip.options then copy.ip.options = shallow_copy(dis.ip.options) end
+	end
+	if dis.ip6 then
+		copy.ip6 = shallow_copy(dis.ip6)
+		if dis.ip6.exthdr then
+			local exts = {}
+			for i = 1, #dis.ip6.exthdr do
+				exts[i] = shallow_copy(dis.ip6.exthdr[i])
+			end
+			copy.ip6.exthdr = exts
+		end
+	end
+	if dis.tcp then
+		copy.tcp = shallow_copy(dis.tcp)
+		if dis.tcp.options then
+			local opts = {}
+			for i = 1, #dis.tcp.options do
+				opts[i] = shallow_copy(dis.tcp.options[i])
+			end
+			copy.tcp.options = opts
+		end
+	end
+	if dis.udp then copy.udp = shallow_copy(dis.udp) end
+	if dis.icmp then copy.icmp = shallow_copy(dis.icmp) end
+	return copy
+end
+
 -- check if string 'v' in comma separated list 's'
 function in_list(s, v)
 	if s then
@@ -528,6 +571,24 @@ function in_list(s, v)
 		end
 	end
 	return false
+end
+
+local hex_parse_cache = {}
+local hex_parse_cache_n = 0
+local HEX_PARSE_CACHE_MAX = 512
+
+-- Memoize static 0x... hex literal decoding so per-packet fake/fooling calls skip repeated string parsing.
+function parse_hex_cached(hex)
+	local cached = hex_parse_cache[hex]
+	if cached ~= nil then
+		return cached or nil
+	end
+	local bin = parse_hex(hex)
+	if hex_parse_cache_n < HEX_PARSE_CACHE_MAX then
+		hex_parse_cache[hex] = bin or false
+		hex_parse_cache_n = hex_parse_cache_n + 1
+	end
+	return bin
 end
 
 function blob_exist(desync, name)
@@ -545,7 +606,7 @@ function blob(desync, name, def)
 	end
 	local blob
 	if string.sub(name,1,2)=="0x" then
-		blob = parse_hex(string.sub(name,3))
+		blob = parse_hex_cached(string.sub(name,3))
 		if not blob then
 			error("invalid hex string : "..name)
 		end
@@ -901,7 +962,10 @@ function autottl(incoming_ttl, attl)
 		return fake
 	end
 	local hops = hop_count_guess(incoming_ttl)
-	if not hops then return nil end
+	if not hops then
+		DLOG("autottl: could not infer hop count from incoming ttl "..tostring(incoming_ttl))
+		return nil
+	end
 	return autottl_eval(hops,attl)
 end
 
@@ -931,7 +995,7 @@ end
 -- fool - custom fooling function : fool_func(dis, fooling_options)
 function apply_fooling(desync, dis, fooling_options)
 	local function prepare_bin(hex,def)
-		local bin = parse_hex(hex)
+		local bin = parse_hex_cached(hex)
 		if not bin then error("apply_fooling: invalid hex string '"..hex.."'") end
 		return #bin>0 and bin or def
 	end
@@ -1208,7 +1272,7 @@ function rawsend_dissect_ipfrag(dis, options)
 
 		-- allow ipfrag function to do extheader magic with non-standard "next protocol"
 		-- NOTE : dis.ip6 must have valid next protocol fields !!!!!
-		local reconstruct_frag = options.reconstruct and deepcopy(options.reconstruct) or {}
+		local reconstruct_frag = options.reconstruct and shallow_copy(options.reconstruct) or {}
 		reconstruct_frag.ip6_preserve_next = true
 
 		if fragments then
@@ -1233,14 +1297,12 @@ function rawsend_dissect_ipfrag(dis, options)
 	return rawsend_dissect(dis, options and options.rawsend, options and options.reconstruct)
 end
 
--- send dissect with tcp segmentation based on mss value. appply specified rawsend options.
-function rawsend_dissect_segmented(desync, dis, mss, options)
-	dis = dis or desync.dis
-	local discopy = deepcopy(dis)
+-- Internal segmented sender taking ownership of an already-cloned `discopy` table.
+local function rawsend_dissect_segmented_owned(desync, discopy, mss, options)
 	options = options or desync_opts(desync)
 	apply_fooling(desync, discopy, options and options.fooling)
 
-	if dis.tcp then
+	if discopy.tcp then
 		mss = mss or desync.tcp_mss
 		local extra_len = l3l4_extra_len(discopy)
 		if extra_len >= mss then return false end
@@ -1282,15 +1344,20 @@ function rawsend_dissect_segmented(desync, dis, mss, options)
 	return rawsend_dissect_ipfrag(discopy, options)
 end
 
+-- send dissect with tcp segmentation based on mss value. appply specified rawsend options.
+function rawsend_dissect_segmented(desync, dis, mss, options)
+	dis = dis or desync.dis
+	return rawsend_dissect_segmented_owned(desync, dis_shallow_copy(dis), mss, options)
+end
+
 -- send specified payload based on existing L3/L4 headers in the dissect. add seq to tcp.th_seq.
 function rawsend_payload_segmented(desync, payload, seq, options)
-	-- save some cpu and ram
-	local dis = (payload or seq and seq~=0) and deepcopy(desync.dis) or desync.dis
+	local dis = dis_shallow_copy(desync.dis)
 	if payload then dis.payload = payload end
 	if dis.tcp and seq then
 		dis.tcp.th_seq = u32add(dis.tcp.th_seq, seq)
 	end
-	return rawsend_dissect_segmented(desync, dis, nil, options)
+	return rawsend_dissect_segmented_owned(desync, dis, nil, options)
 end
 
 

@@ -131,6 +131,7 @@ function standard_detector_defaults(arg)
 		udp_out = tonumber(arg.udp_out) or 4,
 		no_http_redirect = arg.no_http_redirect,
 		no_rst = arg.no_rst,
+		no_fin = arg.no_fin,
 		reset = arg.reset
 	}
 end
@@ -186,6 +187,9 @@ function standard_failure_detector(desync, crec)
 						DLOG("standard_failure_detector: not counting incoming RST s"..seq.." beyond s"..arg.inseq)
 					end
 				end
+			elseif not arg.no_fin and bitand(desync.dis.tcp.th_flags, TH_FIN)~=0 and pos_get(desync, 'b', false)==0 and #desync.dis.payload==0 and pos_get(desync, 's', true)>1 then
+				trigger = true
+				DLOG("standard_failure_detector: incoming empty FIN before server payload")
 			elseif not arg.no_http_redirect and desync.l7payload=="http_reply" and desync.track.hostname then
 				local hdis = http_dissect_reply(desync.dis.payload)
 				if hdis and (hdis.code==302 or hdis.code==307) then
@@ -372,7 +376,21 @@ function circular(ctx, desync)
 	if hrec.final~=hrec.nstrategy then
 		local crec = automate_conn_record(desync)
 		if automate_failure_check(desync, hrec, crec) then
-			hrec.nstrategy = (hrec.nstrategy % hrec.ctstrategy) + 1
+			local cooldown = tonumber(desync.arg.cooldown) or 0
+			local next_strat = (hrec.nstrategy % hrec.ctstrategy) + 1
+			if cooldown > 0 then
+				local tnow = os.time()
+				if not hrec.cooldown_until then hrec.cooldown_until = {} end
+				hrec.cooldown_until[hrec.nstrategy] = tnow + cooldown
+				for step = 1, hrec.ctstrategy - 1 do
+					local cand = ((hrec.nstrategy + step - 1) % hrec.ctstrategy) + 1
+					if not hrec.cooldown_until[cand] or hrec.cooldown_until[cand] <= tnow then
+						next_strat = cand
+						break
+					end
+				end
+			end
+			hrec.nstrategy = next_strat
 			DLOG("circular: rotate strategy to "..hrec.nstrategy)
 			if hrec.nstrategy == hrec.final then
 				DLOG("circular: final strategy "..hrec.final.." reached. will rotate no more.")
