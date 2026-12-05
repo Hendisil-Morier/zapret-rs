@@ -4,6 +4,24 @@ All notable changes to `zapret-rs` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+- **Control Server, Web UI & Probe Hardening (`src/tools/web/`, `src/tools/strat/probe.rs`, `src/control/server.rs`):** Serialized Web `/api` config and domain-list mutations under a state mutex (`config_write_lock`), short-circuited `BlockedLocal` SSRF checks prior to spawning `curl` in `CurlProbeBackend::probe`, returned HTTP `502` when a connected daemon rejects a config reload after Web domain mutations, and offloaded Windows loopback token verification (`verify_loopback_token`) onto per-client pre-auth worker threads so stalled peers cannot block `run_accept_loop`.
+
+### Fixed
+
+- **Fork-Safe Active Confirmation & Web Scan Shutdown (`src/desync/auto_confirm.rs`, `src/tools/web/scan_job.rs`):** Made `AutoConfirmWorker` spawn lazily on first confirmation submission (after daemon `fork()`), added non-blocking `socket` + pre-`connect` `SO_MARK` + `poll` on Linux, joined `zapret-web-scan` cleanly during `WebServerHandle::shutdown` / `Drop`, fixed early `stop_flag` race handling, and detached `ipc.emit_event` from mutex locks.
+- **IPC Bridge Ack Framing & Reconnect Backoff (`src/tools/web/ipc_bridge.rs`):** Consumed initial `Response::Ack { op: "subscribe" }` before publishing the command writer, matched `PendingCommand` ack operations cleanly, and enforced `RECONNECT_SLEEP` on every `connect_and_stream` exit.
+- **Lua Conntrack & Replay Correctness (`lua/zapret-antidpi.lua`, `lua/zapret-auto.lua`, `src/lua/desync_api.rs`):** Fixed `conntrack_feed` direction XOR (`b_reverse ^ server`), handled `replay_drop` inside `tls_rec_split`, and guarded `desync.track.hostname` accesses in `standard_failure_detector`.
+- **Surgical `config.toml` Saver, TUI Ergonomics & Windows Loop (`src/tui/`, `src/intercepter/windivert.rs`):** Preserved `[theme].import = "./theme.toml"` across surgical saves, stripped conflicting root dotted/inline keys before splicing `[sections]`, validated updated `config.toml` prior to overwriting imported `theme.toml`, cached per-frame `Speed` domains and default keybinds, removed double `run_controller_lines` construction per frame, unified header tab clicks with keyboard edit/popup resets, guarded `StartDaemon` against active `SpeedJob` / `DaemonCycle`, and fixed `WinDivertIntercepter::poll_step` to fall through to `WaitForSingleObject` cleanly while preserving `Duration::ZERO`.
+
+### Performance
+
+- **Bounded O(1) Pools & Hardware-Accelerated QUIC Crypto (`src/conntrack/`, `src/lists/`, `src/timer/`, `src/crypto/`, `src/protocol/quic_crypto.rs`):** Replaced $O(N)$ eviction scans in `ConntrackPool` and `IpCache` with $O(1)$ second-chance Clock eviction (and $O(1)$ FIFO in `HostFailPool`), made `CtrackEntry::lua_state` lazy, bounded `TimerPool` (`DEFAULT_MAX_TIMERS = 4096`) and `_G.autostate` (`MAX_AUTOSTATE_HOSTS = 4096`), added runtime-dispatched x86_64 AES-NI + PCLMULQDQ AES-GCM acceleration, and eliminated heap allocations in QUIC HKDF.
+- **Zero-Copy Packet Dispatch, Early TCP Cutoff & Idle Telemetry (`src/packet/view.rs`, `src/desync/`, `src/lua/`, `lua/`):** Added borrowed `DissectedPacketView<'_>` dispatch with lazy `SynOptions`, short-circuited already cut-off TCP flows right after `play_prolog`, pre-built static `action.args` Lua tables at init, reused `dis.payload` string handles for `reasm_data`, eliminated `in_list` `string.gmatch` allocation in `zapret-lib.lua`, and tracked zero-subscriber daemon counters via allocation-free `PacketVerdict`.
+
 ## [2.6.2] - 2026-12-04
 
 ### Changed

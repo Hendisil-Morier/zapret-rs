@@ -9,7 +9,7 @@ This document details `LuaRuntime` (`src/lua/`), monotonic timer scheduling (`sr
 - **Privilege stripping (`harden_lua`):** Deletes OS execution, dynamic loading, and low-level introspection primitives (`os.execute`, `io.popen`, `package.loadlib`, `debug`) mirroring `lua_sec_harden` in `zapret2`.
 - **Text-only chunk loading (`ChunkMode::Text`):** Every script (`lua_init` file/inline chunks and profile expressions) is compiled via `ChunkMode::Text`, rejecting precompiled LuaJIT bytecode chunks.
 - **Global constants (`register_constants`):** Exposes `NFQWS2_VER`, `LUA_COMPAT_VER`, `qnum`, `desync_fwmark`, `b_debug`, `b_daemon`, `b_server`, `b_ipcache_hostname`, `b_ctrack_disable`, protocol numbers (`IPPROTO_*`), TCP flags (`TH_*`), ICMP types, and verdict masks (`VERDICT_PASS`, `VERDICT_MODIFY`, `VERDICT_DROP`, `VERDICT_PRESERVE_NEXT`).
-- **O(1) callback caching (`action_funcs`):** On engine creation and live `reload_config`, `LuaRuntime` resolves every profile action function name into `RegistryKey` slots stored in `action_funcs: RefCell<Vec<Vec<RegistryKey>>>` so packet dispatch invokes cached handles without per-packet `_G` string lookups.
+- **O(1) callback & argument caching (`action_funcs`, `action_args`):** On engine creation and live `reload_config`, `LuaRuntime` resolves every profile action function name and pre-builds static `action.args` tables (`compile_static_action_args`, omitting dynamic `%`/`#` blob substitutions) into `RegistryKey` slots so packet dispatch invokes cached handles without per-packet `_G` or static string table churn. `build_desync_table` also reuses the `dis.payload` Lua string handle when `reasm_data` matches it.
 - **GC & registry reclamation (`do_gc`):** Periodic garbage collection honors `--lua-gc` (`DEFAULT_LUA_GC_INTERVAL`) and explicitly calls `lua.expire_registry_values()` to reclaim dropped `RegistryKey` slots.
 
 ## 2. Host Function Modules (`src/lua/`)
@@ -37,13 +37,13 @@ During packet dispatch, [src/desync/verdict.rs](../../src/desync/verdict.rs) pop
 ## 3. Monotonic Timer Pool & `--intercept=0` Mode (`src/timer/`)
 
 - **`clock.rs`:** Reads monotonic boottime (`boottime_now`, `boottime_ms`, `boottime_secs`) for flow idle timeouts and timer deadlines.
-- **`pool.rs`:** `TimerPool` schedules one-shot or repeating Lua callbacks (enforcing `MIN_TIMER_PERIOD_MS`), computing the earliest pending `Duration` (`duration_until`) used as the `poll()` / Win32 wait timeout in the daemon event loop.
+- **`pool.rs`:** `TimerPool` schedules up to `DEFAULT_MAX_TIMERS = 4096` concurrent one-shot or repeating Lua callbacks (enforcing `MIN_TIMER_PERIOD_MS`), computing the earliest pending `Duration` (`duration_until`) used as the `poll()` / Win32 wait timeout in the daemon event loop.
 - **`runner.rs`:** `run_no_intercept_callbacks` drives timers, Lua GC, `SIGHUP`, and control-socket commands when running headlessly with `--intercept=0` (e.g., pure timer scripts without packet capture).
 
 ## 4. Pure-Rust Cryptography (`src/crypto/`, `src/protocol/quic_crypto.rs`)
 
 QUIC Initial packet decryption requires SHA-256, HKDF-Extract/Expand (with protocol-specific v1/v2/draft-22..32 salts), AES-128-ECB header protection mask generation, and AES-128-GCM AEAD decryption:
 
-- [src/crypto/sha2.rs](../../src/crypto/sha2.rs): FIPS 180-4 SHA-224/SHA-256, RFC 2104 HMAC, and RFC 5869 HKDF (`hkdf_sha2`, `hkdf_sha2_extract`, `hkdf_sha2_expand`).
+- [src/crypto/sha2.rs](../../src/crypto/sha2.rs): FIPS 180-4 SHA-224/SHA-256, RFC 2104 HMAC, and stack-allocated RFC 5869 HKDF (`hkdf_sha2`, `hkdf_sha2_extract_array`, `hkdf_sha2_expand_into`).
 - [src/crypto/aes.rs](../../src/crypto/aes.rs): FIPS-197 AES-128/192/256 single-block cipher (`AesKey`) and AES-CTR (`aes_ctr_crypt`).
-- [src/crypto/aes_gcm.rs](../../src/crypto/aes_gcm.rs): NIST SP 800-38D AES-GCM supporting arbitrary IV lengths via GHASH/J0 computation (`aes_gcm_crypt`), keeping zero OpenSSL or runtime C/asm crypto dependencies (`ring` exists only in `[dev-dependencies]` for cross-verification).
+- [src/crypto/aes_gcm.rs](../../src/crypto/aes_gcm.rs) & [src/crypto/x86_simd.rs](../../src/crypto/x86_simd.rs): NIST SP 800-38D AES-GCM supporting arbitrary IV lengths via runtime-dispatched x86_64 AES-NI + PCLMULQDQ pipelined blocks (`aes_gcm_crypt`) with bit-exact pure-Rust software fallback (`aes_gcm_crypt_soft`), keeping zero OpenSSL or runtime C/asm crypto dependencies (`ring` exists only in `[dev-dependencies]` for cross-verification).
