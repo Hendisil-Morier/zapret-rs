@@ -190,7 +190,7 @@ function standard_failure_detector(desync, crec)
 			elseif not arg.no_fin and bitand(desync.dis.tcp.th_flags, TH_FIN)~=0 and pos_get(desync, 'b', false)==0 and #desync.dis.payload==0 and pos_get(desync, 's', true)>1 then
 				trigger = true
 				DLOG("standard_failure_detector: incoming empty FIN before server payload")
-			elseif not arg.no_http_redirect and desync.l7payload=="http_reply" and desync.track.hostname then
+			elseif not arg.no_http_redirect and desync.l7payload=="http_reply" and desync.track and desync.track.hostname then
 				local hdis = http_dissect_reply(desync.dis.payload)
 				if hdis and (hdis.code==302 or hdis.code==307) then
 					local idx_loc = array_field_search(hdis.headers, "header_low", "location")

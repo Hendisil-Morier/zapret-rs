@@ -316,3 +316,64 @@ fn lua_conntrack_feed_creates_and_propagates_ctrack_mid_profile()
             .is_err()
     );
 }
+
+/// Verifies `conntrack_feed` XORs `server = true` into both its return boolean and `state.incoming`.
+#[test]
+fn lua_conntrack_feed_respects_server_direction_flag()
+{
+    let sender = Rc::new(RefCell::new(CapturingSender::default()));
+    let toml = r#"
+        server = true
+        lua_init = [
+            { inline = """
+                _G.feed_out = nil
+                _G.post_outgoing = nil
+                function server_feed_step(ctx, desync)
+                    local t, out = conntrack_feed({
+                        ip = desync.dis.ip,
+                        tcp = {
+                            th_sport = 41000, th_dport = 443,
+                            th_seq = 900, th_ack = 0,
+                            th_off = 5, th_flags = TH_SYN, th_win = 4096
+                        }
+                    })
+                    assert(t ~= nil)
+                    _G.feed_out = out
+                    return VERDICT_PASS
+                end
+                function server_post_step(ctx, desync)
+                    _G.post_outgoing = desync.outgoing
+                    return VERDICT_PASS
+                end
+            """ }
+        ]
+
+        [[profiles]]
+        filter_tcp = ["443"]
+        [[profiles.actions]]
+        in_range = "a"
+        func = "server_feed_step"
+        [[profiles.actions]]
+        in_range = "n1-n1"
+        func = "server_post_step"
+    "#;
+    let cfg = AppConfig::from_toml_str(toml, None).expect("config parses");
+    let sender_trait: Rc<RefCell<dyn PacketSender>> = Rc::clone(&sender) as _;
+    let engine = DesyncEngine::with_sender(&cfg, sender_trait).expect("engine builds");
+
+    let pkt = build_tcp4_pkt(false, 901, 1, TH_ACK | TH_PUSH, 4096, vec![], b"srv", 64);
+    assert_eq!(
+        engine.process_packet(&QueuedPacket {
+            packet_id: 100,
+            mark: 0,
+            ifin: Some("eth0"),
+            ifout: None,
+            payload: &pkt,
+        }),
+        Decision::Pass
+    );
+    engine
+        .runtime()
+        .exec_str("assert(_G.feed_out == false and _G.post_outgoing == false)")
+        .expect("server=true incoming packet propagates outgoing=false");
+}

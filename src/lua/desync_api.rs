@@ -365,9 +365,10 @@ fn register_conntrack_feed(
                 return Ok((Value::Nil, Value::Nil));
             };
 
+            let incoming = b_reverse ^ server;
             let track_tbl = {
                 let entry = entry_rc.borrow();
-                ctrack_to_lua(lua, &entry, None, b_reverse ^ server)?
+                ctrack_to_lua(lua, &entry, None, incoming)?
             };
             {
                 let mut state = ctx_state.borrow_mut();
@@ -376,11 +377,11 @@ fn register_conntrack_feed(
                     .is_none()
                 {
                     state.ctrack = Some(Rc::clone(&entry_rc));
-                    state.incoming = b_reverse;
+                    state.incoming = incoming;
                 }
             }
 
-            Ok((Value::Table(track_tbl), Value::Boolean(!b_reverse)))
+            Ok((Value::Table(track_tbl), Value::Boolean(!incoming)))
         })?,
     )
 }
