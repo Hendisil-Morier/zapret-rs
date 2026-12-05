@@ -1,7 +1,7 @@
 //! Core stateful DPI desync engine dispatching intercepted packets through profiles and Lua actions.
 
-/// Interior mutability for sharing [`PacketSender`] and rate-limited `IpCache`.
-use std::cell::RefCell;
+/// Interior mutability for sharing [`PacketSender`], `IpCache`, and lightweight outcome flags.
+use std::cell::{Cell, RefCell};
 /// Optional autohostlist debug log path stored on the engine.
 use std::path::PathBuf;
 /// Single-thread reference counting for profile snapshots and packet senders.
@@ -41,8 +41,35 @@ use crate::rawsend::RawSender;
 /// Windows WinDivert raw packet injector implementation.
 #[cfg(windows)]
 use crate::rawsend::WinDivertSender;
+/// Allocation-free telemetry verdict tag updated for every dispatched packet.
+use crate::telemetry::PacketVerdict;
 /// Monotonic boottime clock queried once per dispatched packet.
 use crate::timer::{MonotonicTime, boottime_now};
+
+/// Converts a [`PacketVerdict`] into its precedence rank (`Pass < Reasm < Modify < Desync`).
+const fn verdict_rank(verdict: PacketVerdict) -> u8
+{
+    match verdict
+    {
+        PacketVerdict::Pass => 0,
+        PacketVerdict::Reasm => 1,
+        PacketVerdict::Modify => 2,
+        PacketVerdict::Desync => 3,
+    }
+}
+
+/// RAII guard enabling full `PacketOutcome` capture on [`DesyncEngine::process_packet_traced`].
+struct CaptureOutcomeGuard<'a>(&'a Cell<bool>);
+
+impl Drop for CaptureOutcomeGuard<'_>
+{
+    /// Restores idle verdict-only mode even if Lua execution returns or unwinds early.
+    fn drop(&mut self)
+    {
+        self.0
+            .set(false);
+    }
+}
 
 /// Orchestrates packet dissection, stateful conntrack, L7 probes, list matching, and Lua desync.
 pub struct DesyncEngine
@@ -71,8 +98,12 @@ pub struct DesyncEngine
     pub(crate) reasm_disable: u64,
     /// Optional debug log file appended on autohostlist failure events.
     pub(crate) hostlist_auto_debug: Option<PathBuf>,
-    /// High-level outcome recorded for the most recent packet (`Pass`, `Reasm`, `Modify`, `Desync`).
+    /// High-level outcome recorded when [`Self::process_packet_traced`] is active.
     pub(crate) last_outcome: RefCell<PacketOutcome>,
+    /// Allocation-free outcome classification updated for every dispatched packet.
+    pub(crate) last_verdict: Cell<PacketVerdict>,
+    /// Flag enabling full `PacketOutcome` + profile-label capture during traced calls.
+    capture_outcome: Cell<bool>,
     /// Optional non-blocking background active confirmation worker when any profile sets `confirm_block`.
     auto_confirm: Option<AutoConfirmWorker>,
 }
@@ -149,6 +180,8 @@ impl DesyncEngine
                 .hostlist_auto_debug
                 .clone(),
             last_outcome: RefCell::new(PacketOutcome::Pass),
+            last_verdict: Cell::new(PacketVerdict::Pass),
+            capture_outcome: Cell::new(false),
             auto_confirm,
         })
     }
@@ -227,9 +260,30 @@ impl DesyncEngine
         }
     }
 
-    /// Upgrades `last_outcome` (`Pass` < `Reasm` < `Modify` < `Desync`) without downgrading replay hits.
+    /// Upgrades `last_verdict` (`Pass < Reasm < Modify < Desync`) without allocating.
+    pub(crate) fn record_verdict(&self, verdict: PacketVerdict)
+    {
+        if verdict_rank(verdict)
+            > verdict_rank(
+                self.last_verdict
+                    .get(),
+            )
+        {
+            self.last_verdict
+                .set(verdict);
+        }
+    }
+
+    /// Upgrades `last_verdict` and, when tracing is enabled, `last_outcome`.
     pub(crate) fn record_outcome(&self, outcome: PacketOutcome)
     {
+        self.record_verdict(outcome.verdict());
+        if !self
+            .capture_outcome
+            .get()
+        {
+            return;
+        }
         let mut slot = self
             .last_outcome
             .borrow_mut();
@@ -254,8 +308,15 @@ impl DesyncEngine
         {
             c.drain_and_apply(&self.profiles, &self.profile_runtimes, dbg);
         }
-        self.last_outcome
-            .replace(PacketOutcome::Pass);
+        self.last_verdict
+            .set(PacketVerdict::Pass);
+        if self
+            .capture_outcome
+            .get()
+        {
+            self.last_outcome
+                .replace(PacketOutcome::Pass);
+        }
         let now = boottime_now();
         self.ipcache
             .borrow_mut()
@@ -263,9 +324,23 @@ impl DesyncEngine
         self.process_packet_play(&ReplayContext::live(), pkt, now)
     }
 
+    /// Processes one live packet and returns both the kernel [`Decision`] and compact [`PacketVerdict`].
+    pub fn process_packet_with_verdict(&self, pkt: &QueuedPacket<'_>) -> (Decision, PacketVerdict)
+    {
+        let decision = self.process_packet(pkt);
+        (
+            decision,
+            self.last_verdict
+                .get(),
+        )
+    }
+
     /// Processes one live packet and returns both the kernel [`Decision`] and high-level [`PacketOutcome`].
     pub fn process_packet_traced(&self, pkt: &QueuedPacket<'_>) -> (Decision, PacketOutcome)
     {
+        self.capture_outcome
+            .set(true);
+        let _guard = CaptureOutcomeGuard(&self.capture_outcome);
         let decision = self.process_packet(pkt);
         (
             decision,
@@ -415,8 +490,32 @@ impl DesyncEngine
                 };
                 match &decision
                 {
-                    Decision::Replace(_) => self.record_outcome(PacketOutcome::Modify(label())),
-                    Decision::Drop => self.record_outcome(PacketOutcome::Desync(label())),
+                    Decision::Replace(_) =>
+                    {
+                        if self
+                            .capture_outcome
+                            .get()
+                        {
+                            self.record_outcome(PacketOutcome::Modify(label()));
+                        }
+                        else
+                        {
+                            self.record_verdict(PacketVerdict::Modify);
+                        }
+                    }
+                    Decision::Drop =>
+                    {
+                        if self
+                            .capture_outcome
+                            .get()
+                        {
+                            self.record_outcome(PacketOutcome::Desync(label()));
+                        }
+                        else
+                        {
+                            self.record_verdict(PacketVerdict::Desync);
+                        }
+                    }
                     Decision::Pass =>
                     {}
                 }

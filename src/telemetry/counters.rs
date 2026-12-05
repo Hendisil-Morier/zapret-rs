@@ -59,37 +59,39 @@ impl PacketCounters
     /// Increments `total` and the bucket matching `outcome`, returning `(seq, verdict)`.
     pub fn record_outcome(&self, outcome: &PacketOutcome) -> (u64, PacketVerdict)
     {
+        self.record_verdict(outcome.verdict())
+    }
+
+    /// Increments `total` and the atomic bucket matching `verdict`, returning `(seq, verdict)`.
+    pub fn record_verdict(&self, verdict: PacketVerdict) -> (u64, PacketVerdict)
+    {
         let seq = self
             .total
             .fetch_add(1, Ordering::Relaxed)
             + 1;
-        let verdict = match outcome
+        match verdict
         {
-            PacketOutcome::Pass =>
+            PacketVerdict::Pass =>
             {
                 self.passed
                     .fetch_add(1, Ordering::Relaxed);
-                PacketVerdict::Pass
             }
-            PacketOutcome::Reasm =>
+            PacketVerdict::Reasm =>
             {
                 self.reassembled
                     .fetch_add(1, Ordering::Relaxed);
-                PacketVerdict::Reasm
             }
-            PacketOutcome::Modify(_) =>
+            PacketVerdict::Modify =>
             {
                 self.modified
                     .fetch_add(1, Ordering::Relaxed);
-                PacketVerdict::Modify
             }
-            PacketOutcome::Desync(_) =>
+            PacketVerdict::Desync =>
             {
                 self.desynced
                     .fetch_add(1, Ordering::Relaxed);
-                PacketVerdict::Desync
             }
-        };
+        }
         (seq, verdict)
     }
 }

@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 
 /// Kernel packet metadata recorded per intercepted packet.
 use crate::intercepter::QueuedPacket;
-/// L3/L4 wire packet dissector and TCP flag bitmasks.
-use crate::packet::{TH_ACK, TH_FIN, TH_PUSH, TH_RST, TH_SYN, TH_URG, dissect_packet};
+/// Zero-copy L3/L4 wire packet dissector and TCP flag bitmasks.
+use crate::packet::{TH_ACK, TH_FIN, TH_PUSH, TH_RST, TH_SYN, TH_URG, dissect_packet_view};
 /// L7 protocol probes for TLS SNI, HTTP Host, QUIC Initial, and DNS labels.
 use crate::protocol::{
     http_extract_host, is_dns_query, is_dns_response, is_http, is_quic_initial, tls_hello_extract_host,
@@ -31,6 +31,21 @@ pub enum PacketOutcome
     Modify(Option<String>),
     /// Replaced or dropped by a matched desync profile (e.g., `multisplit`), carrying its profile name.
     Desync(Option<String>),
+}
+
+impl PacketOutcome
+{
+    /// Maps this outcome to its compact telemetry [`PacketVerdict`] tag without allocating.
+    pub const fn verdict(&self) -> PacketVerdict
+    {
+        match self
+        {
+            Self::Pass => PacketVerdict::Pass,
+            Self::Reasm => PacketVerdict::Reasm,
+            Self::Modify(_) => PacketVerdict::Modify,
+            Self::Desync(_) => PacketVerdict::Desync,
+        }
+    }
 }
 
 /// Simplified packet outcome classification displayed in the inspector and control stream.
@@ -194,11 +209,8 @@ pub fn build_packet_record(seq: u64, pkt: &QueuedPacket<'_>, outcome: &PacketOut
         ("OUT".to_owned(), "-".to_owned())
     };
 
-    let dis = dissect_packet(pkt.payload, false);
-    let payload = dis
-        .payload
-        .as_deref()
-        .unwrap_or(&[]);
+    let dis = dissect_packet_view(pkt.payload, false);
+    let payload = dis.payload;
     let (src_ip, dst_ip, ttl) = if let Some(ip4) = &dis.ip
     {
         (Ipv4Addr::from(ip4.src).to_string(), Ipv4Addr::from(ip4.dst).to_string(), ip4.ttl)

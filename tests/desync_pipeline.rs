@@ -18,11 +18,13 @@ use zapret_rs::packet::constants::{
     DEFAULT_MSS, ICMP_DEST_UNREACH, ICMP_ECHO, ICMP6_PACKET_TOO_BIG, IP6_BASE_LEN, IPPROTO_ICMP,
     IPPROTO_ICMPV6, VERDICT_DROP, VERDICT_MODIFY, VERDICT_PASS, VERDICT_PRESERVE_NEXT,
 };
-/// Wire packet dissection and reconstruction helpers for synthetic ICMP/ESP test frames.
+/// Packet dissection and reconstruction helpers for synthetic ICMP/ESP test frames.
 use zapret_rs::packet::{
     DissectedPacket, IcmpHeader, Ipv4Header, Ipv6Header, ReconstructOptions, dissect_packet,
     reconstruct_packet,
 };
+/// Telemetry verdict tag and outcome enum checked across fast-path and traced dispatch.
+use zapret_rs::telemetry::{PacketOutcome, PacketVerdict};
 
 /// Shared packet generators imported from `tests/common/mod.rs`.
 use common::{build_ipv4_tcp, build_ipv4_udp, build_ipv6_tcp};
@@ -390,4 +392,82 @@ fn classify_baseline_payload_covers_all_milestone2_tags()
     )
     .expect("ESP packet must reconstruct");
     assert_eq!(classify_baseline_payload(&dissect_packet(&raw_esp, false)), L7Payload::Unknown);
+}
+
+/// Verifies static cached `action.args`, `reasm_data` payload parity, and fast vs traced verdicts.
+#[test]
+fn static_action_arg_cache_and_verdict_parity()
+{
+    let toml = r##"
+        lua_init = [
+            { inline = """
+                function check_static(ctx, desync)
+                    assert(desync.arg.tag == "hello")
+                    assert(desync.arg.esc == "%raw")
+                    assert(desync.reasm_data == desync.dis.payload)
+                    assert(desync.arg.mode == "drop" or desync.arg.mode == "mod" or desync.arg.mode == "pass")
+                    if desync.arg.mode == "drop" then
+                        return VERDICT_DROP
+                    elseif desync.arg.mode == "mod" then
+                        desync.dis.ip.ip_ttl = 17
+                        return VERDICT_MODIFY
+                    end
+                    return VERDICT_PASS
+                end
+            """ }
+        ]
+
+        [[profiles]]
+        name = "static_drop"
+        filter_tcp = ["8443"]
+
+        [[profiles.actions]]
+        func = "check_static"
+        args = { tag = "hello", esc = "\\%raw", mode = "drop" }
+
+        [[profiles]]
+        name = "static_mod"
+        filter_tcp = ["8444"]
+
+        [[profiles.actions]]
+        func = "check_static"
+        args = { tag = "hello", esc = "\\%raw", mode = "mod" }
+
+        [[profiles]]
+        name = "static_pass"
+        filter_tcp = ["8445"]
+
+        [[profiles.actions]]
+        func = "check_static"
+        args = { tag = "hello", esc = "\\%raw", mode = "pass" }
+    "##;
+    let cfg = AppConfig::from_toml_str(toml, None).expect("valid TOML config");
+    let engine = DesyncEngine::new(&cfg).expect("engine init");
+
+    let cases = [
+        (8443u16, PacketVerdict::Desync, "static_drop"),
+        (8444u16, PacketVerdict::Modify, "static_mod"),
+        (8445u16, PacketVerdict::Pass, ""),
+    ];
+    for (dport, expected_verdict, expected_prof) in cases
+    {
+        let raw = build_ipv4_tcp(45000, dport, b"GET / HTTP/1.1\r\nHost: ex.org\r\n\r\n");
+        let pkt = QueuedPacket { packet_id: 1, mark: 0, ifin: None, ifout: Some("eth0"), payload: &raw };
+        let (_, fast_verdict) = engine.process_packet_with_verdict(&pkt);
+        assert_eq!(fast_verdict, expected_verdict);
+
+        let (_, outcome) = engine.process_packet_traced(&pkt);
+        assert_eq!(outcome.verdict(), expected_verdict);
+        match (&outcome, expected_verdict)
+        {
+            (PacketOutcome::Desync(Some(name)), PacketVerdict::Desync)
+            | (PacketOutcome::Modify(Some(name)), PacketVerdict::Modify) =>
+            {
+                assert_eq!(name, expected_prof);
+            }
+            (PacketOutcome::Pass, PacketVerdict::Pass) =>
+            {}
+            other => panic!("unexpected traced outcome: {other:?}"),
+        }
+    }
 }

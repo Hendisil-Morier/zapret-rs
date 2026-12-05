@@ -148,9 +148,16 @@ pub(crate) fn dispatch_daemon_packet(
 {
     if let Some(active_hub) = hub
     {
-        let (decision, outcome) = engine
-            .borrow()
-            .process_packet_traced(pkt);
+        let eng = engine.borrow();
+        if !active_hub.has_subscribers()
+        {
+            let (decision, verdict) = eng.process_packet_with_verdict(pkt);
+            active_hub
+                .counters()
+                .record_verdict(verdict);
+            return decision;
+        }
+        let (decision, outcome) = eng.process_packet_traced(pkt);
         let (seq, verdict) = active_hub
             .counters()
             .record_outcome(&outcome);
