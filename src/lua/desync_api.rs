@@ -231,23 +231,24 @@ fn register_cutoff_fns(lua: &Lua, globals: &mlua::Table, debug: bool) -> mlua::R
             }
             let ctx = extract_valid_ctx(&args[0])?;
             let (b_in, b_out) = parse_cutoff_direction(args.get(1))?;
-            let (ctrack_opt, inst, profile_n) = {
+            let (ctrack_opt, profile_n) = {
                 let state = ctx.borrow();
                 (
                     state
                         .ctrack
-                        .clone(),
-                    state
-                        .instance
                         .clone(),
                     state.profile_n,
                 )
             };
             if let Some(ctrack_rc) = ctrack_opt
             {
+                let ctx_ref = ctx.borrow();
+                let inst = ctx_ref
+                    .instance
+                    .as_str();
                 ctrack_rc
                     .borrow_mut()
-                    .set_instance_cutoff(&inst, profile_n, b_in, b_out);
+                    .set_instance_cutoff(inst, profile_n, b_in, b_out);
                 if debug
                 {
                     eprintln!("instance cutoff from '{inst}' in={} out={}", u8::from(b_in), u8::from(b_out));
@@ -255,8 +256,10 @@ fn register_cutoff_fns(lua: &Lua, globals: &mlua::Table, debug: bool) -> mlua::R
             }
             else if debug
             {
+                let ctx_ref = ctx.borrow();
                 eprintln!(
-                    "instance cutoff requested for '{inst}' in={} out={} without active conntrack",
+                    "instance cutoff requested for '{}' in={} out={} without active conntrack",
+                    ctx_ref.instance,
                     u8::from(b_in),
                     u8::from(b_out)
                 );
@@ -271,17 +274,10 @@ fn register_cutoff_fns(lua: &Lua, globals: &mlua::Table, debug: bool) -> mlua::R
             check_argc_range("lua_cutoff", &args, 1, 2)?;
             let ctx = extract_valid_ctx(&args[0])?;
             let (b_in, b_out) = parse_cutoff_direction(args.get(1))?;
-            let (ctrack_opt, inst) = {
-                let state = ctx.borrow();
-                (
-                    state
-                        .ctrack
-                        .clone(),
-                    state
-                        .instance
-                        .clone(),
-                )
-            };
+            let ctrack_opt = ctx
+                .borrow()
+                .ctrack
+                .clone();
             if let Some(ctrack_rc) = ctrack_opt
             {
                 let mut ct = ctrack_rc.borrow_mut();
@@ -295,13 +291,21 @@ fn register_cutoff_fns(lua: &Lua, globals: &mlua::Table, debug: bool) -> mlua::R
                 }
                 if debug
                 {
-                    eprintln!("lua cutoff from '{inst}' in={} out={}", u8::from(b_in), u8::from(b_out));
+                    let ctx_ref = ctx.borrow();
+                    eprintln!(
+                        "lua cutoff from '{}' in={} out={}",
+                        ctx_ref.instance,
+                        u8::from(b_in),
+                        u8::from(b_out)
+                    );
                 }
             }
             else if debug
             {
+                let ctx_ref = ctx.borrow();
                 eprintln!(
-                    "lua cutoff requested from '{inst}' in={} out={} without active conntrack",
+                    "lua cutoff requested from '{}' in={} out={} without active conntrack",
+                    ctx_ref.instance,
                     u8::from(b_in),
                     u8::from(b_out)
                 );

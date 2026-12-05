@@ -16,10 +16,10 @@ use crate::desync::verdict::{
 };
 /// Kernel verdict decision and intercepted packet wrapper.
 use crate::intercepter::{Decision, QueuedPacket};
-/// Lua runtime, desync table builder, and action-argument table builder.
+/// Lua runtime, desync table builder, and zero-copy packet source enum.
 use crate::lua::{
     LuaRuntime,
-    desync_encode::{DesyncTableInput, build_action_args_table, build_desync_table},
+    desync_encode::{DesyncTableInput, DissectSource, build_desync_table},
 };
 /// Borrowed zero-copy packet header view materialized only when dispatching into Lua actions.
 use crate::packet::DissectedPacketView;
@@ -118,7 +118,8 @@ pub(super) fn execute_profile_run(
         }
 
         let func = runtime.resolve_cached_action(run.profile_slot, idx, &action.func)?;
-        let Some(arg_tbl) = build_action_args_table(lua, &action.args, Some(&desync_tbl), true)
+        let Some(arg_tbl) = runtime
+            .resolve_cached_action_args(run.profile_slot, idx, &action.args, Some(&desync_tbl))
             .map_err(|e| format!("failed to build args for '{}': {e}", action.func))?
         else
         {
@@ -175,16 +176,13 @@ pub(super) fn execute_profile_run(
 /// Constructs the per-profile Lua `desync` table from `run` packet and conntrack state.
 fn build_profile_desync_table(lua: &mlua::Lua, run: &ProfileRunInput<'_>) -> Result<mlua::Table, String>
 {
-    let owned_dis = run
-        .dis
-        .to_owned();
     let mut track_ref = run
         .ps
         .ctrack_replay
         .as_ref()
         .map(|rc| rc.borrow_mut());
     let mut table_input = DesyncTableInput {
-        dis: &owned_dis,
+        dis: DissectSource::View(run.dis),
         profile: run.profile,
         incoming: run.ps.incoming,
         ifin: run.pkt.ifin,

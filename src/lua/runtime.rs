@@ -2,6 +2,8 @@
 
 /// Interior mutability and single-thread sharing for injected packet senders and timestamps.
 use std::cell::{Cell, RefCell};
+/// Ordered map storing per-action string parameters passed as fallback when uncached.
+use std::collections::BTreeMap;
 /// Filesystem path handling for loading external Lua files.
 use std::path::{Path, PathBuf};
 /// Single-thread reference counting for passing [`PacketSender`] into Lua closures.
@@ -24,6 +26,8 @@ use crate::lua::constants::{LuaConfig, harden_lua, register_constants};
 use crate::lua::crypto_api::register_crypto_functions;
 /// Desync context userdata and Rust host execution helpers (`raw_packet`, `execution_plan`, cutoffs).
 use crate::lua::desync_api::{DesyncContextState, create_desync_ctx_userdata, register_desync_functions};
+/// Static `action.args` Lua table registry compiler and dynamic substitution fallback.
+use crate::lua::desync_encode::{build_action_args_table, compile_static_action_args};
 /// Typed error wrapper for Lua runtime operations.
 use crate::lua::error::LuaEngineError;
 /// POSIX `stat` and calendar time (`localtime`, `gmtime`, `timelocal`, `timegm`) Lua bindings.
@@ -68,6 +72,8 @@ pub struct LuaRuntime
     timer_pool: Rc<RefCell<TimerPool>>,
     /// Cached per-profile, per-action Lua callback registry handles for O(1) packet dispatch.
     action_funcs: RefCell<Vec<Vec<RegistryKey>>>,
+    /// Cached per-profile, per-action static `arg` Lua table handles (`None` when `%`/`#` dynamic).
+    action_args: RefCell<Vec<Vec<Option<RegistryKey>>>>,
     /// Monotonic timestamp in milliseconds of the last completed garbage collection pass.
     last_gc_ms: Cell<u64>,
 }
@@ -127,6 +133,7 @@ impl LuaRuntime
             conntrack,
             timer_pool,
             action_funcs: RefCell::new(Vec::new()),
+            action_args: RefCell::new(Vec::new()),
             last_gc_ms: Cell::new(0),
         })
     }
@@ -213,9 +220,15 @@ impl LuaRuntime
             .lua
             .globals();
         let mut cached = Vec::with_capacity(profiles.len());
+        let mut cached_args = Vec::with_capacity(profiles.len());
         for profile in profiles
         {
             let mut funcs = Vec::with_capacity(
+                profile
+                    .actions
+                    .len(),
+            );
+            let mut arg_templates = Vec::with_capacity(
                 profile
                     .actions
                     .len(),
@@ -239,14 +252,41 @@ impl LuaRuntime
                     self.lua
                         .create_registry_value(func)?,
                 );
+                arg_templates.push(compile_static_action_args(&self.lua, &action.args)?);
             }
             cached.push(funcs);
+            cached_args.push(arg_templates);
         }
         self.action_funcs
             .replace(cached);
+        self.action_args
+            .replace(cached_args);
         self.lua
             .expire_registry_values();
         Ok(())
+    }
+
+    /// Resolves `desync.arg` from cached static table handles, falling back to `fallback_args`.
+    pub fn resolve_cached_action_args(
+        &self,
+        profile_slot: usize,
+        action_slot: usize,
+        fallback_args: &BTreeMap<String, String>,
+        desync_tbl: Option<&mlua::Table>,
+    ) -> mlua::Result<Option<mlua::Table>>
+    {
+        if let Some(Some(key)) = self
+            .action_args
+            .borrow()
+            .get(profile_slot)
+            .and_then(|v| v.get(action_slot))
+        {
+            return self
+                .lua
+                .registry_value::<mlua::Table>(key)
+                .map(Some);
+        }
+        build_action_args_table(&self.lua, fallback_args, desync_tbl, true)
     }
 
     /// Resolves cached [`Function`] for `(profile_slot, action_slot)`, falling back to `_G` if uncached.

@@ -74,6 +74,10 @@ standard ipfrag :
 ]]
 
 
+local tonumber, tostring, type, pairs, ipairs = tonumber, tostring, type, pairs, ipairs
+local bitand, bitor, bitnot, u32add = bitand, bitor, bitnot, u32add
+local str_sub, str_find, str_byte = string.sub, string.find, string.byte
+
 -- drop packet
 -- standard args : direction, payload
 function drop(ctx, desync)

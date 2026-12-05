@@ -4,6 +4,11 @@ if NFQWS2_COMPAT_VER~=NFQWS2_COMPAT_VER_REQUIRED then
 	error("Incompatible NFQWS2_COMPAT_VER. Use pktws and lua scripts from the same release !")
 end
 
+local bitand, bitor, bitnot, u32add = bitand, bitor, bitnot, u32add
+local str_sub, str_find, str_byte, str_format = string.sub, string.find, string.byte, string.format
+local tbl_insert, tbl_remove, tbl_concat = table.insert, table.remove, table.concat
+local tonumber, tostring, type, pairs, ipairs = tonumber, tostring, type, pairs, ipairs
+
 HEXDUMP_DLOG_MAX = HEXDUMP_DLOG_MAX or 32
 NOT3=bitnot(3)
 NOT7=bitnot(7)
@@ -563,14 +568,21 @@ end
 
 -- check if string 'v' in comma separated list 's'
 function in_list(s, v)
-	if s then
-		for elem in string.gmatch(s, "[^,]+") do
-			if elem==v then
-				return true
-			end
+	if not s then return false end
+	local comma = str_find(s, ",", 1, true)
+	if not comma then
+		return s == v
+	end
+	local pos = 1
+	while true do
+		local elem = str_sub(s, pos, comma - 1)
+		if elem == v then return true end
+		pos = comma + 1
+		comma = str_find(s, ",", pos, true)
+		if not comma then
+			return pos <= #s and str_sub(s, pos) == v
 		end
 	end
-	return false
 end
 
 local hex_parse_cache = {}

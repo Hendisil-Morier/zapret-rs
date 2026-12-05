@@ -3,8 +3,8 @@
 /// Ordered map storing per-action string parameters (`desync.arg`).
 use std::collections::BTreeMap;
 
-/// Core `mlua` types for Lua state access, tables, and values.
-use mlua::{Lua, Table, Value};
+/// Core `mlua` types for Lua state access, registry caching, string handles, tables, and values.
+use mlua::{Lua, LuaString, RegistryKey, Table, Value};
 
 /// Profile, L7 payload/protocol, and packet range types serialized into Lua tables.
 use crate::config::{DesyncProfile, L7Payload, L7Proto, PacketPos, PacketRange, l7_payload_names};
@@ -12,12 +12,12 @@ use crate::config::{DesyncProfile, L7Payload, L7Proto, PacketPos, PacketRange, l
 use crate::conntrack::{CtrackEntry, CtrackPositions};
 /// Conntrack-to-Lua table serializer.
 use crate::lua::ctrack_encode::ctrack_to_lua;
-/// Packet dissection to Lua table serializer.
-use crate::lua::packet_encode::dissect_to_lua;
-/// Parsed wire packet representation passed into `desync.dis`.
-use crate::packet::DissectedPacket;
+/// Packet dissection to Lua table serializers returning shared `payload` string handles.
+use crate::lua::packet_encode::{dissect_to_lua_with_payload, dissect_view_to_lua_with_payload};
 /// Default fallback TCP MSS constant (`DEFAULT_MSS` = 1220) when option MSS is missing.
 use crate::packet::constants::DEFAULT_MSS;
+/// Parsed wire packet representation and zero-copy borrowed view passed into `desync.dis`.
+use crate::packet::{DissectedPacket, DissectedPacketView};
 
 /// Formats a unique instance identifier matching `desync_instance` in `zapret2/nfq2/lua.c`.
 pub fn desync_instance_name(func: &str, profile_n: u32, func_n: u32) -> String
@@ -95,6 +95,60 @@ fn blob_byte_len(val: &Value) -> usize
     }
 }
 
+/// Pre-builds a static `desync.arg` Lua table handle when no value uses `%blob` or `#blob`.
+pub(crate) fn compile_static_action_args(
+    lua: &Lua,
+    args: &BTreeMap<String, String>,
+) -> mlua::Result<Option<RegistryKey>>
+{
+    let has_dynamic = args
+        .values()
+        .any(|v| v.starts_with('%') || v.starts_with('#'));
+    if has_dynamic
+    {
+        return Ok(None);
+    }
+    let Some(tbl) = build_action_args_table(lua, args, None, true)?
+    else
+    {
+        return Ok(None);
+    };
+    Ok(Some(lua.create_registry_value(tbl)?))
+}
+
+/// Resolves and stores a substituted `%blob` value into `tbl[key]`, returning `false` if missing.
+fn store_substituted_blob(
+    lua: &Lua,
+    tbl: &Table,
+    key: &str,
+    desync_tbl: Option<&Table>,
+    blob_name: &str,
+    as_len: bool,
+) -> mlua::Result<bool>
+{
+    let blob_val = lookup_blob_value(lua, desync_tbl, blob_name)?;
+    if blob_val.is_nil()
+    {
+        eprintln!("blob '{blob_name}' unavailable");
+        return Ok(false);
+    }
+    if as_len
+    {
+        let len = blob_byte_len(&blob_val);
+        tbl.raw_set(key, len.to_string())?;
+    }
+    else
+    {
+        match blob_val
+        {
+            Value::Integer(i) => tbl.raw_set(key, i.to_string())?,
+            Value::Number(n) => tbl.raw_set(key, n.to_string())?,
+            other => tbl.raw_set(key, other)?,
+        }
+    }
+    Ok(true)
+}
+
 /// Builds a Lua `arg` table with optional `%blob` and `#blob` substitution (`lua_pushf_args`).
 ///
 /// Returns `Ok(None)` when a referenced `%blob` or `#blob` variable is missing from both
@@ -122,29 +176,17 @@ pub fn build_action_args_table(
         }
         else if let Some(blob_name) = val.strip_prefix('%')
         {
-            let blob_val = lookup_blob_value(lua, desync_tbl, blob_name)?;
-            if blob_val.is_nil()
+            if !store_substituted_blob(lua, &tbl, key.as_str(), desync_tbl, blob_name, false)?
             {
-                eprintln!("blob '{blob_name}' unavailable");
                 return Ok(None);
-            }
-            match blob_val
-            {
-                Value::Integer(i) => tbl.raw_set(key.as_str(), i.to_string())?,
-                Value::Number(n) => tbl.raw_set(key.as_str(), n.to_string())?,
-                other => tbl.raw_set(key.as_str(), other)?,
             }
         }
         else if let Some(blob_name) = val.strip_prefix('#')
         {
-            let blob_val = lookup_blob_value(lua, desync_tbl, blob_name)?;
-            if blob_val.is_nil()
+            if !store_substituted_blob(lua, &tbl, key.as_str(), desync_tbl, blob_name, true)?
             {
-                eprintln!("blob '{blob_name}' unavailable");
                 return Ok(None);
             }
-            let len = blob_byte_len(&blob_val);
-            tbl.raw_set(key.as_str(), len.to_string())?;
         }
         else
         {
@@ -155,11 +197,21 @@ pub fn build_action_args_table(
     Ok(Some(tbl))
 }
 
+/// Packet dissection input accepted by [`DesyncTableInput`] for owned or zero-copy encoding.
+#[derive(Clone, Copy)]
+pub enum DissectSource<'a>
+{
+    /// Pre-materialized heap packet dissection.
+    Owned(&'a DissectedPacket),
+    /// Borrowed zero-copy dissection view encoded directly into Lua without intermediate Vecs.
+    View(&'a DissectedPacketView<'a>),
+}
+
 /// Input packet, profile, and optional conntrack/reassembly state serialized into `desync`.
 pub struct DesyncTableInput<'a>
 {
-    /// Dissected wire packet serialized into `desync.dis`.
-    pub dis: &'a DissectedPacket,
+    /// Dissected wire packet or borrowed view serialized into `desync.dis`.
+    pub dis: DissectSource<'a>,
     /// Matched desync profile supplying `profile_n`, `profile_name`, and `cookie`.
     pub profile: &'a DesyncProfile,
     /// `true` for inbound packets (`outgoing = false`), `false` for outbound packets.
@@ -198,11 +250,115 @@ pub struct DesyncTableInput<'a>
     pub decrypt_data: Option<&'a [u8]>,
 }
 
+/// Encoded `desync.dis` Lua table alongside shared payload string metadata.
+struct EncodedDis<'a>
+{
+    /// Encoded `desync.dis` Lua table.
+    tbl: Table,
+    /// Shared Lua string handle for `dis.payload` when non-empty.
+    payload_lua: Option<LuaString>,
+    /// Borrowed payload byte slice matched against `reasm_data` to skip duplicate allocation.
+    payload_bytes: Option<&'a [u8]>,
+    /// True when the dissected packet includes a TCP header.
+    has_tcp: bool,
+}
+
+/// Encodes `dis` into [`EncodedDis`].
+fn encode_dis_source<'a>(lua: &Lua, dis: DissectSource<'a>) -> mlua::Result<EncodedDis<'a>>
+{
+    match dis
+    {
+        DissectSource::Owned(owned) =>
+        {
+            let (tbl, payload_lua) = dissect_to_lua_with_payload(lua, owned)?;
+            Ok(EncodedDis {
+                tbl,
+                payload_lua,
+                payload_bytes: owned
+                    .payload
+                    .as_deref(),
+                has_tcp: owned
+                    .tcp
+                    .is_some(),
+            })
+        }
+        DissectSource::View(view) =>
+        {
+            let (tbl, payload_lua) = dissect_view_to_lua_with_payload(lua, view)?;
+            let payload_bytes = (view
+                .ip
+                .is_some()
+                || view
+                    .ip6
+                    .is_some())
+            .then_some(view.payload);
+            Ok(EncodedDis {
+                tbl,
+                payload_lua,
+                payload_bytes,
+                has_tcp: view
+                    .tcp
+                    .is_some(),
+            })
+        }
+    }
+}
+
+/// Populates `reasm_data`, `decrypt_data`, and `tcp_mss` fields on `desync`.
+fn set_reasm_and_mss_fields(
+    lua: &Lua,
+    tbl: &Table,
+    input: &DesyncTableInput<'_>,
+    enc: &EncodedDis<'_>,
+) -> mlua::Result<()>
+{
+    tbl.raw_set("reasm_offset", i64::try_from(input.reasm_offset).unwrap_or(i64::MAX))?;
+    if let Some(bytes) = input.reasm_data
+    {
+        if let Some(ref p_str) = enc.payload_lua
+            && enc.payload_bytes == Some(bytes)
+        {
+            tbl.raw_set("reasm_data", p_str)?;
+        }
+        else
+        {
+            tbl.raw_set("reasm_data", lua.create_string(bytes)?)?;
+        }
+    }
+    if let Some(bytes) = input.decrypt_data
+    {
+        tbl.raw_set("decrypt_data", lua.create_string(bytes)?)?;
+    }
+    if enc.has_tcp
+    {
+        let positions = input
+            .tpos
+            .or_else(|| {
+                input
+                    .track
+                    .as_deref()
+                    .map(|e| &e.pos)
+            });
+        let mss = match positions
+        {
+            Some(tp) if tp.client.mss != 0 && tp.server.mss != 0 => i64::from(
+                tp.client
+                    .mss
+                    .min(tp.server.mss),
+            ),
+            _ => i64::from(DEFAULT_MSS),
+        };
+        tbl.raw_set("tcp_mss", mss)?;
+    }
+    Ok(())
+}
+
 /// Builds the base `desync` Lua table shared across all action invocations for one packet.
 pub fn build_desync_table(lua: &Lua, input: &mut DesyncTableInput<'_>) -> mlua::Result<Table>
 {
     let tbl = lua.create_table_with_capacity(0, 18)?;
-    tbl.raw_set("dis", dissect_to_lua(lua, input.dis)?)?;
+    let enc = encode_dis_source(lua, input.dis)?;
+    tbl.raw_set("dis", &enc.tbl)?;
     match input
         .track
         .as_deref_mut()
@@ -286,39 +442,7 @@ pub fn build_desync_table(lua: &Lua, input: &mut DesyncTableInput<'_>) -> mlua::
             .l7proto
             .as_str(),
     )?;
-    tbl.raw_set("reasm_offset", i64::try_from(input.reasm_offset).unwrap_or(i64::MAX))?;
-    if let Some(bytes) = input.reasm_data
-    {
-        tbl.raw_set("reasm_data", lua.create_string(bytes)?)?;
-    }
-    if let Some(bytes) = input.decrypt_data
-    {
-        tbl.raw_set("decrypt_data", lua.create_string(bytes)?)?;
-    }
-    if input
-        .dis
-        .tcp
-        .is_some()
-    {
-        let positions = input
-            .tpos
-            .or_else(|| {
-                input
-                    .track
-                    .as_deref()
-                    .map(|e| &e.pos)
-            });
-        let mss = match positions
-        {
-            Some(tp) if tp.client.mss != 0 && tp.server.mss != 0 => i64::from(
-                tp.client
-                    .mss
-                    .min(tp.server.mss),
-            ),
-            _ => i64::from(DEFAULT_MSS),
-        };
-        tbl.raw_set("tcp_mss", mss)?;
-    }
+    set_reasm_and_mss_fields(lua, &tbl, input, &enc)?;
 
     Ok(tbl)
 }
