@@ -4,22 +4,18 @@
 use crate::packet::byte_reader::{ByteReader, PEResult};
 /// Protocol numbers, header base lengths, TCP option kinds, and IPv4 fragmentation masks.
 use crate::packet::constants::{
-    ICMP_BASE_LEN, IP_BASE_LEN, IP_MF, IP_OFFMASK, IP6_BASE_LEN, IPPROTO_ICMP, IPPROTO_ICMPV6, IPPROTO_TCP,
-    IPPROTO_UDP, TCP_BASE_LEN, TCP_KIND_END, TCP_KIND_NOOP, UDP_BASE_LEN,
+    ICMP_BASE_LEN, IP_BASE_LEN, IPPROTO_TCP, TCP_BASE_LEN, TCP_KIND_END, TCP_KIND_NOOP, UDP_BASE_LEN,
 };
 /// Typed packet dissection error variants.
 use crate::packet::error::PacketError;
-/// IPv6 extension-header chain walker and base header decoder.
-use crate::packet::ipv6_ext::{dissect_ipv6_base, walk_ipv6_exthdrs};
 /// Parsed L3/L4 header and packet container structs.
 use crate::packet::types::{
     DissectedPacket, Dissecter, IcmpHeader, Ipv4Header, TcpHeader, TcpOption, UdpHeader,
 };
 /// Bit-nibble extractors and wire bounds validators.
-use crate::packet::validate::{
-    check_icmp_header, check_ipv4_header, check_ipv4_payload, check_ipv6_header, check_ipv6_payload,
-    check_tcp_header, check_udp_header, check_udp_payload, lower_4bits, upper_4bits,
-};
+use crate::packet::validate::{lower_4bits, upper_4bits};
+/// Shared zero-copy dissector materialized to owned structs for packet reconstruction and Lua.
+use crate::packet::view::{TcpHeaderView, dissect_packet_view};
 
 /// Parses an IPv4 header from a [`ByteReader`] while strictly enforcing version 4 and IHL >= 20.
 pub fn parse_ipv4_header(r: &mut ByteReader<'_>) -> PEResult<Ipv4Header>
@@ -216,25 +212,11 @@ pub fn dissect_tcp_header(raw: &[u8]) -> Option<TcpHeader>
     {
         return None;
     }
-    let data_offset = upper_4bits(raw[12]);
-    let reserved = lower_4bits(raw[12]);
-    let tcp_len = ((data_offset as usize) * 4).min(raw.len());
-    let options =
-        if tcp_len > TCP_BASE_LEN { parse_tcp_option(&raw[TCP_BASE_LEN..tcp_len]) } else { Vec::new() };
-
-    Some(TcpHeader {
-        s_port: u16::from_be_bytes([raw[0], raw[1]]),
-        d_port: u16::from_be_bytes([raw[2], raw[3]]),
-        seq: u32::from_be_bytes([raw[4], raw[5], raw[6], raw[7]]),
-        ack: u32::from_be_bytes([raw[8], raw[9], raw[10], raw[11]]),
-        reserved,
-        data_offset,
-        flags: raw[13],
-        window: u16::from_be_bytes([raw[14], raw[15]]),
-        checksum: u16::from_be_bytes([raw[16], raw[17]]),
-        urgent_ptr: u16::from_be_bytes([raw[18], raw[19]]),
-        options,
-    })
+    Some(
+        TcpHeaderView::parse_raw(raw)
+            .0
+            .to_owned(),
+    )
 }
 
 /// Parses standalone 8-byte UDP header bytes matching `lua_push_udphdr`.
@@ -270,89 +252,5 @@ pub fn dissect_icmp_header(raw: &[u8]) -> Option<IcmpHeader>
 /// Dissects a complete L3/L4 packet into [`DissectedPacket`], matching `zapret2`'s `proto_dissect_l3l4`.
 pub fn dissect_packet(raw: &[u8], no_payload_check: bool) -> DissectedPacket
 {
-    let mut dis = DissectedPacket::default();
-    let pkt: &[u8];
-    let is_frag: bool;
-
-    if check_ipv4_header(raw) && (no_payload_check || check_ipv4_payload(raw))
-    {
-        let Some(ip) = dissect_ipv4_header(raw)
-        else
-        {
-            return dis;
-        };
-        let iplen = (ip.total_len as usize).min(raw.len());
-        pkt = &raw[..iplen];
-        let ihl_bytes = (ip.header_len as usize) * 4;
-        is_frag = (ip.frag_off & (IP_OFFMASK | IP_MF)) != 0;
-        if is_frag
-        {
-            dis.frag_off = Some((ip.frag_off & IP_OFFMASK) << 3);
-        }
-        dis.l4proto = ip.protocol;
-        dis.l3_len = ihl_bytes;
-        dis.ip = Some(ip);
-    }
-    else if check_ipv6_header(raw) && (no_payload_check || check_ipv6_payload(raw))
-    {
-        let plen = u16::from_be_bytes([raw[4], raw[5]]) as usize;
-        let iplen = (IP6_BASE_LEN + plen).min(raw.len());
-        pkt = &raw[..iplen];
-        let walk = walk_ipv6_exthdrs(pkt);
-        if !walk.chain_valid
-        {
-            return dis;
-        }
-        is_frag = walk.frag;
-        if is_frag
-        {
-            dis.frag_off = Some(walk.frag_off);
-        }
-        dis.l4proto = walk.l4_proto;
-        dis.l3_len = walk.l3_len;
-        dis.ip6 = Some(dissect_ipv6_base(pkt, walk.exthdrs));
-    }
-    else
-    {
-        return dis;
-    }
-
-    let mut rem = &pkt[dis.l3_len..];
-    dis.transport_len = rem.len();
-
-    if !is_frag
-    {
-        if dis.l4proto == IPPROTO_TCP && check_tcp_header(rem)
-        {
-            if let Some(tcp) = dissect_tcp_header(rem)
-            {
-                let l4_len = (tcp.data_offset as usize) * 4;
-                dis.l4_len = l4_len;
-                dis.tcp = Some(tcp);
-                rem = &rem[l4_len..];
-            }
-        }
-        else if dis.l4proto == IPPROTO_UDP
-            && check_udp_header(rem)
-            && (no_payload_check || check_udp_payload(rem))
-        {
-            if let Some(udp) = dissect_udp_header(rem)
-            {
-                dis.l4_len = UDP_BASE_LEN;
-                dis.udp = Some(udp);
-                rem = &rem[UDP_BASE_LEN..];
-            }
-        }
-        else if (dis.l4proto == IPPROTO_ICMP || dis.l4proto == IPPROTO_ICMPV6)
-            && check_icmp_header(rem)
-            && let Some(icmp) = dissect_icmp_header(rem)
-        {
-            dis.l4_len = ICMP_BASE_LEN;
-            dis.icmp = Some(icmp);
-            rem = &rem[ICMP_BASE_LEN..];
-        }
-    }
-
-    dis.payload = Some(rem.to_vec());
-    dis
+    dissect_packet_view(raw, no_payload_check).to_owned()
 }

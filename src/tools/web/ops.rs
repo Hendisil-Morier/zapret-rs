@@ -398,6 +398,22 @@ const fn http_error_reason(code: u16) -> &'static str
     }
 }
 
+/// Writes a JSON success response or mapped HTTP error status for Web `/api` mutation routes.
+fn write_api_outcome(stream: &mut TcpStream, res: Result<serde_json::Value, (u16, String)>)
+{
+    match res
+    {
+        Ok(val) =>
+        {
+            let _ = write_json(stream, 200, "OK", &[], &val);
+        }
+        Err((code, msg)) =>
+        {
+            let _ = write_error(stream, code, http_error_reason(code), &msg);
+        }
+    }
+}
+
 /// Handles `POST /api/config` JSON payload decoding, validation, persistence, and response writing.
 fn handle_post_config(
     stream: &mut TcpStream,
@@ -414,17 +430,10 @@ fn handle_post_config(
         let _ = write_error(stream, 400, "Bad Request", "expected JSON object with toml");
         return;
     };
-    match save_config_toml(config_path, &payload.toml, payload.apply, ipc, cfg, config_write_lock)
-    {
-        Ok(val) =>
-        {
-            let _ = write_json(stream, 200, "OK", &[], &val);
-        }
-        Err((code, msg)) =>
-        {
-            let _ = write_error(stream, code, http_error_reason(code), &msg);
-        }
-    }
+    write_api_outcome(
+        stream,
+        save_config_toml(config_path, &payload.toml, payload.apply, ipc, cfg, config_write_lock),
+    );
 }
 
 /// Handles `POST /api/domains` JSON payload decoding and hostlist mutation.
@@ -442,17 +451,7 @@ fn handle_post_domains(
         let _ = write_error(stream, 400, "Bad Request", "expected JSON object with domain and action");
         return;
     };
-    match mutate_domain_list(config_path, &payload, ipc, config_write_lock)
-    {
-        Ok(val) =>
-        {
-            let _ = write_json(stream, 200, "OK", &[], &val);
-        }
-        Err((code, msg)) =>
-        {
-            let _ = write_error(stream, code, http_error_reason(code), &msg);
-        }
-    }
+    write_api_outcome(stream, mutate_domain_list(config_path, &payload, ipc, config_write_lock));
 }
 
 /// Handles `POST /api/scan/start` JSON payload decoding and background scan job launch.

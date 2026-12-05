@@ -114,8 +114,9 @@ fn inc32(ctr: &mut [u8; 16])
     ctr[12..16].copy_from_slice(&next.to_be_bytes());
 }
 
-/// Computes the initial counter block `J0` for a non-empty IV of any length.
-fn compute_j0(table: &GhashTable, iv: &[u8]) -> [u8; 16]
+/// Computes the initial counter block `J0` via `hash_non_12b` when `iv.len() != 12`.
+pub(crate) fn compute_j0_with<F: FnOnce(&[u8], &[u8; 16]) -> [u8; 16]>(iv: &[u8], hash_non_12b: F)
+-> [u8; 16]
 {
     let mut j0 = [0u8; 16];
     if iv.len() == 12
@@ -124,13 +125,49 @@ fn compute_j0(table: &GhashTable, iv: &[u8]) -> [u8; 16]
         j0[15] = 1;
         return j0;
     }
-
-    ghash_update(&mut j0, table, iv);
     let mut len_block = [0u8; 16];
     let bit_len = (iv.len() as u64).wrapping_mul(8);
     len_block[8..16].copy_from_slice(&bit_len.to_be_bytes());
-    ghash_update(&mut j0, table, &len_block);
-    j0
+    hash_non_12b(iv, &len_block)
+}
+
+/// Builds the big-endian `len(AAD) || len(C)` 16-byte trailer block in bits.
+pub(crate) fn gcm_len_block(aad_len: usize, input_len: usize) -> [u8; 16]
+{
+    let mut len_block = [0u8; 16];
+    len_block[..8].copy_from_slice(
+        &(aad_len as u64)
+            .wrapping_mul(8)
+            .to_be_bytes(),
+    );
+    len_block[8..16].copy_from_slice(
+        &(input_len as u64)
+            .wrapping_mul(8)
+            .to_be_bytes(),
+    );
+    len_block
+}
+
+/// Validates key schedule construction and non-empty IV constraints shared by HW/SW AES-GCM.
+fn validate_gcm_inputs(key: &[u8], iv: &[u8]) -> Result<AesKey, CryptoError>
+{
+    let aes = AesKey::new(key)?;
+    if iv.is_empty()
+    {
+        return Err(CryptoError::InvalidIvLength(0));
+    }
+    Ok(aes)
+}
+
+/// Computes the initial counter block `J0` for a non-empty IV of any length.
+fn compute_j0(table: &GhashTable, iv: &[u8]) -> [u8; 16]
+{
+    compute_j0_with(iv, |iv_bytes, len_block| {
+        let mut j0 = [0u8; 16];
+        ghash_update(&mut j0, table, iv_bytes);
+        ghash_update(&mut j0, table, len_block);
+        j0
+    })
 }
 
 /// Performs AES-GCM encryption (`encrypt = true`) or decryption (`encrypt = false`).
@@ -146,19 +183,15 @@ pub fn aes_gcm_crypt(
     aad: &[u8],
 ) -> Result<(Vec<u8>, [u8; 16]), CryptoError>
 {
-    let aes = AesKey::new(key)?;
-    if iv.is_empty()
-    {
-        return Err(CryptoError::InvalidIvLength(0));
-    }
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     if x86_simd::has_hw_aes_gcm()
     {
+        let aes = validate_gcm_inputs(key, iv)?;
         let (round_keys, rounds) = aes.raw_schedule();
         // SAFETY: `has_hw_aes_gcm()` verified AES-NI + PCLMULQDQ + SSSE3 + SSE2; `iv` is non-empty.
         return Ok(unsafe { x86_simd::aes_gcm_crypt_hw(encrypt, round_keys, rounds, iv, input, aad) });
     }
-    aes_gcm_crypt_with_key(encrypt, &aes, iv, input, aad)
+    aes_gcm_crypt_soft(encrypt, key, iv, input, aad)
 }
 
 /// Pure-Rust software AES-GCM fallback exposed cleanly for hardware parity verification.
@@ -170,23 +203,7 @@ pub fn aes_gcm_crypt_soft(
     aad: &[u8],
 ) -> Result<(Vec<u8>, [u8; 16]), CryptoError>
 {
-    let aes = AesKey::new(key)?;
-    if iv.is_empty()
-    {
-        return Err(CryptoError::InvalidIvLength(0));
-    }
-    aes_gcm_crypt_with_key(encrypt, &aes, iv, input, aad)
-}
-
-/// Executes software AES-GCM given validated [`AesKey`] and non-empty `iv`.
-fn aes_gcm_crypt_with_key(
-    encrypt: bool,
-    aes: &AesKey,
-    iv: &[u8],
-    input: &[u8],
-    aad: &[u8],
-) -> Result<(Vec<u8>, [u8; 16]), CryptoError>
-{
+    let aes = validate_gcm_inputs(key, iv)?;
     let h = aes.encrypt_block(&[0u8; 16]);
     let ghash = GhashTable::new(h);
     let j0 = compute_j0(&ghash, iv);
@@ -213,17 +230,7 @@ fn aes_gcm_crypt_with_key(
         ghash_state = ghash.mul(ghash_state);
     }
 
-    let mut len_block = [0u8; 16];
-    len_block[..8].copy_from_slice(
-        &(aad.len() as u64)
-            .wrapping_mul(8)
-            .to_be_bytes(),
-    );
-    len_block[8..16].copy_from_slice(
-        &(input.len() as u64)
-            .wrapping_mul(8)
-            .to_be_bytes(),
-    );
+    let len_block = gcm_len_block(aad.len(), input.len());
     ghash_update(&mut ghash_state, &ghash, &len_block);
 
     let mut tag = base_ectr;

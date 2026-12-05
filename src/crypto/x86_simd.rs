@@ -7,6 +7,9 @@ use std::arch::x86 as arch;
 #[cfg(target_arch = "x86_64")]
 use std::arch::x86_64 as arch;
 
+/// Shared GCM J0/length-block helpers avoiding duplication with software fallback kernels.
+use crate::crypto::aes_gcm::{compute_j0_with, gcm_len_block};
+
 /// AES-NI key-schedule expansion limit (`14` rounds for AES-256 + initial whitening key).
 const MAX_ROUND_KEYS: usize = 15;
 
@@ -105,55 +108,21 @@ unsafe fn aes_encrypt_4regs(
     ]
 }
 
-/// Encrypts a single 16-byte block with AES-NI hardware instructions.
+/// Encrypts or decrypts a single 16-byte block with AES-NI hardware instructions.
 ///
 /// # Safety
 /// Caller must guarantee `has_hw_aes()` is `true` and `rounds` is `10`, `12`, or `14`.
 #[target_feature(enable = "aes,sse2")]
-pub(crate) unsafe fn aes_encrypt_block_hw(
+pub(crate) unsafe fn aes_block_hw(
     round_keys: &[[u8; 4]; 60],
     rounds: usize,
     block: &[u8; 16],
+    encrypt: bool,
 ) -> [u8; 16]
 {
     // SAFETY: `sse2` is active on this function; `rounds <= 14`.
     let keys = unsafe { load_round_keys(round_keys, rounds) };
     // SAFETY: `block` points to 16 valid readable bytes; unaligned load is safe.
-    let s = unsafe {
-        arch::_mm_loadu_si128(
-            block
-                .as_ptr()
-                .cast::<arch::__m128i>(),
-        )
-    };
-    // SAFETY: `aes` and `sse2` are active on this function.
-    let out_reg = unsafe { aes_encrypt_reg(&keys, rounds, s) };
-    let mut out = [0u8; 16];
-    // SAFETY: `out` holds 16 writable bytes; unaligned store is safe.
-    unsafe {
-        arch::_mm_storeu_si128(
-            out.as_mut_ptr()
-                .cast::<arch::__m128i>(),
-            out_reg,
-        )
-    };
-    out
-}
-
-/// Decrypts a single 16-byte block with AES-NI hardware instructions.
-///
-/// # Safety
-/// Caller must guarantee `has_hw_aes()` is `true` and `rounds` is `10`, `12`, or `14`.
-#[target_feature(enable = "aes,sse2")]
-pub(crate) unsafe fn aes_decrypt_block_hw(
-    round_keys: &[[u8; 4]; 60],
-    rounds: usize,
-    block: &[u8; 16],
-) -> [u8; 16]
-{
-    // SAFETY: `sse2` is active on this function; `rounds <= 14`.
-    let keys = unsafe { load_round_keys(round_keys, rounds) };
-    // SAFETY: `block` points to 16 valid readable bytes.
     let mut s = unsafe {
         arch::_mm_loadu_si128(
             block
@@ -161,15 +130,23 @@ pub(crate) unsafe fn aes_decrypt_block_hw(
                 .cast::<arch::__m128i>(),
         )
     };
-    s = arch::_mm_xor_si128(s, keys[rounds]);
-    for round in (1..rounds).rev()
+    if encrypt
     {
-        let inv_k = arch::_mm_aesimc_si128(keys[round]);
-        s = arch::_mm_aesdec_si128(s, inv_k);
+        // SAFETY: `aes` and `sse2` are active on this function.
+        s = unsafe { aes_encrypt_reg(&keys, rounds, s) };
     }
-    s = arch::_mm_aesdeclast_si128(s, keys[0]);
+    else
+    {
+        s = arch::_mm_xor_si128(s, keys[rounds]);
+        for round in (1..rounds).rev()
+        {
+            let inv_k = arch::_mm_aesimc_si128(keys[round]);
+            s = arch::_mm_aesdec_si128(s, inv_k);
+        }
+        s = arch::_mm_aesdeclast_si128(s, keys[0]);
+    }
     let mut out = [0u8; 16];
-    // SAFETY: `out` holds 16 writable bytes.
+    // SAFETY: `out` holds 16 writable bytes; unaligned store is safe.
     unsafe {
         arch::_mm_storeu_si128(
             out.as_mut_ptr()
@@ -392,33 +369,57 @@ unsafe fn ghash_update_hw(
 #[target_feature(enable = "pclmulqdq,ssse3,sse2")]
 unsafe fn compute_j0_hw(h_ref: arch::__m128i, bswap: arch::__m128i, iv: &[u8]) -> [u8; 16]
 {
-    let mut j0 = [0u8; 16];
-    if iv.len() == 12
-    {
-        j0[..12].copy_from_slice(iv);
-        j0[15] = 1;
-        return j0;
-    }
-    // SAFETY: `pclmulqdq,ssse3,sse2` active; `iv` is read via bounded slice.
-    let mut st = unsafe { ghash_update_hw(arch::_mm_setzero_si128(), h_ref, bswap, iv) };
-    let mut len_blk = [0u8; 16];
-    len_blk[8..16].copy_from_slice(
-        &(iv.len() as u64)
-            .wrapping_mul(8)
-            .to_be_bytes(),
-    );
-    // SAFETY: `len_blk` is 16 bytes on stack.
-    st = unsafe { ghash_update_hw(st, h_ref, bswap, &len_blk) };
-    let st_be = arch::_mm_shuffle_epi8(st, bswap);
-    // SAFETY: `j0` holds 16 writable bytes.
+    compute_j0_with(iv, |iv_bytes, len_blk| {
+        // SAFETY: `pclmulqdq,ssse3,sse2` active; `iv_bytes` and `len_blk` are valid bounded slices.
+        let st = unsafe {
+            let s0 = ghash_update_hw(arch::_mm_setzero_si128(), h_ref, bswap, iv_bytes);
+            ghash_update_hw(s0, h_ref, bswap, len_blk)
+        };
+        let mut j0 = [0u8; 16];
+        let st_be = arch::_mm_shuffle_epi8(st, bswap);
+        // SAFETY: `j0` holds 16 writable bytes.
+        unsafe {
+            arch::_mm_storeu_si128(
+                j0.as_mut_ptr()
+                    .cast(),
+                st_be,
+            )
+        };
+        j0
+    })
+}
+
+/// Applies keystream `ectr` across one full 16-byte block and folds ciphertext into `ghash`.
+#[target_feature(enable = "pclmulqdq,ssse3,sse2")]
+#[inline]
+unsafe fn crypt_and_ghash_full_block(
+    in_blk: &[u8],
+    out_blk: &mut [u8],
+    ectr: arch::__m128i,
+    ghash: arch::__m128i,
+    h_ref: arch::__m128i,
+    bswap: arch::__m128i,
+    encrypt: bool,
+) -> arch::__m128i
+{
+    // SAFETY: Caller passes >=16-byte slices and active PCLMULQDQ/SSSE3/SSE2 target features.
     unsafe {
-        arch::_mm_storeu_si128(
-            j0.as_mut_ptr()
+        let pin = arch::_mm_loadu_si128(
+            in_blk
+                .as_ptr()
                 .cast(),
-            st_be,
-        )
-    };
-    j0
+        );
+        let pout = arch::_mm_xor_si128(pin, ectr);
+        arch::_mm_storeu_si128(
+            out_blk
+                .as_mut_ptr()
+                .cast(),
+            pout,
+        );
+        let ct_be = if encrypt { pout } else { pin };
+        let xored = arch::_mm_xor_si128(ghash, arch::_mm_shuffle_epi8(ct_be, bswap));
+        gf128_mul_reflected(xored, h_ref)
+    }
 }
 
 /// Executes NIST SP 800-38D AES-GCM encryption or decryption using pipelined AES-NI + PCLMULQDQ GHASH.
@@ -482,21 +483,15 @@ pub(crate) unsafe fn aes_gcm_crypt_hw(
                 .enumerate()
             {
                 let pos = off + k * 16;
-                let pin = arch::_mm_loadu_si128(
-                    input[pos..]
-                        .as_ptr()
-                        .cast(),
+                ghash = crypt_and_ghash_full_block(
+                    &input[pos..],
+                    &mut out[pos..],
+                    ectr,
+                    ghash,
+                    h_ref,
+                    bswap,
+                    encrypt,
                 );
-                let pout = arch::_mm_xor_si128(pin, ectr);
-                arch::_mm_storeu_si128(
-                    out[pos..]
-                        .as_mut_ptr()
-                        .cast(),
-                    pout,
-                );
-                let ct_be = if encrypt { pout } else { pin };
-                ghash = arch::_mm_xor_si128(ghash, arch::_mm_shuffle_epi8(ct_be, bswap));
-                ghash = gf128_mul_reflected(ghash, h_ref);
             }
             off += 64;
         }
@@ -505,21 +500,15 @@ pub(crate) unsafe fn aes_gcm_crypt_hw(
         {
             ctr32 = ctr32.wrapping_add(1);
             let ectr = aes_encrypt_reg(&keys, rounds, make_ctr(ctr32));
-            let pin = arch::_mm_loadu_si128(
-                input[off..]
-                    .as_ptr()
-                    .cast(),
+            ghash = crypt_and_ghash_full_block(
+                &input[off..],
+                &mut out[off..],
+                ectr,
+                ghash,
+                h_ref,
+                bswap,
+                encrypt,
             );
-            let pout = arch::_mm_xor_si128(pin, ectr);
-            arch::_mm_storeu_si128(
-                out[off..]
-                    .as_mut_ptr()
-                    .cast(),
-                pout,
-            );
-            let ct_be = if encrypt { pout } else { pin };
-            ghash = arch::_mm_xor_si128(ghash, arch::_mm_shuffle_epi8(ct_be, bswap));
-            ghash = gf128_mul_reflected(ghash, h_ref);
             off += 16;
         }
 
@@ -551,17 +540,7 @@ pub(crate) unsafe fn aes_gcm_crypt_hw(
             ghash = gf128_mul_reflected(ghash, h_ref);
         }
 
-        let mut len_blk = [0u8; 16];
-        len_blk[..8].copy_from_slice(
-            &(aad.len() as u64)
-                .wrapping_mul(8)
-                .to_be_bytes(),
-        );
-        len_blk[8..16].copy_from_slice(
-            &(input.len() as u64)
-                .wrapping_mul(8)
-                .to_be_bytes(),
-        );
+        let len_blk = gcm_len_block(aad.len(), input.len());
         ghash = ghash_update_hw(ghash, h_ref, bswap, &len_blk);
 
         let gh_be = arch::_mm_shuffle_epi8(ghash, bswap);

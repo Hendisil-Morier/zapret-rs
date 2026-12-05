@@ -69,29 +69,14 @@ impl PacketCounters
             .total
             .fetch_add(1, Ordering::Relaxed)
             + 1;
-        match verdict
+        let bucket = match verdict
         {
-            PacketVerdict::Pass =>
-            {
-                self.passed
-                    .fetch_add(1, Ordering::Relaxed);
-            }
-            PacketVerdict::Reasm =>
-            {
-                self.reassembled
-                    .fetch_add(1, Ordering::Relaxed);
-            }
-            PacketVerdict::Modify =>
-            {
-                self.modified
-                    .fetch_add(1, Ordering::Relaxed);
-            }
-            PacketVerdict::Desync =>
-            {
-                self.desynced
-                    .fetch_add(1, Ordering::Relaxed);
-            }
-        }
+            PacketVerdict::Pass => &self.passed,
+            PacketVerdict::Reasm => &self.reassembled,
+            PacketVerdict::Modify => &self.modified,
+            PacketVerdict::Desync => &self.desynced,
+        };
+        bucket.fetch_add(1, Ordering::Relaxed);
         (seq, verdict)
     }
 }

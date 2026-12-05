@@ -161,6 +161,69 @@ fn resolve_icmp_flow(
     out
 }
 
+/// Normalized dispatch parameters shared between `process_icmp_packet` and `process_raw_ip_packet`.
+struct NonL4Dispatch<'a>
+{
+    /// Resolved profile index in `engine.profiles`.
+    profile_idx: usize,
+    /// Inherited parent conntrack flow handle (only for ICMP errors).
+    ctrack: Option<Rc<RefCell<CtrackEntry>>>,
+    /// Raw direction mismatch flag (`ifin` present without `ifout`).
+    b_reverse: bool,
+    /// Effective incoming flag passed into `PlayState`.
+    incoming: bool,
+    /// Source IP address if extracted cleanly.
+    src_ip: Option<std::net::IpAddr>,
+    /// Destination IP address extracted from IPv4/IPv6 header.
+    dst_ip: std::net::IpAddr,
+    /// L7 protocol tag passed into `PlayState`.
+    l7proto: L7Proto,
+    /// L7 payload classification tag passed into `PlayState`.
+    l7payload: L7Payload,
+    /// Active L3/L4 borrowed view.
+    dis: &'a DissectedPacketView<'a>,
+}
+
+/// Builds a non-TCP/UDP `PlayState` from `info` and dispatches into profile execution.
+fn dispatch_non_l4_play(engine: &DesyncEngine, pkt: &QueuedPacket<'_>, info: NonL4Dispatch<'_>) -> Decision
+{
+    let target_ip4 = info
+        .dis
+        .ip
+        .map(|ip| if info.incoming { ip.src } else { ip.dst });
+    let target_ip6 = info
+        .dis
+        .ip6
+        .map(|ip6| if info.incoming { ip6.src } else { ip6.dst });
+    let ps = PlayState {
+        profile_idx: Some(info.profile_idx),
+        ctrack: info
+            .ctrack
+            .clone(),
+        ctrack_replay: info.ctrack,
+        b_reverse: info.b_reverse,
+        incoming: info.incoming,
+        target_ip: if info.incoming
+        {
+            info.src_ip
+                .unwrap_or(info.dst_ip)
+        }
+        else
+        {
+            info.dst_ip
+        },
+        target_ip4,
+        target_ip6,
+        target_port: 0,
+        client_label: String::new(),
+        l7proto: info.l7proto,
+        l7payload: info.l7payload,
+        host: None,
+        fwmark: pkt.mark,
+    };
+    engine.dispatch_state(&ReplayContext::live(), pkt, info.dis, &ps, None, None)
+}
+
 /// Processes an ICMPv4 or ICMPv6 packet, inheriting parent flow state on RELATED error messages.
 pub(crate) fn process_icmp_packet(
     engine: &DesyncEngine,
@@ -168,16 +231,7 @@ pub(crate) fn process_icmp_packet(
     dis: &DissectedPacketView<'_>,
 ) -> Decision
 {
-    if dis
-        .ip
-        .is_some()
-        == dis
-            .ip6
-            .is_some()
-    {
-        return Decision::Pass;
-    }
-    let Some(icmp) = dis.icmp
+    let (Some(icmp), Some(dst_ip)) = (dis.icmp, extract_endpoint_ip(dis, false))
     else
     {
         return Decision::Pass;
@@ -203,11 +257,6 @@ pub(crate) fn process_icmp_packet(
         flow.host_is_ip = is_ip;
     }
 
-    let Some(dst_ip) = extract_endpoint_ip(dis, false)
-    else
-    {
-        return Decision::Pass;
-    };
     let src_ip = extract_endpoint_ip(dis, true);
 
     let profile_idx = match flow
@@ -264,32 +313,21 @@ pub(crate) fn process_icmp_packet(
         return Decision::Pass;
     }
 
-    let target_ip4 = dis
-        .ip
-        .map(|ip| if incoming { ip.src } else { ip.dst });
-    let target_ip6 = dis
-        .ip6
-        .map(|ip6| if incoming { ip6.src } else { ip6.dst });
-    let ps = PlayState {
-        profile_idx: Some(idx),
-        ctrack: flow
-            .ctrack
-            .clone(),
-        ctrack_replay: flow.ctrack,
-        b_reverse: flow.b_reverse,
-        incoming,
-        target_ip: if incoming { src_ip.unwrap_or(dst_ip) } else { dst_ip },
-        target_ip4,
-        target_ip6,
-        target_port: 0,
-        client_label: String::new(),
-        l7proto: flow.l7proto,
-        l7payload: flow.l7payload,
-        host: None,
-        fwmark: pkt.mark,
-    };
-
-    engine.dispatch_state(&ReplayContext::live(), pkt, dis, &ps, None, None)
+    dispatch_non_l4_play(
+        engine,
+        pkt,
+        NonL4Dispatch {
+            profile_idx: idx,
+            ctrack: flow.ctrack,
+            b_reverse: flow.b_reverse,
+            incoming,
+            src_ip,
+            dst_ip,
+            l7proto: flow.l7proto,
+            l7payload: flow.l7payload,
+            dis,
+        },
+    )
 }
 
 /// Processes non-TCP/UDP/ICMP raw IP packets without conntrack (`dpi_desync_ip_packet`).
@@ -299,15 +337,6 @@ pub(crate) fn process_raw_ip_packet(
     dis: &DissectedPacketView<'_>,
 ) -> Decision
 {
-    if dis
-        .ip
-        .is_some()
-        == dis
-            .ip6
-            .is_some()
-    {
-        return Decision::Pass;
-    }
     let Some(dst_ip) = extract_endpoint_ip(dis, false)
     else
     {
@@ -353,28 +382,19 @@ pub(crate) fn process_raw_ip_packet(
         && !pkt
             .ifout
             .is_some_and(|s| !s.is_empty());
-    let target_ip4 = dis
-        .ip
-        .map(|ip| if b_reverse { ip.src } else { ip.dst });
-    let target_ip6 = dis
-        .ip6
-        .map(|ip6| if b_reverse { ip6.src } else { ip6.dst });
-    let ps = PlayState {
-        profile_idx: Some(idx),
-        ctrack: None,
-        ctrack_replay: None,
-        b_reverse,
-        incoming: b_reverse,
-        target_ip: if b_reverse { src_ip.unwrap_or(dst_ip) } else { dst_ip },
-        target_ip4,
-        target_ip6,
-        target_port: 0,
-        client_label: String::new(),
-        l7proto: L7Proto::Unknown,
-        l7payload: L7Payload::Unknown,
-        host: None,
-        fwmark: pkt.mark,
-    };
-
-    engine.dispatch_state(&ReplayContext::live(), pkt, dis, &ps, None, None)
+    dispatch_non_l4_play(
+        engine,
+        pkt,
+        NonL4Dispatch {
+            profile_idx: idx,
+            ctrack: None,
+            b_reverse,
+            incoming: b_reverse,
+            src_ip,
+            dst_ip,
+            l7proto: L7Proto::Unknown,
+            l7payload: L7Payload::Unknown,
+            dis,
+        },
+    )
 }

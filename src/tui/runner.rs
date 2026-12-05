@@ -171,8 +171,12 @@ pub fn daemon_action_conflict(scan_busy: bool, cycle_busy: bool, speed_busy: boo
     None
 }
 
-/// Dispatches Tab 2 daemon lifecycle and Tab 4 speed-check [`AppAction`] commands.
-fn handle_daemon_or_speed_action(action: AppAction, state: &mut AppState, rt: &mut TuiSessionHandles)
+/// Runs `action_fn` when no background scan, restart cycle, or speed job conflicts.
+fn run_when_daemon_idle<F: FnOnce(&mut AppState, &mut TuiSessionHandles)>(
+    state: &mut AppState,
+    rt: &mut TuiSessionHandles,
+    action_fn: F,
+)
 {
     let scan_busy = rt
         .active_scan
@@ -186,21 +190,29 @@ fn handle_daemon_or_speed_action(action: AppAction, state: &mut AppState, rt: &m
     let speed_busy = rt
         .speed_job
         .is_some();
+    if let Some(reason) = daemon_action_conflict(scan_busy, cycle_busy, speed_busy)
+    {
+        state.status_banner = reason.to_owned();
+    }
+    else
+    {
+        action_fn(state, rt);
+    }
+}
+
+/// Dispatches Tab 2 daemon lifecycle and Tab 4 speed-check [`AppAction`] commands.
+fn handle_daemon_or_speed_action(action: AppAction, state: &mut AppState, rt: &mut TuiSessionHandles)
+{
     match action
     {
-        AppAction::StartDaemon =>
-        {
-            if let Some(reason) = daemon_action_conflict(scan_busy, cycle_busy, speed_busy)
-            {
-                state.status_banner = reason.to_owned();
-            }
-            else if rt
+        AppAction::StartDaemon => run_when_daemon_idle(state, rt, |st, handles| {
+            if handles
                 .tab2_session
                 .is_none()
             {
-                try_start_or_attach(state, &mut rt.tab2_session);
+                try_start_or_attach(st, &mut handles.tab2_session);
             }
-        }
+        }),
         AppAction::StopDaemon => stop_local_daemon(state, &mut rt.tab2_session, &mut rt.session),
         AppAction::DetachDaemon =>
         {
@@ -230,28 +242,12 @@ fn handle_daemon_or_speed_action(action: AppAction, state: &mut AppState, rt: &m
             }
         }
         AppAction::StopRemoteDaemon => execute_remote_stop(state, &mut rt.tab2_session),
-        AppAction::RestartDaemon =>
-        {
-            if let Some(reason) = daemon_action_conflict(scan_busy, cycle_busy, speed_busy)
-            {
-                state.status_banner = reason.to_owned();
-            }
-            else
-            {
-                rt.cycle = begin_restart(state, &mut rt.tab2_session, &mut rt.session);
-            }
-        }
-        AppAction::RunSpeedTest =>
-        {
-            if let Some(reason) = daemon_action_conflict(scan_busy, cycle_busy, speed_busy)
-            {
-                state.status_banner = reason.to_owned();
-            }
-            else
-            {
-                rt.speed_job = begin_speed_test(state, &mut rt.tab2_session, &mut rt.session);
-            }
-        }
+        AppAction::RestartDaemon => run_when_daemon_idle(state, rt, |st, handles| {
+            handles.cycle = begin_restart(st, &mut handles.tab2_session, &mut handles.session);
+        }),
+        AppAction::RunSpeedTest => run_when_daemon_idle(state, rt, |st, handles| {
+            handles.speed_job = begin_speed_test(st, &mut handles.tab2_session, &mut handles.session);
+        }),
         AppAction::CancelSpeedTest => cancel_speed_test(&mut rt.speed_job, state),
         _ =>
         {}

@@ -228,14 +228,24 @@ impl AesKey
         (&self.round_keys, self.rounds)
     }
 
-    /// Encrypts a single 16-byte plaintext block in ECB mode (FIPS-197 `Cipher`).
-    pub fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16]
+    /// Dispatches a single-block AES transform to AES-NI when supported at runtime.
+    fn try_hw_block(&self, block: &[u8; 16], encrypt: bool) -> Option<[u8; 16]>
     {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         if x86_simd::has_hw_aes()
         {
             // SAFETY: `has_hw_aes()` confirmed AES-NI + SSE2; `self.rounds` is `10|12|14`.
-            return unsafe { x86_simd::aes_encrypt_block_hw(&self.round_keys, self.rounds, block) };
+            return Some(unsafe { x86_simd::aes_block_hw(&self.round_keys, self.rounds, block, encrypt) });
+        }
+        None
+    }
+
+    /// Encrypts a single 16-byte plaintext block in ECB mode (FIPS-197 `Cipher`).
+    pub fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16]
+    {
+        if let Some(hw) = self.try_hw_block(block, true)
+        {
+            return hw;
         }
         let mut state = *block;
         add_round_key(&mut state, &self.round_keys[0..4]);
@@ -257,11 +267,9 @@ impl AesKey
     /// Decrypts a single 16-byte ciphertext block in ECB mode (FIPS-197 `InvCipher`).
     pub fn decrypt_block(&self, block: &[u8; 16]) -> [u8; 16]
     {
-        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-        if x86_simd::has_hw_aes()
+        if let Some(hw) = self.try_hw_block(block, false)
         {
-            // SAFETY: `has_hw_aes()` confirmed AES-NI + SSE2; `self.rounds` is `10|12|14`.
-            return unsafe { x86_simd::aes_decrypt_block_hw(&self.round_keys, self.rounds, block) };
+            return hw;
         }
         let mut state = *block;
         let final_start = self.rounds * 4;

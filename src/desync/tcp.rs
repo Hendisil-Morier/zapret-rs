@@ -263,13 +263,13 @@ pub(crate) fn process_tcp_packet(
     now: MonotonicTime,
 ) -> Decision
 {
-    let svc = engine.services();
-    let Some(mut ps) = play_prolog(&svc, replay, dis, pkt.ifin, pkt.ifout, pkt.mark, now)
+    let Some(tcp) = dis.tcp
     else
     {
         return Decision::Pass;
     };
-    let Some(tcp) = dis.tcp
+    let svc = engine.services();
+    let Some(mut ps) = play_prolog(&svc, replay, dis, pkt.ifin, pkt.ifout, pkt.mark, now)
     else
     {
         return Decision::Pass;

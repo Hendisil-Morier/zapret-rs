@@ -126,29 +126,107 @@ pub struct DissectedPacketView<'a>
     pub payload: &'a [u8],
 }
 
+impl Ipv4HeaderView<'_>
+{
+    /// Converts this borrowed IPv4 view into an owned [`Ipv4Header`].
+    pub fn to_owned(self) -> Ipv4Header
+    {
+        let Self {
+            version,
+            header_len,
+            tos,
+            total_len,
+            id,
+            frag_off,
+            ttl,
+            protocol,
+            checksum,
+            src,
+            dst,
+            options,
+        } = self;
+        Ipv4Header {
+            version,
+            header_len,
+            tos,
+            total_len,
+            id,
+            frag_off,
+            ttl,
+            protocol,
+            checksum,
+            src,
+            dst,
+            options: options.to_vec(),
+        }
+    }
+}
+
+impl<'a> TcpHeaderView<'a>
+{
+    /// Parses a borrowed TCP header and clamped byte length from `raw` (`raw.len() >= TCP_BASE_LEN`).
+    #[inline]
+    pub(crate) fn parse_raw(raw: &'a [u8]) -> (Self, usize)
+    {
+        let data_offset = upper_4bits(raw[12]);
+        let l4_len = ((data_offset as usize) * 4).min(raw.len());
+        let options_raw = if l4_len > TCP_BASE_LEN { &raw[TCP_BASE_LEN..l4_len] } else { &[] };
+        let view = Self {
+            s_port: u16::from_be_bytes([raw[0], raw[1]]),
+            d_port: u16::from_be_bytes([raw[2], raw[3]]),
+            seq: u32::from_be_bytes([raw[4], raw[5], raw[6], raw[7]]),
+            ack: u32::from_be_bytes([raw[8], raw[9], raw[10], raw[11]]),
+            reserved: lower_4bits(raw[12]),
+            data_offset,
+            flags: raw[13],
+            window: u16::from_be_bytes([raw[14], raw[15]]),
+            checksum: u16::from_be_bytes([raw[16], raw[17]]),
+            urgent_ptr: u16::from_be_bytes([raw[18], raw[19]]),
+            options_raw,
+        };
+        (view, l4_len)
+    }
+
+    /// Converts this borrowed TCP view into an owned [`TcpHeader`], lazily parsing options.
+    pub fn to_owned(self) -> TcpHeader
+    {
+        let Self {
+            s_port,
+            d_port,
+            seq,
+            ack,
+            reserved,
+            data_offset,
+            flags,
+            window,
+            checksum,
+            urgent_ptr,
+            options_raw,
+        } = self;
+        TcpHeader {
+            s_port,
+            d_port,
+            seq,
+            ack,
+            reserved,
+            data_offset,
+            flags,
+            window,
+            checksum,
+            urgent_ptr,
+            options: if options_raw.is_empty() { Vec::new() } else { parse_tcp_option(options_raw) },
+        }
+    }
+}
+
 impl DissectedPacketView<'_>
 {
-    /// Materializes a heap-owned [`DissectedPacket`] (called only when dispatching into Lua actions).
+    /// Materializes a heap-owned [`DissectedPacket`] (called only when full mutation is required).
     pub fn to_owned(&self) -> DissectedPacket
     {
         let ip = self
             .ip
-            .map(|v| Ipv4Header {
-                version: v.version,
-                header_len: v.header_len,
-                tos: v.tos,
-                total_len: v.total_len,
-                id: v.id,
-                frag_off: v.frag_off,
-                ttl: v.ttl,
-                protocol: v.protocol,
-                checksum: v.checksum,
-                src: v.src,
-                dst: v.dst,
-                options: v
-                    .options
-                    .to_vec(),
-            });
+            .map(Ipv4HeaderView::to_owned);
         let ip6 = self
             .ip6
             .map(|v| {
@@ -157,28 +235,8 @@ impl DissectedPacketView<'_>
             });
         let tcp = self
             .tcp
-            .map(|t| TcpHeader {
-                s_port: t.s_port,
-                d_port: t.d_port,
-                seq: t.seq,
-                ack: t.ack,
-                reserved: t.reserved,
-                data_offset: t.data_offset,
-                flags: t.flags,
-                window: t.window,
-                checksum: t.checksum,
-                urgent_ptr: t.urgent_ptr,
-                options: if t
-                    .options_raw
-                    .is_empty()
-                {
-                    Vec::new()
-                }
-                else
-                {
-                    parse_tcp_option(t.options_raw)
-                },
-            });
+            .map(TcpHeaderView::to_owned);
+        let has_l3 = ip.is_some() || ip6.is_some();
         DissectedPacket {
             frag_off: self.frag_off,
             ip,
@@ -190,10 +248,10 @@ impl DissectedPacketView<'_>
             l4_len: self.l4_len,
             l4proto: self.l4proto,
             transport_len: self.transport_len,
-            payload: Some(
+            payload: has_l3.then(|| {
                 self.payload
-                    .to_vec(),
-            ),
+                    .to_vec()
+            }),
         }
     }
 }
@@ -328,24 +386,9 @@ pub fn dissect_packet_view(raw: &[u8], no_payload_check: bool) -> DissectedPacke
     {
         if view.l4proto == IPPROTO_TCP && check_tcp_header(rem) && rem.len() >= TCP_BASE_LEN
         {
-            let data_offset = upper_4bits(rem[12]);
-            let reserved = lower_4bits(rem[12]);
-            let l4_len = ((data_offset as usize) * 4).min(rem.len());
-            let options_raw = if l4_len > TCP_BASE_LEN { &rem[TCP_BASE_LEN..l4_len] } else { &[] };
+            let (tcp_view, l4_len) = TcpHeaderView::parse_raw(rem);
             view.l4_len = l4_len;
-            view.tcp = Some(TcpHeaderView {
-                s_port: u16::from_be_bytes([rem[0], rem[1]]),
-                d_port: u16::from_be_bytes([rem[2], rem[3]]),
-                seq: u32::from_be_bytes([rem[4], rem[5], rem[6], rem[7]]),
-                ack: u32::from_be_bytes([rem[8], rem[9], rem[10], rem[11]]),
-                reserved,
-                data_offset,
-                flags: rem[13],
-                window: u16::from_be_bytes([rem[14], rem[15]]),
-                checksum: u16::from_be_bytes([rem[16], rem[17]]),
-                urgent_ptr: u16::from_be_bytes([rem[18], rem[19]]),
-                options_raw,
-            });
+            view.tcp = Some(tcp_view);
             rem = &rem[l4_len..];
         }
         else if view.l4proto == IPPROTO_UDP

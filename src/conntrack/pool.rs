@@ -351,11 +351,7 @@ impl ConntrackPool
         now: MonotonicTime,
     ) -> mlua::Result<Option<(Rc<RefCell<CtrackEntry>>, bool)>>
     {
-        let Some(fwd_key) = ConnKey::extract(dis, false)
-        else
-        {
-            return Ok(None);
-        };
+        let fwd_key = ConnKey::extract(dis, false);
         let meta = PacketFeedMeta {
             l4proto: dis.l4proto,
             ip6_flow: dis
@@ -380,7 +376,12 @@ impl ConntrackPool
                 .as_ref()
                 .map_or(0usize, Vec::len),
         };
-        self.feed_meta(lua, fwd_key, meta, now)
+        let Some(key) = fwd_key
+        else
+        {
+            return Ok(None);
+        };
+        self.feed_meta(lua, key, meta, now)
     }
 
     /// Zero-copy counterpart to [`Self::feed`] accepting a borrowed [`DissectedPacketView`].
@@ -420,6 +421,30 @@ impl ConntrackPool
         self.feed_meta(lua, fwd_key, meta, now)
     }
 
+    /// Allocates and registers a new tracked entry in `entries` + `clock` when capacity permits.
+    fn insert_entry(
+        &mut self,
+        lua: Option<&Lua>,
+        key: ConnKey,
+        now_sec: i64,
+    ) -> mlua::Result<Option<Rc<RefCell<CtrackEntry>>>>
+    {
+        if !self.ensure_insert_capacity(lua, now_sec)
+        {
+            return Ok(None);
+        }
+        let created = Rc::new(RefCell::new(CtrackEntry::with_budget(
+            lua,
+            self.budget
+                .clone(),
+        )?));
+        self.entries
+            .insert(key, Rc::clone(&created));
+        self.clock
+            .push_back(key);
+        Ok(Some(created))
+    }
+
     /// Shared core conntrack lookup/insertion/update implementation driven by normalized `meta`.
     fn feed_meta(
         &mut self,
@@ -445,39 +470,24 @@ impl ConntrackPool
                 (Rc::clone(hit), true, true)
             }
             else if let Some(tcp) = meta.tcp
+                && (is_tcp_syn(tcp.flags) || is_tcp_synack(tcp.flags))
             {
-                if (is_tcp_syn(tcp.flags) || is_tcp_synack(tcp.flags))
-                    && self.ensure_insert_capacity(lua, now.sec)
-                {
-                    let is_synack = !is_tcp_syn(tcp.flags);
-                    let key = if is_synack { rev_key } else { fwd_key };
-                    let created = Rc::new(RefCell::new(CtrackEntry::with_budget(
-                        lua,
-                        self.budget
-                            .clone(),
-                    )?));
-                    self.entries
-                        .insert(key, Rc::clone(&created));
-                    self.clock
-                        .push_back(key);
-                    (created, is_synack, false)
-                }
+                let is_synack = !is_tcp_syn(tcp.flags);
+                let key = if is_synack { rev_key } else { fwd_key };
+                let Some(created) = self.insert_entry(lua, key, now.sec)?
                 else
                 {
                     return Ok(None);
-                }
+                };
+                (created, is_synack, false)
             }
-            else if meta.is_udp && self.ensure_insert_capacity(lua, now.sec)
+            else if meta.is_udp
             {
-                let created = Rc::new(RefCell::new(CtrackEntry::with_budget(
-                    lua,
-                    self.budget
-                        .clone(),
-                )?));
-                self.entries
-                    .insert(fwd_key, Rc::clone(&created));
-                self.clock
-                    .push_back(fwd_key);
+                let Some(created) = self.insert_entry(lua, fwd_key, now.sec)?
+                else
+                {
+                    return Ok(None);
+                };
                 (created, false, false)
             }
             else

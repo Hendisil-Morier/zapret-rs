@@ -82,28 +82,37 @@ pub use multicall::{
 pub use speed_probe::{
     CONTROL_HOST, SpeedSample, SpeedTarget, control_target, domain_target, measure, parse_timing_lines,
 };
-/// Public API re-exports for `strat_finder`, firewall backends, TOML rendering, and profile merge.
+/// Public API re-exports for `strat_finder` domain strategies, scan config, and runner entry points.
 pub use strat::{
-    CoveredProfile, CurlProbeBackend, DEFAULT_AUTOHOSTLIST_FILE, DEFAULT_CIRCULAR_MAX_STRATEGIES,
-    DEFAULT_STRAT_QNUM, DomainScope, DomainStrategies, FirewallBackend, FirewallHandle,
-    InProcessWorkerHandle, InteractiveDefaults, InteractiveSelections, IpFamily, NftFirewallBackend,
-    NftQueueGuard, PROBE_WRITE_OUT, ProbeBackend, ProbeOutcome, ProbeProtocol, ProbeRequest, ProgressEvent,
+    CoveredProfile, DEFAULT_AUTOHOSTLIST_FILE, DEFAULT_CIRCULAR_MAX_STRATEGIES, DEFAULT_STRAT_QNUM,
+    DomainScope, DomainStrategies, InProcessWorkerHandle, InteractiveDefaults, InteractiveSelections,
+    IpFamily, PROBE_WRITE_OUT, ProbeBackend, ProbeOutcome, ProbeProtocol, ProbeRequest, ProgressEvent,
+};
+/// Public API re-exports for `strat_finder` firewall backends and probe execution.
+pub use strat::{
+    CurlProbeBackend, FirewallBackend, FirewallHandle, NftFirewallBackend, NftQueueGuard,
     STRAT_FINDER_NFT_TABLE, ScanConfig, ScanLevel, ScanReport, StratFinderCli, StrategyApplier,
     StrategyMatch, StrategySpec, TargetScanResult, TomlRenderOptions, UnsupportedFirewallBackend,
-    active_firewall_backend, build_catalog, build_nft_cleanup_cmd, build_scan_base_config,
-    classify_curl_output, collect_config_port_ranges, collect_config_ports, configured_autohostlist_paths,
-    default_output_config_path, domain_strategies_from_targets, expand_tilde, extract_exclude_domains,
-    extract_hostlist_domains, extract_strat_finder_args, format_resolve_arg, is_nft_perm_denied,
-    is_spoof_redirect, merge_nfqws2_toml, mutate_exclude_domains_toml, mutate_hostlist_file,
-    normalize_domain, parse_clean_domain, prioritize_sticky, prompt_interactive_wizard, rank_matches,
-    read_hostlist_lines, render_nfqws2_toml, render_nfqws2_toml_scoped, run_scan, run_strat_finder,
-    run_strat_finder_cli, select_circular_cover, select_minimal_cover, sudo_needs_password,
-    write_config_nofollow,
 };
 /// Public API re-exports for Windows WinDivert filter [`FirewallBackend`].
 #[cfg(windows)]
 pub use strat::{
     WinDivertFilterGuard, WinDivertFirewallBackend, build_windivert_filter, build_windivert_filter_ranges,
+};
+/// Public API re-exports for `strat_finder` TOML rendering, hostlist helpers, and cover selection.
+pub use strat::{
+    active_firewall_backend, build_catalog, build_nft_cleanup_cmd, build_scan_base_config,
+    classify_curl_output, collect_config_port_ranges, collect_config_ports, configured_autohostlist_paths,
+    default_output_config_path, domain_strategies_from_targets, expand_tilde, extract_exclude_domains,
+    extract_hostlist_domains, extract_strat_finder_args, format_resolve_arg, is_nft_perm_denied,
+};
+/// Public API re-exports for `strat_finder` CLI actions, ranking, and privilege helpers.
+pub use strat::{
+    is_spoof_redirect, merge_nfqws2_toml, mutate_exclude_domains_toml, mutate_hostlist_file,
+    normalize_domain, parse_clean_domain, prioritize_sticky, prompt_interactive_wizard, rank_matches,
+    read_hostlist_lines, render_nfqws2_toml, render_nfqws2_toml_scoped, run_scan, run_strat_finder,
+    run_strat_finder_cli, select_circular_cover, select_minimal_cover, sudo_needs_password,
+    write_config_nofollow,
 };
 /// Public API re-exports for the `zapret-rs web` HTTP/SSE remote dashboard.
 pub use web::{

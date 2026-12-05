@@ -141,15 +141,33 @@ pub(crate) fn draw_settings_tab(frame: &mut Frame, area: Rect, state: &AppState)
     draw_keybinds_column(frame, cols[1], state);
 }
 
+/// Computes the focus state and panel border color for a Tab 7 Settings column.
+fn column_focus_border(state: &AppState, col: SettingsFocus) -> (bool, Color)
+{
+    let focused = state
+        .settings
+        .focus
+        == col;
+    let border = if focused
+    {
+        state
+            .theme
+            .accent_bright
+    }
+    else
+    {
+        state
+            .theme
+            .frame
+    };
+    (focused, border)
+}
+
 /// Renders the left `Options` column (`Theme Preset`, paths, and `--no-nft` toggle).
 fn draw_options_column(frame: &mut Frame, area: Rect, state: &AppState)
 {
     let t = &state.theme;
-    let focused = state
-        .settings
-        .focus
-        == SettingsFocus::Options;
-    let border = if focused { t.accent_bright } else { t.frame };
+    let (focused, border) = column_focus_border(state, SettingsFocus::Options);
 
     let items: Vec<ListItem> = SettingRow::ALL
         .iter()
@@ -338,11 +356,7 @@ fn option_label_and_value(state: &AppState, row: SettingRow, selected: bool) -> 
 fn draw_keybinds_column(frame: &mut Frame, area: Rect, state: &AppState)
 {
     let t = &state.theme;
-    let focused = state
-        .settings
-        .focus
-        == SettingsFocus::Keybinds;
-    let border = if focused { t.accent_bright } else { t.frame };
+    let (focused, border) = column_focus_border(state, SettingsFocus::Keybinds);
     let defaults = default_keybinds();
     let cap = usize::from(
         area.height

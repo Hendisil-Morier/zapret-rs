@@ -73,12 +73,18 @@ pub(crate) fn update_root_scalars(
             out_lines.insert(insert_at, format!("{key} = {rendered_val}"));
         }
     }
-    for &line in &lines[first_hdr..]
+    append_tail_and_join(out_lines, &lines[first_hdr..], doc.ends_with('\n'))
+}
+
+/// Appends untouched trailing section `tail_lines`, joins, and preserves trailing newline semantics.
+fn append_tail_and_join(mut out_lines: Vec<String>, tail_lines: &[&str], had_trailing_nl: bool) -> String
+{
+    for &line in tail_lines
     {
         out_lines.push(line.to_owned());
     }
     let mut joined = out_lines.join("\n");
-    if doc.ends_with('\n') || !joined.is_empty()
+    if had_trailing_nl || !joined.is_empty()
     {
         joined.push('\n');
     }
@@ -135,16 +141,7 @@ pub(crate) fn strip_root_assignments(doc: &str, prefixes: &[&str]) -> String
         advance_multiline_state(line, &mut ml_dq, &mut ml_sq);
         out_lines.push(line.to_owned());
     }
-    for &line in &lines[first_hdr..]
-    {
-        out_lines.push(line.to_owned());
-    }
-    let mut joined = out_lines.join("\n");
-    if doc.ends_with('\n') || !joined.is_empty()
-    {
-        joined.push('\n');
-    }
-    joined
+    append_tail_and_join(out_lines, &lines[first_hdr..], doc.ends_with('\n'))
 }
 
 /// Replaces all `[header]` / `[[header]]` sections matching `pred` with `replacement` in place.
