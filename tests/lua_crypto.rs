@@ -455,3 +455,58 @@ fn crypto_lua_error_parity()
     assert_lua_err(&rt, "return hkdf('sha512', nil, 'k', nil, 16)", "unsupported hash type sha512");
     assert_lua_err(&rt, "return hkdf('sha256', nil, 'k', nil, -1)", "hkdf: invalid arg");
 }
+
+/// Verifies hardware AES-GCM and stack HKDF paths match software fallback bit-for-bit across sizes.
+#[test]
+fn hw_and_software_aes_gcm_and_stack_hkdf_match_bit_for_bit()
+{
+    use zapret_rs::crypto::{aes_gcm_crypt_soft, hkdf_sha2_expand_into, hkdf_sha2_extract_array};
+
+    for key_len in [16usize, 24, 32]
+    {
+        let key: Vec<u8> = (0..key_len)
+            .map(|i| (i * 19 + 7) as u8)
+            .collect();
+        for iv_len in [1usize, 12, 16, 33]
+        {
+            let iv: Vec<u8> = (0..iv_len)
+                .map(|i| (i * 11 + 3) as u8)
+                .collect();
+            for &aad_len in &[0usize, 13, 32, 65]
+            {
+                let aad: Vec<u8> = (0..aad_len)
+                    .map(|i| (i * 5 + 1) as u8)
+                    .collect();
+                for &pt_len in &[0usize, 1, 15, 16, 64, 65, 680]
+                {
+                    let pt: Vec<u8> = (0..pt_len)
+                        .map(|i| (i * 23 + 11) as u8)
+                        .collect();
+                    let hw_enc = aes_gcm_crypt(true, &key, &iv, &pt, &aad).expect("hw enc");
+                    let sw_enc = aes_gcm_crypt_soft(true, &key, &iv, &pt, &aad).expect("sw enc");
+                    assert_eq!(
+                        hw_enc, sw_enc,
+                        "encrypt parity k={key_len} iv={iv_len} aad={aad_len} pt={pt_len}"
+                    );
+
+                    let hw_dec = aes_gcm_crypt(false, &key, &iv, &hw_enc.0, &aad).expect("hw dec");
+                    let sw_dec = aes_gcm_crypt_soft(false, &key, &iv, &hw_enc.0, &aad).expect("sw dec");
+                    assert_eq!(
+                        hw_dec, sw_dec,
+                        "decrypt parity k={key_len} iv={iv_len} aad={aad_len} pt={pt_len}"
+                    );
+                    assert_eq!(hw_dec.0, pt);
+                    assert_eq!(hw_dec.1, hw_enc.1);
+                }
+            }
+        }
+    }
+
+    let (prk_buf, prk_len) = hkdf_sha2_extract_array(HashAlg::Sha256, Some(b"salt-vec"), b"ikm-material");
+    let mut stack_okm = [0u8; 42];
+    hkdf_sha2_expand_into(HashAlg::Sha256, &prk_buf[..prk_len], b"ctx-info", &mut stack_okm)
+        .expect("stack expand");
+    let vec_okm =
+        hkdf_sha2(HashAlg::Sha256, Some(b"salt-vec"), b"ikm-material", b"ctx-info", 42).expect("vec hkdf");
+    assert_eq!(stack_okm.as_slice(), vec_okm.as_slice());
+}

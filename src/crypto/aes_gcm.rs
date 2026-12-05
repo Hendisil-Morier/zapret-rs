@@ -4,6 +4,9 @@
 use crate::crypto::aes::AesKey;
 /// Typed error returned when AES key length or IV length is invalid.
 use crate::crypto::error::CryptoError;
+/// Hardware AES-NI + PCLMULQDQ AES-GCM kernel when supported at runtime.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+use crate::crypto::x86_simd;
 
 /// GHASH reduction constant `R = 0xe1 || 0^120` in big-endian `u128` representation.
 const GHASH_R: u128 = 0xe100_0000_0000_0000_0000_0000_0000_0000;
@@ -148,7 +151,42 @@ pub fn aes_gcm_crypt(
     {
         return Err(CryptoError::InvalidIvLength(0));
     }
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    if x86_simd::has_hw_aes_gcm()
+    {
+        let (round_keys, rounds) = aes.raw_schedule();
+        // SAFETY: `has_hw_aes_gcm()` verified AES-NI + PCLMULQDQ + SSSE3 + SSE2; `iv` is non-empty.
+        return Ok(unsafe { x86_simd::aes_gcm_crypt_hw(encrypt, round_keys, rounds, iv, input, aad) });
+    }
+    aes_gcm_crypt_with_key(encrypt, &aes, iv, input, aad)
+}
 
+/// Pure-Rust software AES-GCM fallback exposed cleanly for hardware parity verification.
+pub fn aes_gcm_crypt_soft(
+    encrypt: bool,
+    key: &[u8],
+    iv: &[u8],
+    input: &[u8],
+    aad: &[u8],
+) -> Result<(Vec<u8>, [u8; 16]), CryptoError>
+{
+    let aes = AesKey::new(key)?;
+    if iv.is_empty()
+    {
+        return Err(CryptoError::InvalidIvLength(0));
+    }
+    aes_gcm_crypt_with_key(encrypt, &aes, iv, input, aad)
+}
+
+/// Executes software AES-GCM given validated [`AesKey`] and non-empty `iv`.
+fn aes_gcm_crypt_with_key(
+    encrypt: bool,
+    aes: &AesKey,
+    iv: &[u8],
+    input: &[u8],
+    aad: &[u8],
+) -> Result<(Vec<u8>, [u8; 16]), CryptoError>
+{
     let h = aes.encrypt_block(&[0u8; 16]);
     let ghash = GhashTable::new(h);
     let j0 = compute_j0(&ghash, iv);

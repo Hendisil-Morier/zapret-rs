@@ -212,8 +212,8 @@ impl Sha2Hasher
         }
     }
 
-    /// Applies Merkle-Damgard padding, compresses the final block, and returns the raw digest.
-    fn finalize(mut self) -> Vec<u8>
+    /// Applies Merkle-Damgard padding, compresses the final block, and writes digest into stack array.
+    fn finalize_array(mut self) -> ([u8; 32], usize)
     {
         let bit_len = self
             .total_len
@@ -243,15 +243,23 @@ impl Sha2Hasher
             HashAlg::Sha224 => 7,
             HashAlg::Sha256 => 8,
         };
-        let mut out = Vec::with_capacity(words * 4);
-        for word in self
+        let mut out = [0u8; 32];
+        for (idx, word) in self
             .state
             .iter()
             .take(words)
+            .enumerate()
         {
-            out.extend_from_slice(&word.to_be_bytes());
+            out[idx * 4..idx * 4 + 4].copy_from_slice(&word.to_be_bytes());
         }
-        out
+        (out, words * 4)
+    }
+
+    /// Applies Merkle-Damgard padding, compresses the final block, and returns the raw digest vector.
+    fn finalize(self) -> Vec<u8>
+    {
+        let (out, len) = self.finalize_array();
+        out[..len].to_vec()
     }
 }
 
@@ -263,14 +271,16 @@ pub fn sha2_hash(alg: HashAlg, data: &[u8]) -> Vec<u8>
     hasher.finalize()
 }
 
-/// Computes RFC 2104 HMAC-SHA2 over concatenated message `parts`, avoiding extra intermediate buffers.
-fn hmac_sha2_parts(alg: HashAlg, key: &[u8], parts: &[&[u8]]) -> Vec<u8>
+/// Computes RFC 2104 HMAC-SHA2 into a stack digest buffer (`([u8; 32], digest_len)`).
+fn hmac_sha2_array(alg: HashAlg, key: &[u8], parts: &[&[u8]]) -> ([u8; 32], usize)
 {
     let mut key_block = [0u8; SHA2_BLOCK_LEN];
     if key.len() > SHA2_BLOCK_LEN
     {
-        let hashed = sha2_hash(alg, key);
-        key_block[..hashed.len()].copy_from_slice(&hashed);
+        let mut key_hasher = Sha2Hasher::new(alg);
+        key_hasher.update(key);
+        let (hashed, hlen) = key_hasher.finalize_array();
+        key_block[..hlen].copy_from_slice(&hashed[..hlen]);
     }
     else
     {
@@ -286,27 +296,63 @@ fn hmac_sha2_parts(alg: HashAlg, key: &[u8], parts: &[&[u8]]) -> Vec<u8>
     {
         inner.update(part);
     }
-    let inner_digest = inner.finalize();
+    let (inner_digest, inner_len) = inner.finalize_array();
 
     let mut outer = Sha2Hasher::new(alg);
     outer.update(&opad);
-    outer.update(&inner_digest);
-    outer.finalize()
+    outer.update(&inner_digest[..inner_len]);
+    outer.finalize_array()
 }
 
 /// Computes RFC 2104 HMAC using SHA-224 or SHA-256.
 pub fn hmac_sha2(alg: HashAlg, key: &[u8], data: &[u8]) -> Vec<u8>
 {
-    hmac_sha2_parts(alg, key, &[data])
+    let (buf, len) = hmac_sha2_array(alg, key, &[data]);
+    buf[..len].to_vec()
+}
+
+/// Computes RFC 5869 `HKDF-Extract` into a stack buffer (`([u8; 32], digest_len)`).
+pub fn hkdf_sha2_extract_array(alg: HashAlg, salt: Option<&[u8]>, ikm: &[u8]) -> ([u8; 32], usize)
+{
+    let hash_len = alg.digest_len();
+    let zero_salt = [0u8; 32];
+    let effective_salt = salt.unwrap_or(&zero_salt[..hash_len]);
+    hmac_sha2_array(alg, effective_salt, &[ikm])
 }
 
 /// Computes RFC 5869 `HKDF-Extract` (`HMAC-Hash(salt, ikm)`), using an all-zero salt when `None`.
 pub fn hkdf_sha2_extract(alg: HashAlg, salt: Option<&[u8]>, ikm: &[u8]) -> Vec<u8>
 {
+    let (buf, len) = hkdf_sha2_extract_array(alg, salt, ikm);
+    buf[..len].to_vec()
+}
+
+/// Computes RFC 5869 `HKDF-Expand` directly into caller-provided `out` without heap allocations.
+pub fn hkdf_sha2_expand_into(alg: HashAlg, prk: &[u8], info: &[u8], out: &mut [u8])
+-> Result<(), CryptoError>
+{
     let hash_len = alg.digest_len();
-    let zero_salt = [0u8; 32];
-    let effective_salt = salt.unwrap_or(&zero_salt[..hash_len]);
-    hmac_sha2(alg, effective_salt, ikm)
+    let okm_len = out.len();
+    if okm_len == 0 || okm_len > 255 * hash_len
+    {
+        return Err(CryptoError::InvalidOkmLength(okm_len));
+    }
+
+    let blocks = okm_len.div_ceil(hash_len);
+    let mut prev_buf = [0u8; 32];
+    let mut prev_len = 0usize;
+    let mut written = 0usize;
+    for idx in 1..=blocks
+    {
+        let counter = [idx as u8];
+        let (t_buf, t_len) = hmac_sha2_array(alg, prk, &[&prev_buf[..prev_len], info, &counter]);
+        let take = (okm_len - written).min(t_len);
+        out[written..written + take].copy_from_slice(&t_buf[..take]);
+        written += take;
+        prev_buf[..t_len].copy_from_slice(&t_buf[..t_len]);
+        prev_len = t_len;
+    }
+    Ok(())
 }
 
 /// Computes RFC 5869 `HKDF-Expand` over pseudorandom key `prk` and context `info`.
@@ -320,18 +366,8 @@ pub fn hkdf_sha2_expand(alg: HashAlg, prk: &[u8], info: &[u8], okm_len: usize)
     {
         return Err(CryptoError::InvalidOkmLength(okm_len));
     }
-
-    let blocks = okm_len.div_ceil(hash_len);
-    let mut okm = Vec::with_capacity(okm_len);
-    let mut prev: Vec<u8> = Vec::new();
-    for idx in 1..=blocks
-    {
-        let counter = [idx as u8];
-        let t = hmac_sha2_parts(alg, prk, &[&prev, info, &counter]);
-        let take = (okm_len - okm.len()).min(hash_len);
-        okm.extend_from_slice(&t[..take]);
-        prev = t;
-    }
+    let mut okm = vec![0u8; okm_len];
+    hkdf_sha2_expand_into(alg, prk, info, &mut okm)?;
     Ok(okm)
 }
 

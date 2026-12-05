@@ -2,6 +2,9 @@
 
 /// Typed error returned when an invalid AES key length is provided.
 use crate::crypto::error::CryptoError;
+/// Hardware AES-NI acceleration kernel when running on capable x86/x86_64 CPUs.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+use crate::crypto::x86_simd;
 
 /// Forward AES substitution box (`SubBytes`) defined in FIPS 180/197 Section 5.1.1.
 #[rustfmt::skip]
@@ -219,9 +222,21 @@ impl AesKey
         Self { round_keys: expand_key(key, 8, 14), rounds: 14 }
     }
 
+    /// Returns expanded key schedule slice and round count (`10|12|14`) for sibling crypto kernels.
+    pub(crate) const fn raw_schedule(&self) -> (&[[u8; 4]; 60], usize)
+    {
+        (&self.round_keys, self.rounds)
+    }
+
     /// Encrypts a single 16-byte plaintext block in ECB mode (FIPS-197 `Cipher`).
     pub fn encrypt_block(&self, block: &[u8; 16]) -> [u8; 16]
     {
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        if x86_simd::has_hw_aes()
+        {
+            // SAFETY: `has_hw_aes()` confirmed AES-NI + SSE2; `self.rounds` is `10|12|14`.
+            return unsafe { x86_simd::aes_encrypt_block_hw(&self.round_keys, self.rounds, block) };
+        }
         let mut state = *block;
         add_round_key(&mut state, &self.round_keys[0..4]);
         for round in 1..self.rounds
@@ -242,6 +257,12 @@ impl AesKey
     /// Decrypts a single 16-byte ciphertext block in ECB mode (FIPS-197 `InvCipher`).
     pub fn decrypt_block(&self, block: &[u8; 16]) -> [u8; 16]
     {
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        if x86_simd::has_hw_aes()
+        {
+            // SAFETY: `has_hw_aes()` confirmed AES-NI + SSE2; `self.rounds` is `10|12|14`.
+            return unsafe { x86_simd::aes_decrypt_block_hw(&self.round_keys, self.rounds, block) };
+        }
         let mut state = *block;
         let final_start = self.rounds * 4;
         add_round_key(&mut state, &self.round_keys[final_start..final_start + 4]);
@@ -271,6 +292,12 @@ pub fn ctr_add(iv: &mut [u8; 16], add: u64)
 pub fn aes_ctr_crypt(key: &[u8], iv: &[u8; 16], input: &[u8]) -> Result<Vec<u8>, CryptoError>
 {
     let aes = AesKey::new(key)?;
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    if x86_simd::has_hw_aes_gcm()
+    {
+        // SAFETY: `has_hw_aes_gcm()` verified AES-NI + SSSE3 + SSE2.
+        return Ok(unsafe { x86_simd::aes_ctr_crypt_hw(&aes.round_keys, aes.rounds, iv, input) });
+    }
     let mut ctr = *iv;
     let mut out = Vec::with_capacity(input.len());
     for chunk in input.chunks(16)

@@ -1,7 +1,7 @@
 //! Pure-Rust QUIC Initial key derivation (HKDF-SHA256) and AEAD/header-protection decryption.
 
-/// Pure-Rust AES block cipher, AES-GCM, and HKDF primitives replacing external `ring` runtime deps.
-use crate::crypto::{AesKey, HashAlg, aes_gcm_crypt, hkdf_sha2_expand, hkdf_sha2_extract};
+/// Pure-Rust AES block cipher, AES-GCM, and stack HKDF primitives replacing external `ring` runtime deps.
+use crate::crypto::{AesKey, HashAlg, aes_gcm_crypt, hkdf_sha2_expand_into, hkdf_sha2_extract_array};
 /// QUIC header parsers and draft/v1/v2 version classifiers.
 use crate::protocol::quic::{
     is_quic_v2, parse_initial_scid_token_payload, quic_draft_version, quic_extract_dcid, quic_extract_version,
@@ -106,8 +106,7 @@ fn hkdf_expand_label(prk: &[u8], label: &[u8], out: &mut [u8]) -> Option<()>
     info_buf[3..3 + label.len()].copy_from_slice(label);
     info_buf[3 + label.len()] = 0;
 
-    let okm = hkdf_sha2_expand(HashAlg::Sha256, prk, &info_buf[..total_len], out.len()).ok()?;
-    out.copy_from_slice(&okm);
+    hkdf_sha2_expand_into(HashAlg::Sha256, prk, &info_buf[..total_len], out).ok()?;
     Some(())
 }
 
@@ -137,9 +136,10 @@ pub fn quic_decrypt_initial(data: &[u8]) -> Option<Vec<u8>>
     let dcid = quic_extract_dcid(data)?;
 
     let salt = select_initial_salt(ver);
-    let initial_prk = hkdf_sha2_extract(HashAlg::Sha256, Some(salt), dcid.as_slice());
+    let (initial_prk_buf, initial_prk_len) =
+        hkdf_sha2_extract_array(HashAlg::Sha256, Some(salt), dcid.as_slice());
     let mut client_initial_secret = [0u8; 32];
-    hkdf_expand_label(&initial_prk, b"tls13 client in", &mut client_initial_secret)?;
+    hkdf_expand_label(&initial_prk_buf[..initial_prk_len], b"tls13 client in", &mut client_initial_secret)?;
 
     let v1_label = !is_quic_v2(ver);
     let mut aeskey = [0u8; 16];
@@ -183,9 +183,10 @@ pub fn quic_decrypt_initial(data: &[u8]) -> Option<Vec<u8>>
         return None;
     }
 
-    let mut header = data
-        .get(..header_len)?
-        .to_vec();
+    let raw_hdr = data.get(..header_len)?;
+    let mut header_buf = [0u8; MAX_QUIC_AAD_HEADER_LEN];
+    let header = &mut header_buf[..header_len];
+    header.copy_from_slice(raw_hdr);
     header[0] = packet0;
     let mut pkn = 0u32;
     for i in 0..pkn_len
@@ -205,7 +206,7 @@ pub fn quic_decrypt_initial(data: &[u8]) -> Option<Vec<u8>>
     let cipher_len = sealed_len.checked_sub(16)?;
     let sealed = data.get(header_len..header_len + sealed_len)?;
     let (ciphertext, received_tag) = sealed.split_at(cipher_len);
-    let (plaintext, computed_tag) = aes_gcm_crypt(false, &aeskey, &aesiv, ciphertext, &header).ok()?;
+    let (plaintext, computed_tag) = aes_gcm_crypt(false, &aeskey, &aesiv, ciphertext, header).ok()?;
     if !ct_eq_16(&computed_tag, received_tag)
     {
         return None;
