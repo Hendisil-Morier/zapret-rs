@@ -37,3 +37,4 @@ Apply explicit, configurable resource ceilings across the packet pipeline:
 
 - Memory growth from network traffic and control clients stays bounded even under adversarial loads.
 - Multi-segment TLS ClientHello reassembly gracefully falls back to immediate unreassembled evaluation (`Pass` / normal single-packet probe) whenever global or per-flow budgets saturate, rather than dropping connections.
+- Follow-up optimizations in [ADR-0009](0009-fork-safe-lazy-workers-and-o1-eviction.md) upgraded capacity eviction to $O(1)$ second-chance Clock / FIFO queues, made per-flow `lua_state` lazy, and added caps for `TimerPool` (`4096`) and `_G.autostate` (`4096`).

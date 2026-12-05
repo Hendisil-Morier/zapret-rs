@@ -11,3 +11,5 @@ Recorded technical decisions capturing context, rejected alternatives, and opera
 | [ADR-0005](0005-bounded-conntrack-and-nfqueue-drain-caps.md) | Bounded Conntrack, Reassembly Memory & NFQUEUE Drain Ceilings | Accepted |
 | [ADR-0006](0006-centralized-tui-config-separated-from-nfqws2-toml.md) | Centralized TUI `config.toml` Separated from `nfqws2.toml` | Accepted |
 | [ADR-0007](0007-embedded-hints-catalog-with-optional-user-override.md) | Embedded Hint Catalog (`config/hints.toml`) with Optional User Override | Accepted |
+| [ADR-0008](0008-zero-copy-packet-view-and-simd-gcm.md) | Zero-Copy `DissectedPacketView`, Static Lua Arg Caching & Runtime-Dispatched AES-GCM | Accepted |
+| [ADR-0009](0009-fork-safe-lazy-workers-and-o1-eviction.md) | Post-`fork()` Lazy Workers, $O(1)$ Clock Eviction & Non-Blocking Loopback Auth | Accepted |

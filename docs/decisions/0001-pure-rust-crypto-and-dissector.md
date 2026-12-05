@@ -32,4 +32,4 @@ Implement all L3/L4 packet parsing/reconstruction in [src/packet/](../../src/pac
 
 - `zapret-rs` compiles cleanly to Linux and `x86_64-pc-windows-gnu` with zero runtime OpenSSL or `ring` dependency.
 - All AES-GCM/HKDF/SHA-2 outputs remain differential-tested against `ring` vectors in `tests/`.
-- Throughput relies on pure-Rust block/GHASH loops (acceptable because QUIC Initial decryption runs only on the first Initial packet of a flow, not bulk encrypted media).
+- Initial packet dissection and pure-Rust scalar GHASH loops were later extended with zero-copy `DissectedPacketView<'a>` and safe runtime-dispatched `x86_64` AES-NI/PCLMULQDQ intrinsics in [ADR-0008](0008-zero-copy-packet-view-and-simd-gcm.md), preserving zero external C/asm dependencies.
