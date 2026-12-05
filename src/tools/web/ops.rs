@@ -4,8 +4,8 @@
 use std::net::TcpStream;
 /// Filesystem reads/paths for `nfqws2.toml` and `autohostlist.txt`.
 use std::path::{Path, PathBuf};
-/// Shared bridge and scan job state handles.
-use std::sync::Arc;
+/// Shared bridge, scan job state handles, and write serialization mutex.
+use std::sync::{Arc, Mutex};
 
 /// Validated `nfqws2.toml` parser rejecting malformed profiles prior to disk writes.
 use crate::config::AppConfig;
@@ -154,6 +154,7 @@ fn save_config_toml(
     apply: bool,
     ipc: &WebIpcBridge,
     cfg: &WebConfig,
+    config_write_lock: &Mutex<()>,
 ) -> Result<serde_json::Value, (u16, String)>
 {
     let config_dir = path
@@ -172,6 +173,10 @@ fn save_config_toml(
     .map_err(|err| bad_request("", err))?;
     let parsed = AppConfig::from_toml_str(toml_text, Some(config_dir))
         .map_err(|err| bad_request("invalid config TOML", err))?;
+
+    let _write_guard = config_write_lock
+        .lock()
+        .map_err(|_| (500, "config write lock poisoned".to_owned()))?;
     write_config_nofollow(path, toml_text).map_err(|err| write_failed(path, err))?;
 
     let applied = if apply
@@ -252,11 +257,29 @@ fn read_domains_json(config_path: &Path) -> serde_json::Value
     })
 }
 
+/// Forwards a domain-mutation daemon reload command, returning `502` if a live daemon rejects/fails it.
+fn send_reload_for_domain_write(
+    ipc: &WebIpcBridge,
+    req: &Request,
+) -> Result<(bool, Option<String>), (u16, String)>
+{
+    let connected = ipc
+        .snapshot()
+        .connected;
+    match ipc.send_command(req)
+    {
+        Ok(_) => Ok((true, None)),
+        Err(err) if connected => Err((502, format!("saved to disk, but live reload failed: {err}"))),
+        Err(err) => Ok((false, Some(err))),
+    }
+}
+
 /// Adds or removes a domain from either `hostlist_exclude_domains` (`"exclude"`) or `autohostlist.txt` (`"auto"`).
 fn mutate_domain_list(
     config_path: &Path,
     payload: &UpdateDomainPayload,
     ipc: &WebIpcBridge,
+    config_write_lock: &Mutex<()>,
 ) -> Result<serde_json::Value, (u16, String)>
 {
     let add = match payload
@@ -271,6 +294,9 @@ fn mutate_domain_list(
         .list
         .as_deref()
         .unwrap_or("exclude");
+    let _write_guard = config_write_lock
+        .lock()
+        .map_err(|_| (500, "config write lock poisoned".to_owned()))?;
     match target_list
     {
         "exclude" =>
@@ -280,9 +306,8 @@ fn mutate_domain_list(
             let updated = mutate_exclude_domains_toml(&current, &payload.domain, add, config_path.parent())
                 .map_err(|err| bad_request("", err))?;
             write_config_nofollow(config_path, &updated).map_err(|err| write_failed(config_path, err))?;
-            let reloaded = ipc
-                .send_command(&Request::ReloadConfig { toml: updated })
-                .is_ok();
+            let (reloaded, reload_error) =
+                send_reload_for_domain_write(ipc, &Request::ReloadConfig { toml: updated })?;
             let domains = AppConfig::from_toml_str(
                 &std::fs::read_to_string(config_path).unwrap_or_default(),
                 config_path.parent(),
@@ -294,6 +319,7 @@ fn mutate_domain_list(
                 "list": "exclude",
                 "exclude_domains": domains,
                 "reloaded": reloaded,
+                "reload_error": reload_error,
             }))
         }
         "auto" =>
@@ -312,14 +338,13 @@ fn mutate_domain_list(
             };
             let domains =
                 mutate_hostlist_file(auto_path, &payload.domain, add).map_err(|e| bad_request("", e))?;
-            let reloaded = ipc
-                .send_command(&Request::ReloadLists)
-                .is_ok();
+            let (reloaded, reload_error) = send_reload_for_domain_write(ipc, &Request::ReloadLists)?;
             Ok(serde_json::json!({
                 "ok": true,
                 "list": "auto",
                 "autohostlist_domains": domains,
                 "reloaded": reloaded,
+                "reload_error": reload_error,
             }))
         }
         other => Err((400, format!("unsupported list '{other}' (expected exclude or auto)"))),
@@ -360,6 +385,19 @@ fn run_speed_probe(payload: &SpeedRequestPayload) -> Vec<SpeedRow>
         .collect()
 }
 
+/// Maps numeric API error codes to HTTP reason phrases.
+const fn http_error_reason(code: u16) -> &'static str
+{
+    match code
+    {
+        400 => "Bad Request",
+        403 => "Forbidden",
+        409 => "Conflict",
+        502 => "Bad Gateway",
+        _ => "Internal Server Error",
+    }
+}
+
 /// Handles `POST /api/config` JSON payload decoding, validation, persistence, and response writing.
 fn handle_post_config(
     stream: &mut TcpStream,
@@ -367,6 +405,7 @@ fn handle_post_config(
     config_path: &std::path::Path,
     cfg: &WebConfig,
     ipc: &Arc<WebIpcBridge>,
+    config_write_lock: &Mutex<()>,
 )
 {
     let Ok(payload) = serde_json::from_slice::<SaveConfigPayload>(&req.body)
@@ -375,7 +414,7 @@ fn handle_post_config(
         let _ = write_error(stream, 400, "Bad Request", "expected JSON object with toml");
         return;
     };
-    match save_config_toml(config_path, &payload.toml, payload.apply, ipc, cfg)
+    match save_config_toml(config_path, &payload.toml, payload.apply, ipc, cfg, config_write_lock)
     {
         Ok(val) =>
         {
@@ -383,13 +422,7 @@ fn handle_post_config(
         }
         Err((code, msg)) =>
         {
-            let reason = match code
-            {
-                400 => "Bad Request",
-                502 => "Bad Gateway",
-                _ => "Internal Server Error",
-            };
-            let _ = write_error(stream, code, reason, &msg);
+            let _ = write_error(stream, code, http_error_reason(code), &msg);
         }
     }
 }
@@ -400,6 +433,7 @@ fn handle_post_domains(
     req: &HttpRequest,
     config_path: &std::path::Path,
     ipc: &Arc<WebIpcBridge>,
+    config_write_lock: &Mutex<()>,
 )
 {
     let Ok(payload) = serde_json::from_slice::<UpdateDomainPayload>(&req.body)
@@ -408,7 +442,7 @@ fn handle_post_domains(
         let _ = write_error(stream, 400, "Bad Request", "expected JSON object with domain and action");
         return;
     };
-    match mutate_domain_list(config_path, &payload, ipc)
+    match mutate_domain_list(config_path, &payload, ipc, config_write_lock)
     {
         Ok(val) =>
         {
@@ -416,12 +450,7 @@ fn handle_post_domains(
         }
         Err((code, msg)) =>
         {
-            let _ = write_error(
-                stream,
-                code,
-                if code == 400 { "Bad Request" } else { "Internal Server Error" },
-                &msg,
-            );
+            let _ = write_error(stream, code, http_error_reason(code), &msg);
         }
     }
 }
@@ -468,6 +497,7 @@ pub fn handle_ops_route(
     cfg: &WebConfig,
     ipc: &Arc<WebIpcBridge>,
     scan_job: &WebScanJob,
+    config_write_lock: &Mutex<()>,
 ) -> bool
 {
     let config_path = resolve_managed_config_path(cfg);
@@ -484,7 +514,7 @@ pub fn handle_ops_route(
         }
         (HttpMethod::Post, "/api/config") =>
         {
-            handle_post_config(stream, req, &config_path, cfg, ipc);
+            handle_post_config(stream, req, &config_path, cfg, ipc, config_write_lock);
             true
         }
         (HttpMethod::Get, "/api/domains") =>
@@ -494,7 +524,7 @@ pub fn handle_ops_route(
         }
         (HttpMethod::Post, "/api/domains") =>
         {
-            handle_post_domains(stream, req, &config_path, ipc);
+            handle_post_domains(stream, req, &config_path, ipc, config_write_lock);
             true
         }
         (HttpMethod::Post, "/api/speed") =>

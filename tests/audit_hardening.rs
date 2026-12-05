@@ -289,7 +289,6 @@ fn probe_uses_globoff_and_domain_parser_rejects_ssrf_and_globs()
 #[test]
 fn probe_aborts_early_when_dns_resolves_to_loopback()
 {
-    use std::path::PathBuf;
     use std::sync::atomic::AtomicBool;
     use std::time::Duration;
     use zapret_rs::config::DesyncProfile;
@@ -312,7 +311,30 @@ fn probe_aborts_early_when_dns_resolves_to_loopback()
         }
     }
 
-    let backend = CurlProbeBackend::new(PathBuf::from("/nonexistent/curl-never-spawned"));
+    #[cfg(unix)]
+    let (stub_dir, marker_path, curl_bin) = {
+        use std::os::unix::fs::PermissionsExt;
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("zapret_probe_ssrf_{}_{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let marker = dir.join("invoked.marker");
+        let script = dir.join("fake-curl.sh");
+        let body = format!("#!/bin/sh\necho invoked > \"{}\"\nexit 0\n", marker.display());
+        std::fs::write(&script, body).expect("write stub");
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).expect("chmod stub");
+        (Some(dir), Some(marker), script)
+    };
+    #[cfg(not(unix))]
+    let (stub_dir, marker_path, curl_bin): (
+        Option<std::path::PathBuf>,
+        Option<std::path::PathBuf>,
+        std::path::PathBuf,
+    ) = (None, None, std::path::PathBuf::from("/nonexistent/curl-never-spawned"));
+
+    let backend = CurlProbeBackend::new(curl_bin);
     let req = ProbeRequest {
         domain: "localhost".to_owned(),
         proto: ProbeProtocol::Tls13,
@@ -324,6 +346,10 @@ fn probe_aborts_early_when_dns_resolves_to_loopback()
         matches!(&outcome, ProbeOutcome::Failed { code: -1, detail } if detail.contains("blocked/local IP")),
         "expected early loopback diagnostic, got {outcome:?}"
     );
+    if let Some(marker) = &marker_path
+    {
+        assert!(!marker.exists(), "BlockedLocal must halt before spawning curl binary");
+    }
 
     let cfg = ScanConfig {
         domains: vec!["localhost".to_owned()],
@@ -338,6 +364,10 @@ fn probe_aborts_early_when_dns_resolves_to_loopback()
     let stop = AtomicBool::new(false);
     let report = run_scan(&cfg, &backend, &mut applier, &stop, |_| {}).expect("scan report");
     assert_eq!(applier.0, 0, "candidate sweep should be skipped when baseline resolves to loopback");
+    if let Some(dir) = stub_dir
+    {
+        let _ = std::fs::remove_dir_all(dir);
+    }
     assert_eq!(
         report
             .targets

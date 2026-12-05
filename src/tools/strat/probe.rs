@@ -332,24 +332,29 @@ impl ProbeBackend for CurlProbeBackend
             return ProbeOutcome::Failed { code: -1, detail: "invalid probe domain name".to_owned() };
         }
         let mut args = Self::build_args(req);
-        let resolved = self.resolve_target(
+        match self.resolve_target(
             &req.domain,
             req.proto
                 .default_port(),
             req.ipv,
-        );
-        if let ResolvedTarget::Public(ip) = resolved
+        )
         {
-            let resolve = format_resolve_arg(
-                &req.domain,
-                req.proto
-                    .default_port(),
-                ip,
-            );
-            let url_idx = args
-                .len()
-                .saturating_sub(1);
-            args.splice(url_idx..url_idx, ["--resolve".to_owned(), resolve]);
+            ResolvedTarget::BlockedLocal(ip) => return blocked_local_outcome(&req.domain, ip),
+            ResolvedTarget::Public(ip) =>
+            {
+                let resolve = format_resolve_arg(
+                    &req.domain,
+                    req.proto
+                        .default_port(),
+                    ip,
+                );
+                let url_idx = args
+                    .len()
+                    .saturating_sub(1);
+                args.splice(url_idx..url_idx, ["--resolve".to_owned(), resolve]);
+            }
+            ResolvedTarget::Unresolved =>
+            {}
         }
         let start = Instant::now();
         let output = match self
@@ -360,10 +365,6 @@ impl ProbeBackend for CurlProbeBackend
             Ok(out) => out,
             Err(err) =>
             {
-                if let ResolvedTarget::BlockedLocal(ip) = resolved
-                {
-                    return blocked_local_outcome(&req.domain, ip);
-                }
                 return ProbeOutcome::Failed {
                     code: -1,
                     detail: format!(
@@ -386,13 +387,7 @@ impl ProbeBackend for CurlProbeBackend
             .unwrap_or(-1);
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let outcome = classify_curl_output(&req.domain, exit_code, &stdout, &stderr, elapsed_ms);
-        if matches!(outcome, ProbeOutcome::Failed { code: 7, .. })
-            && let ResolvedTarget::BlockedLocal(ip) = resolved
-        {
-            return blocked_local_outcome(&req.domain, ip);
-        }
-        outcome
+        classify_curl_output(&req.domain, exit_code, &stdout, &stderr, elapsed_ms)
     }
 
     /// Runs independent probes concurrently across a bounded worker pool preserving request order.

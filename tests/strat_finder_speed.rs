@@ -101,7 +101,7 @@ fn curl_probe_batch_runs_requests_and_preserves_index_order()
     let backend = CurlProbeBackend::new(fake);
     let reqs: Vec<ProbeRequest> = (0..4)
         .map(|i| ProbeRequest {
-            domain: format!("d{i}.localhost"),
+            domain: format!("d{i}.invalid"),
             proto: if i == 2 { ProbeProtocol::Tls12 } else { ProbeProtocol::Http },
             ipv: IpFamily::V4,
             timeout: Duration::from_millis(500),

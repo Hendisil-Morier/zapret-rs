@@ -347,3 +347,152 @@ fn web_scan_job_stop_and_shutdown_complete_cleanly()
     web.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Verifies domain writes surface attached reload errors as `502` and concurrent writes stay serialized.
+#[cfg(unix)]
+#[test]
+fn web_domain_mutation_surfaces_reload_failure_and_serializes_concurrent_writes()
+{
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
+    use std::time::{Duration, Instant};
+    use zapret_rs::config::AppConfig;
+    use zapret_rs::control::{
+        ControlCommand, ControlServer, ControlServerConfig, DaemonStatusMeta, TelemetryHub,
+    };
+    use zapret_rs::telemetry::PacketCounters;
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("zapret_web_serial_{}_{nanos}", std::process::id()));
+    fs::create_dir_all(&dir).expect("mkdir");
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).expect("chmod 0700");
+    let sock = dir.join("control.sock");
+    let cfg_path = dir.join("nfqws2.toml");
+    fs::write(&cfg_path, "qnum = 200\nfwmark = 0x40000000\n\n[[profiles]]\nname = \"p1\"\n")
+        .expect("write cfg");
+
+    let hub = TelemetryHub::new(
+        Arc::new(PacketCounters::default()),
+        DaemonStatusMeta {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            pid: std::process::id(),
+            qnum: 200,
+            fwmark: 0x4000_0000,
+            intercept: true,
+            profile_names: vec![],
+            config_path: None,
+        },
+        20,
+    );
+    let ctl = ControlServer::start(
+        ControlServerConfig::new(sock.clone(), env!("CARGO_PKG_VERSION")),
+        Arc::clone(&hub),
+    )
+    .expect("start ctl");
+
+    let stop_loop = Arc::new(AtomicBool::new(false));
+    let fail_reload = Arc::new(AtomicBool::new(true));
+    let s_bg = Arc::clone(&stop_loop);
+    let f_bg = Arc::clone(&fail_reload);
+    let h_bg = Arc::clone(&hub);
+    let loop_thread = thread::spawn(move || {
+        while !s_bg.load(Ordering::Acquire)
+        {
+            while let Some(cmd) = h_bg.try_recv_command()
+            {
+                if let ControlCommand::ReloadConfig { reply, .. } = cmd
+                {
+                    if f_bg.load(Ordering::Acquire)
+                    {
+                        let _ = reply.send(Err("mock daemon rejected reload".to_owned()));
+                    }
+                    else
+                    {
+                        let _ = reply.send(Ok("ok".to_owned()));
+                    }
+                }
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    });
+
+    let bind: SocketAddr = "127.0.0.1:0"
+        .parse()
+        .expect("loopback");
+    let (auth, _) = WebAuth::new(bind, Some("ops-token".to_owned()), false).expect("auth");
+    let mut web = start_web_server(WebConfig {
+        bind,
+        auth,
+        control_socket: Some(sock),
+        config: Some(cfg_path.clone()),
+        lua_dir: None,
+    })
+    .expect("start web");
+    let addr = web.addr();
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop
+    {
+        let (_, body) = raw_http(
+            addr,
+            "GET /api/status HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer ops-token\r\n\r\n",
+        );
+        if body.contains("\"connected\":true")
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "daemon did not attach in time");
+        thread::sleep(Duration::from_millis(15));
+    }
+
+    // Attached daemon reload error must surface as HTTP 502 with explicit detail.
+    let (st_err, body_err) = post_json_http(
+        addr,
+        "/api/domains",
+        "{\"domain\":\"fail.example\",\"action\":\"add\",\"list\":\"exclude\"}",
+    );
+    assert_eq!(st_err, 502, "expected 502 on daemon reload rejection: {body_err}");
+    assert!(body_err.contains("mock daemon rejected reload"), "missing reload detail: {body_err}");
+
+    // Concurrent `/api/config` and `/api/domains` requests serialize without corrupting `nfqws2.toml`.
+    fail_reload.store(false, Ordering::Release);
+    let mut workers = Vec::new();
+    for idx in 0..6u8
+    {
+        workers.push(thread::spawn(move || {
+            if idx % 2 == 0
+            {
+                let payload =
+                    format!("{{\"domain\":\"w{idx}.example\",\"action\":\"add\",\"list\":\"exclude\"}}");
+                let (st, _) = post_json_http(addr, "/api/domains", &payload);
+                assert_eq!(st, 200);
+            }
+            else
+            {
+                let toml = "qnum = 200\nfwmark = 0x40000000\n\n[[profiles]]\nname = \"p1\"\n";
+                let body = serde_json::json!({ "toml": toml, "apply": true }).to_string();
+                let (st, _) = post_json_http(addr, "/api/config", &body);
+                assert_eq!(st, 200);
+            }
+        }));
+    }
+    for w in workers
+    {
+        w.join()
+            .expect("worker joined");
+    }
+
+    let final_toml = fs::read_to_string(&cfg_path).expect("read final config");
+    AppConfig::from_toml_str(&final_toml, Some(&dir)).expect("serialized writes preserve valid TOML");
+
+    stop_loop.store(true, Ordering::Release);
+    web.shutdown();
+    ctl.shutdown();
+    let _ = loop_thread.join();
+    let _ = fs::remove_dir_all(&dir);
+}

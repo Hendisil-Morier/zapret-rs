@@ -4,10 +4,10 @@
 use std::io::ErrorKind;
 /// Bound HTTP TCP listener and accepted sockets.
 use std::net::{SocketAddr, TcpListener, TcpStream};
-/// Shared bridge, server config, and worker counter handles.
-use std::sync::Arc;
 /// Cooperative shutdown flag shared between accept loop and SSE readers.
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+/// Shared bridge, server config, write serialization, and worker counter handles.
+use std::sync::{Arc, Mutex};
 /// Listener accept thread handle joined cleanly on drop.
 use std::thread::{self, JoinHandle};
 /// Socket read/write timeouts and idle accept sleep duration.
@@ -120,6 +120,8 @@ struct WebServerState
     limiter: LoginRateLimiter,
     /// Shared shutdown signal observed by accept and SSE loops.
     stop: Arc<AtomicBool>,
+    /// Serializes `/api/config` and `/api/domains` disk mutations and live IPC reloads.
+    config_write_lock: Mutex<()>,
     /// Active short-request worker thread count.
     active_workers: AtomicUsize,
 }
@@ -279,7 +281,7 @@ fn handle_protected_route(
         }
         _ =>
         {
-            if !handle_ops_route(stream, req, &st.cfg, &st.ipc, &st.scan_job)
+            if !handle_ops_route(stream, req, &st.cfg, &st.ipc, &st.scan_job, &st.config_write_lock)
             {
                 let _ = write_error(stream, 404, "Not Found", "endpoint not found");
             }
@@ -420,6 +422,7 @@ pub fn start_web_server(cfg: WebConfig) -> Result<WebServerHandle, String>
         scan_job: Arc::clone(&scan_job),
         limiter: LoginRateLimiter::default(),
         stop: Arc::clone(&stop),
+        config_write_lock: Mutex::new(()),
         active_workers: AtomicUsize::new(0),
     });
     let shared_bg = Arc::clone(&shared);
