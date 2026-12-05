@@ -14,6 +14,8 @@ use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 use zapret_rs::telemetry::{PacketRecord, PacketVerdict};
 /// Mouse click/scroll router under test.
 use zapret_rs::tui::mouse::handle_mouse_event;
+/// Runner guard validating mutual exclusion between daemon lifecycle, scans, cycles, and speed checks.
+use zapret_rs::tui::runner::daemon_action_conflict;
 /// TUI state, modals, actions, and renderer under test.
 use zapret_rs::tui::{
     ActiveTab, AppAction, AppState, FinderField, PromptKind, PromptModal, draw_app,
@@ -398,4 +400,80 @@ fn detail_and_help_modals_scroll_and_hostlist_change_detection_works()
     assert!(state.refresh_autohostlist_if_changed());
     assert!(!state.refresh_autohostlist_if_changed());
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// Verifies header tab clicks clear active edit/detail modes identically to keyboard switching,
+/// `StartDaemon` conflict guard checks active `cycle`/`speed_job`, and Speed renders cached domains.
+#[test]
+fn header_click_resets_edit_modes_and_daemon_guard_blocks_busy_workers()
+{
+    let mut state = AppState::new(None, None, false);
+    state
+        .finder
+        .editing_text = true;
+    state
+        .inspector
+        .filter_editing = true;
+    state
+        .hostlist
+        .filter_editing = true;
+    state
+        .settings
+        .editing_option = true;
+    state
+        .settings
+        .capturing_rebind = true;
+
+    // Clicking Tab 4 (`4: Speed`) inside top header bar row 1 resets all active edit/capture flags.
+    let click_tab = |col: u16| MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: col,
+        row: 1,
+        modifiers: KeyModifiers::NONE,
+    };
+    handle_mouse_event(&mut state, click_tab(38), Rect::new(0, 0, 120, 32));
+    assert_eq!(state.tab, ActiveTab::Speed);
+    assert!(
+        !state
+            .finder
+            .editing_text
+    );
+    assert!(
+        !state
+            .inspector
+            .filter_editing
+    );
+    assert!(
+        !state
+            .hostlist
+            .filter_editing
+    );
+    assert!(
+        !state
+            .settings
+            .editing_option
+    );
+    assert!(
+        !state
+            .settings
+            .capturing_rebind
+    );
+
+    // Cached `hostlist_domains_summary` drives Tab 4 target rendering cleanly.
+    state.set_active_toml(
+        "[[profiles]]\nfilter_tcp = [\"443\"]\nhostlist_domains = [\"speed-cached.example\"]\n".to_owned(),
+    );
+    let speed_lines = render_lines(&state, 120, 32);
+    assert!(
+        speed_lines
+            .iter()
+            .any(|l| l.contains("speed-cached.example")),
+        "Tab 4 Speed preview must render cached hostlist domains"
+    );
+
+    // Conflict guard rejects active scan, active cycle, and active speed test.
+    assert!(daemon_action_conflict(true, false, false).is_some());
+    assert!(daemon_action_conflict(false, true, false).is_some());
+    assert!(daemon_action_conflict(false, false, true).is_some());
+    assert!(daemon_action_conflict(false, false, false).is_none());
 }

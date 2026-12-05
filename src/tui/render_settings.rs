@@ -9,8 +9,8 @@ use ratatui::{
     widgets::{Cell, List, ListItem, Paragraph, Row, Table},
 };
 
-/// Default keybinding baseline used to highlight customized keymaps cleanly.
-use crate::tui::keybind_schema::Keybinds;
+/// Cached default keybinding baseline used to highlight customized keymaps cleanly.
+use crate::tui::keybind_schema::default_keybinds;
 /// Selected column, setting row, and ordered keybinding entry descriptors on Tab 7.
 use crate::tui::settings_tab::{KEYBIND_ENTRIES, SettingRow, SettingsFocus};
 /// Shared TUI state rendered inside Tab 7.
@@ -82,10 +82,10 @@ pub(crate) fn draw_settings_tab(frame: &mut Frame, area: Rect, state: &AppState)
         {
             "Keybindings"
         };
-        let defaults = Keybinds::default();
+        let defaults = default_keybinds();
         let custom_count = KEYBIND_ENTRIES
             .iter()
-            .filter(|spec| (spec.get)(&state.keybinds) != (spec.get)(&defaults))
+            .filter(|spec| (spec.get)(&state.keybinds) != (spec.get)(defaults))
             .count();
         Line::from(Span::styled(
             format!(
@@ -343,7 +343,7 @@ fn draw_keybinds_column(frame: &mut Frame, area: Rect, state: &AppState)
         .focus
         == SettingsFocus::Keybinds;
     let border = if focused { t.accent_bright } else { t.frame };
-    let defaults = Keybinds::default();
+    let defaults = default_keybinds();
     let cap = usize::from(
         area.height
             .saturating_sub(3),
@@ -372,7 +372,7 @@ fn draw_keybinds_column(frame: &mut Frame, area: Rect, state: &AppState)
                     .settings
                     .keybind_sel;
             let cur = (spec.get)(&state.keybinds);
-            let def = (spec.get)(&defaults);
+            let def = (spec.get)(defaults);
             let is_custom = cur != def;
             let capturing = selected
                 && state

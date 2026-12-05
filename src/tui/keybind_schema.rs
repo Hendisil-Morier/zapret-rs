@@ -1,5 +1,8 @@
 //! Complete remappable keybinding table spanning global chrome, navigation, and all six tabs.
 
+/// Thread-safe one-shot initialization caching the parsed default [`Keybinds`] schema.
+use std::sync::OnceLock;
+
 /// Terminal key event type matched against configured directional bindings.
 use crossterm::event::KeyEvent;
 /// Serialization/deserialization helpers for partial `[keybinds.*]` overrides in `config.toml`.
@@ -364,4 +367,11 @@ keybind_section! {
         /// Resets the selected keybind or setting back to its built-in default.
         reset: reset = ["r", "Del"],
     }
+}
+
+/// Returns a lazily initialized baseline [`Keybinds`] instance avoiding per-frame allocations.
+pub(crate) fn default_keybinds() -> &'static Keybinds
+{
+    static DEFAULT_KEYBINDS: OnceLock<Keybinds> = OnceLock::new();
+    DEFAULT_KEYBINDS.get_or_init(Keybinds::default)
 }

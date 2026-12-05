@@ -153,21 +153,46 @@ fn initialize_tui_state(opts: TuiOptions) -> (AppState, bool, Option<PostCapsAct
     (state, from_reexec, pending_action)
 }
 
+/// Returns a conflict message when a background scan, restart cycle, or speed check blocks daemon actions.
+pub fn daemon_action_conflict(scan_busy: bool, cycle_busy: bool, speed_busy: bool) -> Option<&'static str>
+{
+    if scan_busy
+    {
+        return Some("Stop the active scan on Tab 1 first.");
+    }
+    if cycle_busy
+    {
+        return Some("Wait for the active daemon restart cycle to finish first.");
+    }
+    if speed_busy
+    {
+        return Some("Wait for or cancel the Tab 4 speed test first.");
+    }
+    None
+}
+
 /// Dispatches Tab 2 daemon lifecycle and Tab 4 speed-check [`AppAction`] commands.
 fn handle_daemon_or_speed_action(action: AppAction, state: &mut AppState, rt: &mut TuiSessionHandles)
 {
+    let scan_busy = rt
+        .active_scan
+        .is_some()
+        || rt
+            .pending_scan
+            .is_some();
+    let cycle_busy = rt
+        .cycle
+        .is_some();
+    let speed_busy = rt
+        .speed_job
+        .is_some();
     match action
     {
         AppAction::StartDaemon =>
         {
-            if rt
-                .active_scan
-                .is_some()
-                || rt
-                    .pending_scan
-                    .is_some()
+            if let Some(reason) = daemon_action_conflict(scan_busy, cycle_busy, speed_busy)
             {
-                state.status_banner = "Stop the active scan on Tab 1 first.".to_owned();
+                state.status_banner = reason.to_owned();
             }
             else if rt
                 .tab2_session
@@ -207,23 +232,9 @@ fn handle_daemon_or_speed_action(action: AppAction, state: &mut AppState, rt: &m
         AppAction::StopRemoteDaemon => execute_remote_stop(state, &mut rt.tab2_session),
         AppAction::RestartDaemon =>
         {
-            if rt
-                .active_scan
-                .is_some()
-                || rt
-                    .pending_scan
-                    .is_some()
+            if let Some(reason) = daemon_action_conflict(scan_busy, cycle_busy, speed_busy)
             {
-                state.status_banner = "Stop the active scan on Tab 1 first.".to_owned();
-            }
-            else if rt
-                .cycle
-                .is_some()
-                || rt
-                    .speed_job
-                    .is_some()
-            {
-                state.status_banner = "A daemon cycle is already in progress.".to_owned();
+                state.status_banner = reason.to_owned();
             }
             else
             {
@@ -232,23 +243,9 @@ fn handle_daemon_or_speed_action(action: AppAction, state: &mut AppState, rt: &m
         }
         AppAction::RunSpeedTest =>
         {
-            if rt
-                .active_scan
-                .is_some()
-                || rt
-                    .pending_scan
-                    .is_some()
+            if let Some(reason) = daemon_action_conflict(scan_busy, cycle_busy, speed_busy)
             {
-                state.status_banner = "Stop the active scan on Tab 1 first.".to_owned();
-            }
-            else if rt
-                .cycle
-                .is_some()
-                || rt
-                    .speed_job
-                    .is_some()
-            {
-                state.status_banner = "A speed check or restart is already running.".to_owned();
+                state.status_banner = reason.to_owned();
             }
             else
             {

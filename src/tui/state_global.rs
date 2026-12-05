@@ -140,14 +140,24 @@ impl AppState
         None
     }
 
-    /// Switches top-level tab, refreshing Tab 5/6 state and dismissing transient popups cleanly.
-    fn switch_tab(&mut self, tab: ActiveTab) -> AppAction
+    /// Switches top-level tab, refreshing Tab 5/6 state and clearing active edit/popup modes.
+    pub(crate) fn switch_tab(&mut self, tab: ActiveTab) -> AppAction
     {
         self.tab = tab;
         self.finder
             .result_detail_open = false;
+        self.finder
+            .editing_text = false;
         self.inspector
             .detail_open = false;
+        self.inspector
+            .filter_editing = false;
+        self.hostlist
+            .filter_editing = false;
+        self.settings
+            .editing_option = false;
+        self.settings
+            .capturing_rebind = false;
         if tab == ActiveTab::Status
         {
             self.refresh_status_checks();

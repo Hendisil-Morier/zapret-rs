@@ -350,10 +350,9 @@ fn wrap_line_rows(line: &Line<'_>, inner_w: usize) -> Vec<String>
     rows
 }
 
-/// Computes exact Tab 2 controller card height shared by renderer and mouse hit-testing.
-pub(crate) fn run_controller_height(state: &AppState, width: u16) -> u16
+/// Computes exact Tab 2 controller card height from pre-built header `ctrl_lines`.
+fn run_controller_height_from_lines(ctrl_lines: &[Line<'_>], width: u16) -> u16
 {
-    let ctrl_lines = run_controller_lines(state);
     let inner_w = usize::from(width.saturating_sub(2)).max(1);
     let ctrl_wrapped: usize = ctrl_lines
         .iter()
@@ -390,10 +389,10 @@ pub(crate) fn run_web_ui_row_at(state: &AppState, card_area: Rect, pos_y: u16) -
         .nth(web_idx)
 }
 
-/// Splits Tab 2 vertical body geometry into `[controller, gauge, inspector, log]`.
-pub(crate) fn split_run_tab_rows(state: &AppState, area: Rect) -> [Rect; 4]
+/// Splits Tab 2 vertical body geometry using pre-built `ctrl_lines`.
+fn split_run_tab_rows_with_lines(ctrl_lines: &[Line<'_>], area: Rect) -> [Rect; 4]
 {
-    let ctrl_h = run_controller_height(state, area.width);
+    let ctrl_h = run_controller_height_from_lines(ctrl_lines, area.width);
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -406,12 +405,19 @@ pub(crate) fn split_run_tab_rows(state: &AppState, area: Rect) -> [Rect; 4]
     [rows[0], rows[1], rows[2], rows[3]]
 }
 
+/// Splits Tab 2 vertical body geometry into `[controller, gauge, inspector, log]`.
+pub(crate) fn split_run_tab_rows(state: &AppState, area: Rect) -> [Rect; 4]
+{
+    let ctrl_lines = run_controller_lines(state);
+    split_run_tab_rows_with_lines(&ctrl_lines, area)
+}
+
 /// Renders Tab 2: active config summary, live packet telemetry cards, and daemon log.
 pub(super) fn draw_run_tab(frame: &mut Frame, area: Rect, state: &AppState)
 {
     let t = &state.theme;
     let ctrl_lines = run_controller_lines(state);
-    let rows = split_run_tab_rows(state, area);
+    let rows = split_run_tab_rows_with_lines(&ctrl_lines, area);
 
     let ctrl_border = match state
         .run

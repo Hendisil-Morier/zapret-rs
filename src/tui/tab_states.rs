@@ -241,6 +241,8 @@ pub struct ConfigTabState
     pub autohostlist_entries: Vec<String>,
     /// Excluded (blacklisted) domains configured via `hostlist_exclude` / `hostlist_exclude_domains`.
     pub exclude_entries: Vec<String>,
+    /// Cached comma-separated inline `hostlist_domains` extracted when `active_toml` updates.
+    pub hostlist_domains_summary: String,
 }
 
 /// Tab 5 operational diagnostics table state, DNS preset selector, and process privilege snapshot.

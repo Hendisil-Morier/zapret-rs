@@ -168,19 +168,7 @@ fn handle_header_click(state: &mut AppState, col: u16, header_area: Rect)
         let width = spec.hit_width(compact);
         if col >= x && col < x + width
         {
-            state.tab = spec.tab;
-            if spec.tab == ActiveTab::Status
-            {
-                state.refresh_status_checks();
-            }
-            else if spec.tab == ActiveTab::Hostlist
-            {
-                state.refresh_autohostlist();
-            }
-            state
-                .finder
-                .editing_text = false;
-            state.reset_hint();
+            state.switch_tab(spec.tab);
             return;
         }
         x = x.saturating_add(width + 1);

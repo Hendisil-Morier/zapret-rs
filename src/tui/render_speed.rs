@@ -12,9 +12,7 @@ use ratatui::{
 /// Timed `curl` sample type rendered in before/after columns.
 use crate::tools::SpeedSample;
 /// Before/after sample formatting and row delta helpers.
-use crate::tui::speed::{
-    Change, SpeedPhase, build_targets, compare, describe_sample, effective_speed_domains,
-};
+use crate::tui::speed::{Change, SpeedPhase, build_targets, compare, describe_sample};
 /// Mutable application state inspected for Tab 1 domains and Tab 4 results.
 use crate::tui::state::AppState;
 /// Shared bordered panel builder and `[key]` hint badge helper.
@@ -71,15 +69,23 @@ pub(crate) fn draw_speed_tab(frame: &mut Frame, area: Rect, state: &AppState)
         SpeedPhase::Done => t.ok,
         _ => t.warn,
     };
-    let eff_domains = effective_speed_domains(
-        &state
-            .finder
-            .domains_input,
+    let eff_domains: &str = if state
+        .finder
+        .domains_input
+        .trim()
+        .is_empty()
+    {
         &state
             .config
-            .active_toml,
-    );
-    let preview_targets = build_targets(&eff_domains);
+            .hostlist_domains_summary
+    }
+    else
+    {
+        &state
+            .finder
+            .domains_input
+    };
+    let preview_targets = build_targets(eff_domains);
     let source_hint = if state
         .finder
         .domains_input

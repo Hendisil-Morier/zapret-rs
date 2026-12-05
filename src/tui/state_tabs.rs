@@ -10,7 +10,8 @@ use crossterm::event::KeyEvent;
 use crate::config::AppConfig;
 /// `~/` path expansion and shared blacklist/autohostlist helpers.
 use crate::tools::{
-    configured_autohostlist_paths, expand_tilde, extract_exclude_domains, read_hostlist_lines,
+    configured_autohostlist_paths, expand_tilde, extract_exclude_domains, extract_hostlist_domains,
+    read_hostlist_lines,
 };
 
 /// Floating confirmation modal built when stopping an attached daemon (`S`).
@@ -398,6 +399,9 @@ impl AppState
                 .parsed_profiles
                 .clear();
             self.config
+                .hostlist_domains_summary
+                .clear();
+            self.config
                 .toml_error = None;
         }
         else
@@ -417,12 +421,17 @@ impl AppState
                         })
                         .collect();
                     self.config
+                        .hostlist_domains_summary = extract_hostlist_domains(&cfg).join(", ");
+                    self.config
                         .toml_error = None;
                 }
                 Err(err) =>
                 {
                     self.config
                         .parsed_profiles
+                        .clear();
+                    self.config
+                        .hostlist_domains_summary
                         .clear();
                     self.config
                         .toml_error = Some(err.to_string());
