@@ -15,6 +15,8 @@ use crate::timer::clock::boottime_ms;
 
 /// Minimum timer period allowed by `zapret2` in milliseconds.
 pub const MIN_TIMER_PERIOD_MS: u64 = 10;
+/// Default maximum concurrent registered timers before new insertions fail cleanly.
+pub const DEFAULT_MAX_TIMERS: usize = 4096;
 
 /// Read-only snapshot of timer metadata exposed to Lua `timer_info(name)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +58,8 @@ pub struct TimerPool
 {
     /// Registered timers keyed by unique string name.
     timers: BTreeMap<String, TimerEntry>,
+    /// Maximum allowed concurrent timers (`0` disables capacity clamping).
+    max_timers: usize,
     /// Mutation flag indicating timers were inserted, deleted, or replaced during execution.
     dirty: bool,
     /// Monotonically increasing sequence generator to distinguish recreated timer instances.
@@ -72,10 +76,22 @@ impl Default for TimerPool
 
 impl TimerPool
 {
-    /// Creates an empty timer pool with default sequence tracking.
+    /// Creates an empty timer pool bounded by [`DEFAULT_MAX_TIMERS`].
     pub fn new() -> Self
     {
-        Self { timers: BTreeMap::new(), dirty: false, next_seq: 1 }
+        Self::with_max_timers(DEFAULT_MAX_TIMERS)
+    }
+
+    /// Creates an empty timer pool capped at `max_timers` concurrent entries (`0` = unbounded).
+    pub fn with_max_timers(max_timers: usize) -> Self
+    {
+        Self { timers: BTreeMap::new(), max_timers, dirty: false, next_seq: 1 }
+    }
+
+    /// Returns the configured maximum active timer capacity (`0` = unbounded).
+    pub const fn max_timers(&self) -> usize
+    {
+        self.max_timers
     }
 
     /// Returns `true` if no timers are currently scheduled.
@@ -120,6 +136,17 @@ impl TimerPool
         if period_ms < MIN_TIMER_PERIOD_MS
         {
             return Err("invalid timer period. must be >=10 ms");
+        }
+        if !self
+            .timers
+            .contains_key(&name)
+            && self.max_timers > 0
+            && self
+                .timers
+                .len()
+                >= self.max_timers
+        {
+            return Err("timer pool capacity exceeded");
         }
 
         let seq = self.next_seq;

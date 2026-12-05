@@ -47,11 +47,15 @@ pub fn ctrack_pos_to_lua(lua: &Lua, pos: &CtrackPosition, ipproto: u8) -> mlua::
 /// `pos.server` and `pos.reverse` aliases `pos.client`; otherwise they alias `client` and `server`.
 pub fn ctrack_to_lua(
     lua: &Lua,
-    entry: &CtrackEntry,
+    entry: &mut CtrackEntry,
     tpos_override: Option<&CtrackPositions>,
     direct_is_server: bool,
 ) -> mlua::Result<Table>
 {
+    let state_tbl: Value = {
+        let state_key = entry.ensure_lua_state(lua)?;
+        lua.registry_value(state_key)?
+    };
     let tpos = tpos_override.unwrap_or(&entry.pos);
     let tbl = lua.create_table_with_capacity(0, 9)?;
 
@@ -78,11 +82,7 @@ pub fn ctrack_to_lua(
         }
     }
 
-    if let Some(key) = &entry.lua_state
-    {
-        let state_tbl: Value = lua.registry_value(key)?;
-        tbl.raw_set("lua_state", state_tbl)?;
-    }
+    tbl.raw_set("lua_state", state_tbl)?;
     tbl.raw_set("lua_in_cutoff", entry.lua_in_cutoff)?;
     tbl.raw_set("lua_out_cutoff", entry.lua_out_cutoff)?;
     tbl.raw_set(

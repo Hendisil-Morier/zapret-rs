@@ -2,8 +2,8 @@
 
 /// Single-threaded interior mutability for mutable per-flow state shared with `DesyncContextState`.
 use std::cell::RefCell;
-/// Hash map storing active connections keyed by client-to-server 5-tuple.
-use std::collections::HashMap;
+/// Hash map and second-chance clock ring storing active connections keyed by 5-tuple.
+use std::collections::{HashMap, VecDeque};
 /// Single-thread reference counting for passing tracked flow handles across actions and Lua `ctx`.
 use std::rc::Rc;
 
@@ -39,6 +39,8 @@ pub struct ConntrackPool
     budget: GlobalBufferBudget,
     /// Active connections keyed by normalized client-to-server 5-tuple [`ConnKey`].
     entries: HashMap<ConnKey, Rc<RefCell<CtrackEntry>>>,
+    /// Second-chance clock queue bounding capacity eviction to $O(1)$ amortized per insert.
+    clock: VecDeque<ConnKey>,
 }
 
 impl Default for ConntrackPool
@@ -61,6 +63,7 @@ impl ConntrackPool
             last_purge_sec: 0,
             budget: GlobalBufferBudget::new(DEFAULT_GLOBAL_REASM_BUDGET_BYTES),
             entries: HashMap::new(),
+            clock: VecDeque::new(),
         }
     }
 
@@ -116,40 +119,51 @@ impl ConntrackPool
             self.last_purge_sec = now_sec;
             self.purge_now(now_sec);
         }
+        let mut rotation_budget = self
+            .clock
+            .len()
+            .saturating_mul(2)
+            .saturating_add(1);
         while self
             .entries
             .len()
             >= self.max_entries
+            && rotation_budget > 0
         {
-            let oldest = self
-                .entries
-                .iter()
-                .filter_map(|(k, rc)| {
-                    rc.try_borrow()
-                        .ok()
-                        .map(|e| {
-                            (
-                                *k,
-                                (
-                                    e.pos
-                                        .t_last
-                                        .sec,
-                                    e.pos
-                                        .t_last
-                                        .nsec,
-                                ),
-                            )
-                        })
-                })
-                .min_by_key(|(_, ts)| *ts)
-                .map(|(k, _)| k);
-            let Some(evict_key) = oldest
+            rotation_budget -= 1;
+            let Some(cand) = self
+                .clock
+                .pop_front()
             else
             {
                 break;
             };
-            self.entries
-                .remove(&evict_key);
+            let keep = match self
+                .entries
+                .get(&cand)
+            {
+                None => continue,
+                Some(rc) => match rc.try_borrow_mut()
+                {
+                    Ok(mut entry) if entry.evict_recent =>
+                    {
+                        entry.evict_recent = false;
+                        true
+                    }
+                    Ok(_) => false,
+                    Err(_) => true,
+                },
+            };
+            if keep
+            {
+                self.clock
+                    .push_back(cand);
+            }
+            else
+            {
+                self.entries
+                    .remove(&cand);
+            }
         }
         if self
             .entries
@@ -182,6 +196,8 @@ impl ConntrackPool
     pub fn clear(&mut self)
     {
         self.entries
+            .clear();
+        self.clock
             .clear();
     }
 
@@ -287,6 +303,11 @@ impl ConntrackPool
                 };
                 idle < limit
             });
+        self.clock
+            .retain(|k| {
+                self.entries
+                    .contains_key(k)
+            });
         before.saturating_sub(
             self.entries
                 .len(),
@@ -323,11 +344,11 @@ impl ConntrackPool
             return Ok(None);
         };
 
-        let (entry_rc, b_reverse) = if let Some(hit) = self
+        let (entry_rc, b_reverse, was_hit) = if let Some(hit) = self
             .entries
             .get(&fwd_key)
         {
-            (Rc::clone(hit), false)
+            (Rc::clone(hit), false, true)
         }
         else
         {
@@ -336,7 +357,7 @@ impl ConntrackPool
                 .entries
                 .get(&rev_key)
             {
-                (Rc::clone(hit), true)
+                (Rc::clone(hit), true, true)
             }
             else if let Some(tcp) = &dis.tcp
             {
@@ -352,7 +373,9 @@ impl ConntrackPool
                     )?));
                     self.entries
                         .insert(key, Rc::clone(&created));
-                    (created, is_synack)
+                    self.clock
+                        .push_back(key);
+                    (created, is_synack, false)
                 }
                 else
                 {
@@ -371,7 +394,9 @@ impl ConntrackPool
                 )?));
                 self.entries
                     .insert(fwd_key, Rc::clone(&created));
-                (created, false)
+                self.clock
+                    .push_back(fwd_key);
+                (created, false, false)
             }
             else
             {
@@ -382,6 +407,10 @@ impl ConntrackPool
         {
             let mut entry = entry_rc.borrow_mut();
             Self::feed_packet(&mut entry, lua, b_reverse, dis, now)?;
+            if was_hit
+            {
+                entry.evict_recent = true;
+            }
         }
         Ok(Some((entry_rc, b_reverse)))
     }

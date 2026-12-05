@@ -230,22 +230,28 @@ fn lua_blocks_binary_bytecode_and_reclaims_expired_registry_slots()
         .expect("eval weak_probe");
     assert!(!timer_alive, "expired oneshot timer must release registry value");
 
-    // Verify `CtrackEntry::reinit` also releases old `lua_state` table references.
+    // Verify `CtrackEntry::reinit` also releases lazily-created `lua_state` table references.
     let mut entry = CtrackEntry::new(Some(rt.lua())).expect("ctrack entry");
-    if let Some(ref key) = entry.lua_state
-    {
-        let tbl: mlua::Table = rt
-            .lua()
-            .registry_value(key)
-            .expect("lua_state table");
-        let weak: mlua::Table = rt
-            .lua()
-            .globals()
-            .get("weak_probe")
-            .expect("weak_probe");
-        weak.set(2, tbl)
-            .expect("set weak_probe[2]");
-    }
+    assert!(
+        entry
+            .lua_state
+            .is_none(),
+        "lua_state must allocate lazily"
+    );
+    let lazy_key = entry
+        .ensure_lua_state(rt.lua())
+        .expect("lazy lua_state");
+    let tbl: mlua::Table = rt
+        .lua()
+        .registry_value(lazy_key)
+        .expect("lua_state table");
+    let weak: mlua::Table = rt
+        .lua()
+        .globals()
+        .get("weak_probe")
+        .expect("weak_probe");
+    weak.set(2, tbl)
+        .expect("set weak_probe[2]");
     entry
         .reinit(Some(rt.lua()))
         .expect("reinit must succeed");

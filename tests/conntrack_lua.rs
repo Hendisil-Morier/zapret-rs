@@ -317,6 +317,49 @@ fn lua_conntrack_feed_creates_and_propagates_ctrack_mid_profile()
     );
 }
 
+/// Verifies tracked entries skip `lua_state` allocation until Lua serialization and clock-evict past cap.
+#[test]
+fn conntrack_lazy_lua_state_and_bounded_clock_churn()
+{
+    use zapret_rs::conntrack::ConntrackPool;
+    use zapret_rs::lua::{LuaConfig, LuaRuntime};
+    use zapret_rs::timer::MonotonicTime;
+
+    let mut pool = ConntrackPool::default();
+    pool.set_max_entries(64);
+    let rt = LuaRuntime::new(LuaConfig::default()).expect("lua runtime");
+    let syn_raw = build_tcp4_pkt(false, 1000, 0, TH_SYN, 4096, vec![], &[], 64);
+    let syn_dis = dissect_packet(&syn_raw, true);
+    let (entry_rc, _) = pool
+        .feed(Some(rt.lua()), &syn_dis, MonotonicTime { sec: 10, nsec: 0 })
+        .expect("feed")
+        .expect("tracked");
+    assert!(
+        entry_rc
+            .borrow()
+            .lua_state
+            .is_none(),
+        "unserialized flows must not eagerly allocate lua_state tables"
+    );
+
+    // Churn 2,000 distinct 5-tuples across cap=64 without quadratic scan.
+    for idx in 0..2000u32
+    {
+        let mut p = dissect_packet(&syn_raw, true);
+        p.tcp
+            .as_mut()
+            .expect("tcp")
+            .s_port = 10_000 + (idx % 50_000) as u16;
+        p.ip.as_mut()
+            .expect("ip")
+            .src = [10, 1, ((idx >> 8) & 0xFF) as u8, (idx & 0xFF) as u8];
+        let _ = pool
+            .feed(Some(rt.lua()), &p, MonotonicTime { sec: 11 + i64::from(idx / 100), nsec: 0 })
+            .expect("churn feed");
+    }
+    assert_eq!(pool.len(), 64);
+}
+
 /// Verifies `conntrack_feed` XORs `server = true` into both its return boolean and `state.incoming`.
 #[test]
 fn lua_conntrack_feed_respects_server_direction_flag()

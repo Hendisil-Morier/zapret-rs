@@ -175,12 +175,12 @@ pub(super) fn execute_profile_run(
 /// Constructs the per-profile Lua `desync` table from `run` packet and conntrack state.
 fn build_profile_desync_table(lua: &mlua::Lua, run: &ProfileRunInput<'_>) -> Result<mlua::Table, String>
 {
-    let track_ref = run
+    let mut track_ref = run
         .ps
         .ctrack_replay
         .as_ref()
-        .map(|rc| rc.borrow());
-    let table_input = DesyncTableInput {
+        .map(|rc| rc.borrow_mut());
+    let mut table_input = DesyncTableInput {
         dis: run.dis,
         profile: run.profile,
         incoming: run.ps.incoming,
@@ -200,7 +200,7 @@ fn build_profile_desync_table(lua: &mlua::Lua, run: &ProfileRunInput<'_>) -> Res
             .ps
             .l7payload,
         l7proto: run.ps.l7proto,
-        track: track_ref.as_deref(),
+        track: track_ref.as_deref_mut(),
         tpos: run.replay.tpos,
         b_reverse: run
             .ps
@@ -217,5 +217,5 @@ fn build_profile_desync_table(lua: &mlua::Lua, run: &ProfileRunInput<'_>) -> Res
         reasm_data: run.reasm_data,
         decrypt_data: run.decrypt_data,
     };
-    build_desync_table(lua, &table_input).map_err(|e| format!("failed to build desync table: {e}"))
+    build_desync_table(lua, &mut table_input).map_err(|e| format!("failed to build desync table: {e}"))
 }

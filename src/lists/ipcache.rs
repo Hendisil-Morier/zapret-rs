@@ -1,7 +1,8 @@
 //! Rate-limited, TTL-expiring `(ip, iface)` cache for DNS hostnames and incoming TTLs.
 
-/// Hash map storing per-endpoint cached hostnames and observed hop limits.
-use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+/// Hash map and second-chance clock ring storing per-endpoint cached hostnames and hop limits.
+use std::collections::{HashMap, VecDeque};
 /// Fast slice hashing and equality for stack-inlined interface names.
 use std::hash::{Hash, Hasher};
 /// Unified IPv4/IPv6 key component (`ip4if` / `ip6if` in `pools.h`).
@@ -93,12 +94,24 @@ pub struct IpCacheEntry
     pub ttl: u8,
 }
 
+/// Internal cache slot wrapping [`IpCacheEntry`] with a second-chance eviction reference bit.
+#[derive(Debug, Clone)]
+struct IpCacheSlot
+{
+    /// Public cached metadata for `(addr, iface)`.
+    data: IpCacheEntry,
+    /// Cleared on clock sweep; set on cache hit without touching the clock queue.
+    recent: bool,
+}
+
 /// Time-expiring dual-stack IP cache keyed by `(IpAddr, iface)` (`ip_cache`).
 #[derive(Debug)]
 pub struct IpCache
 {
     /// Stored entries keyed by remote IP address and interface name (`""` for global hostname keys).
-    entries: HashMap<(IpAddr, IfaceKey), IpCacheEntry>,
+    entries: HashMap<(IpAddr, IfaceKey), IpCacheSlot>,
+    /// Second-chance clock queue bounding eviction work to $O(1)$ amortized per insert.
+    clock: VecDeque<(IpAddr, IfaceKey)>,
     /// Entry expiration lifetime in seconds (`0` disables expiration).
     lifetime_sec: i64,
     /// Maximum cached `(ip, iface)` entries retained concurrently (`0` disables cap).
@@ -124,6 +137,7 @@ impl IpCache
     {
         Self {
             entries: HashMap::new(),
+            clock: VecDeque::new(),
             lifetime_sec: lifetime_sec.max(0),
             max_entries: DEFAULT_IPCACHE_MAX_ENTRIES,
             cache_hostname,
@@ -174,6 +188,8 @@ impl IpCache
     {
         self.entries
             .clear();
+        self.clock
+            .clear();
     }
 
     /// Looks up an entry by `(addr, iface)` without refreshing its timestamp (`ipcacheFind`).
@@ -181,9 +197,46 @@ impl IpCache
     {
         self.entries
             .get(&(addr, IfaceKey::new(iface)))
+            .map(|slot| &slot.data)
     }
 
-    /// Inserts or refreshes `(addr, iface)`, purging expired items and evicting the oldest if full.
+    /// Evicts entries via second-chance clock sweep until below `max_entries`.
+    fn evict_clock_to_capacity(&mut self)
+    {
+        while self
+            .entries
+            .len()
+            >= self.max_entries
+        {
+            let Some(cand) = self
+                .clock
+                .pop_front()
+            else
+            {
+                break;
+            };
+            let Some(slot) = self
+                .entries
+                .get_mut(&cand)
+            else
+            {
+                continue;
+            };
+            if slot.recent
+            {
+                slot.recent = false;
+                self.clock
+                    .push_back(cand);
+            }
+            else
+            {
+                self.entries
+                    .remove(&cand);
+            }
+        }
+    }
+
+    /// Inserts or refreshes `(addr, iface)`, purging expired items and evicting via clock sweep if full.
     fn touch_inner(&mut self, addr: IpAddr, iface: &str, now_sec: i64) -> &mut IpCacheEntry
     {
         let key = (addr, IfaceKey::new(iface));
@@ -197,36 +250,43 @@ impl IpCache
                 .contains_key(&key)
         {
             self.purge_rate_limited(now_sec);
-            while self
-                .entries
-                .len()
-                >= self.max_entries
-            {
-                let oldest = self
-                    .entries
-                    .iter()
-                    .min_by_key(|(_, e)| e.last_sec)
-                    .map(|(k, _)| k.clone());
-                let Some(evict_key) = oldest
-                else
-                {
-                    break;
-                };
-                self.entries
-                    .remove(&evict_key);
-            }
+            self.evict_clock_to_capacity();
         }
-        let entry = self
+        match self
             .entries
             .entry(key)
-            .or_insert_with(|| IpCacheEntry {
-                last_sec: now_sec,
-                hostname: None,
-                hostname_is_ip: false,
-                ttl: 0,
-            });
-        entry.last_sec = now_sec;
-        entry
+        {
+            Entry::Occupied(occ) =>
+            {
+                let slot = occ.into_mut();
+                slot.data
+                    .last_sec = now_sec;
+                if !slot.recent
+                {
+                    slot.recent = true;
+                }
+                &mut slot.data
+            }
+            Entry::Vacant(vac) =>
+            {
+                self.clock
+                    .push_back(
+                        vac.key()
+                            .clone(),
+                    );
+                &mut vac
+                    .insert(IpCacheSlot {
+                        data: IpCacheEntry {
+                            last_sec: now_sec,
+                            hostname: None,
+                            hostname_is_ip: false,
+                            ttl: 0,
+                        },
+                        recent: false,
+                    })
+                    .data
+            }
+        }
     }
 
     /// Refreshes or inserts an entry for `(addr, iface)`, evicting the oldest entry if at capacity.
@@ -325,11 +385,17 @@ impl IpCache
         }
         let lifetime = self.lifetime_sec;
         self.entries
-            .retain(|_, entry| {
+            .retain(|_, slot| {
                 now_sec
-                    < entry
+                    < slot
+                        .data
                         .last_sec
                         .saturating_add(lifetime)
+            });
+        self.clock
+            .retain(|k| {
+                self.entries
+                    .contains_key(k)
             });
     }
 

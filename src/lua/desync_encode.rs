@@ -181,7 +181,7 @@ pub struct DesyncTableInput<'a>
     /// L7 protocol classification name (`desync.l7proto`).
     pub l7proto: L7Proto,
     /// Optional conntrack entry backing `desync.track`.
-    pub track: Option<&'a CtrackEntry>,
+    pub track: Option<&'a mut CtrackEntry>,
     /// Optional frozen position snapshot overriding `track.pos` during replay.
     pub tpos: Option<&'a CtrackPositions>,
     /// Logical reverse flag (`direct_is_server`) controlling `track.pos.direct`/`reverse` aliasing.
@@ -199,11 +199,13 @@ pub struct DesyncTableInput<'a>
 }
 
 /// Builds the base `desync` Lua table shared across all action invocations for one packet.
-pub fn build_desync_table(lua: &Lua, input: &DesyncTableInput<'_>) -> mlua::Result<Table>
+pub fn build_desync_table(lua: &Lua, input: &mut DesyncTableInput<'_>) -> mlua::Result<Table>
 {
     let tbl = lua.create_table_with_capacity(0, 18)?;
     tbl.raw_set("dis", dissect_to_lua(lua, input.dis)?)?;
-    match input.track
+    match input
+        .track
+        .as_deref_mut()
     {
         Some(entry) =>
         {
@@ -303,6 +305,7 @@ pub fn build_desync_table(lua: &Lua, input: &DesyncTableInput<'_>) -> mlua::Resu
             .or_else(|| {
                 input
                     .track
+                    .as_deref()
                     .map(|e| &e.pos)
             });
         let mss = match positions

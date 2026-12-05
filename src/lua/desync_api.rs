@@ -367,8 +367,8 @@ fn register_conntrack_feed(
 
             let incoming = b_reverse ^ server;
             let track_tbl = {
-                let entry = entry_rc.borrow();
-                ctrack_to_lua(lua, &entry, None, incoming)?
+                let mut entry = entry_rc.borrow_mut();
+                ctrack_to_lua(lua, &mut entry, None, incoming)?
             };
             {
                 let mut state = ctx_state.borrow_mut();

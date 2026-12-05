@@ -488,3 +488,62 @@ fn periodic_lua_gc_execution()
     // do_gc with interval (1000ms) elapsed triggers garbage collection.
     runtime.do_gc(1500);
 }
+
+/// Verifies `TimerPool` rejects new timer names once `max_timers` is reached while allowing updates.
+#[test]
+fn timer_pool_enforces_max_timers_capacity()
+{
+    let runtime = make_test_runtime();
+    let lua = runtime.lua();
+    let mut bounded = TimerPool::with_max_timers(2);
+    assert_eq!(bounded.max_timers(), 2);
+
+    let f1 = lua
+        .create_registry_value(
+            lua.create_function(|_, ()| Ok(()))
+                .expect("fn"),
+        )
+        .expect("reg");
+    let f2 = lua
+        .create_registry_value(
+            lua.create_function(|_, ()| Ok(()))
+                .expect("fn"),
+        )
+        .expect("reg");
+    let f_upd = lua
+        .create_registry_value(
+            lua.create_function(|_, ()| Ok(()))
+                .expect("fn"),
+        )
+        .expect("reg");
+    let f3 = lua
+        .create_registry_value(
+            lua.create_function(|_, ()| Ok(()))
+                .expect("fn"),
+        )
+        .expect("reg");
+
+    assert!(
+        bounded
+            .set("t1".to_owned(), f1, 100, false, None, 0)
+            .is_ok()
+    );
+    assert!(
+        bounded
+            .set("t2".to_owned(), f2, 100, false, None, 0)
+            .is_ok()
+    );
+    // Overwriting an existing timer name stays allowed at capacity.
+    assert!(
+        bounded
+            .set("t1".to_owned(), f_upd, 200, false, None, 0)
+            .is_ok()
+    );
+    // Inserting a distinct timer beyond max_timers fails cleanly.
+    assert!(
+        bounded
+            .set("t3".to_owned(), f3, 100, false, None, 0)
+            .is_err()
+    );
+    assert_eq!(bounded.len(), 2);
+}

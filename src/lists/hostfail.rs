@@ -1,7 +1,7 @@
 //! Bounded per-profile autohostlist failure tracking pool (`hostfail_pool` in `pools.c`).
 
-/// Map storing active per-hostname failure counters keyed by sanitized lowercase host.
-use std::collections::HashMap;
+/// Map and FIFO deque tracking per-hostname failure counters and insertion order.
+use std::collections::{HashMap, VecDeque};
 /// IP literal parser used to exclude bare IP addresses from parent-domain collapsing.
 use std::net::IpAddr;
 
@@ -99,6 +99,8 @@ pub struct HostFailPool
     entries: HashMap<String, HostFailEntry>,
     /// Active sibling-domain failure sets keyed by safe parent domain.
     siblings: HashMap<String, SiblingFailEntry>,
+    /// FIFO insertion order of failure keys enabling $O(1)$ amortized capacity eviction.
+    order: VecDeque<String>,
     /// Boottime second of the previous purge sweep (`purge_prev`).
     last_purge_sec: i64,
     /// Maximum tracked entries retained before purging and evicting the oldest record.
@@ -127,6 +129,7 @@ impl HostFailPool
         Self {
             entries: HashMap::new(),
             siblings: HashMap::new(),
+            order: VecDeque::new(),
             last_purge_sec: i64::MIN,
             max_entries: max_entries.max(1),
         }
@@ -227,16 +230,9 @@ impl HostFailPool
                 .len()
                 >= self.max_entries
             {
-                let oldest = self
-                    .entries
-                    .iter()
-                    .min_by(|(ka, va), (kb, vb)| {
-                        va.expire_sec
-                            .cmp(&vb.expire_sec)
-                            .then_with(|| ka.cmp(kb))
-                    })
-                    .map(|(k, _)| k.clone());
-                let Some(evict_key) = oldest
+                let Some(evict_key) = self
+                    .order
+                    .pop_front()
                 else
                 {
                     break;
@@ -258,6 +254,8 @@ impl HostFailPool
         }
         else
         {
+            self.order
+                .push_back(clean.clone());
             self.entries
                 .insert(clean, HostFailEntry { counter: 1, expire_sec, last_fail_sec: now_sec });
             1
@@ -341,6 +339,11 @@ impl HostFailPool
     {
         self.entries
             .retain(|_, entry| now_sec < entry.expire_sec);
+        self.order
+            .retain(|k| {
+                self.entries
+                    .contains_key(k)
+            });
         self.siblings
             .retain(|_, entry| now_sec < entry.expire_sec);
     }

@@ -26,6 +26,9 @@ end
 -- per-host storage
 -- arg: key - a string - table name inside autostate table. to allow multiple orchestrator instances to use single host storage
 -- arg: hostkey - hostkey generator function name
+local MAX_AUTOSTATE_HOSTS = 4096
+local autostate_rings = {}
+
 function automate_host_record(desync)
 	local hostkey, hkf, askey
 
@@ -47,14 +50,35 @@ function automate_host_record(desync)
 	DLOG("automate: host record key 'autostate."..askey.."."..hostkey.."'")
 	if not autostate then
 		autostate = {}
+		autostate_rings = {}
 	end
 	if not autostate[askey] then
 		autostate[askey] = {}
+		autostate_rings[askey] = { head = 1, tail = 0, count = 0 }
 	end
-	if not autostate[askey][hostkey] then
-		autostate[askey][hostkey] = {}
+	local bucket = autostate[askey]
+	if not bucket[hostkey] then
+		local q = autostate_rings[askey]
+		if not q then
+			q = { head = 1, tail = 0, count = 0 }
+			autostate_rings[askey] = q
+		end
+		local limit = tonumber(desync.arg.max_hosts) or MAX_AUTOSTATE_HOSTS
+		while limit > 0 and q.count >= limit and q.head <= q.tail do
+			local old = q[q.head]
+			q[q.head] = nil
+			q.head = q.head + 1
+			if old ~= nil and bucket[old] ~= nil then
+				bucket[old] = nil
+				q.count = q.count - 1
+			end
+		end
+		q.tail = q.tail + 1
+		q[q.tail] = hostkey
+		q.count = q.count + 1
+		bucket[hostkey] = {}
 	end
-	return autostate[askey][hostkey]
+	return bucket[hostkey]
 end
 -- per-connection storage
 function automate_conn_record(desync)

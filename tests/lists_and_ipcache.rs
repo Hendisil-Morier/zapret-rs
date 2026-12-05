@@ -555,3 +555,24 @@ fn autohostlist_fail_pool_append_and_tcp_udp_triggers()
         AutoHostlistAction::ResetOnSuccess
     );
 }
+
+/// Verifies `IpCache` clock eviction and `HostFailPool` FIFO eviction preserve capacities under churn.
+#[test]
+fn ipcache_and_hostfail_churn_preserve_bounds_in_o1()
+{
+    let mut cache = IpCache::new(60, true);
+    cache.set_max_entries(64);
+    for idx in 0..2000u32
+    {
+        let ip = IpAddr::V4(Ipv4Addr::new(10, ((idx >> 8) & 0xFF) as u8, (idx & 0xFF) as u8, 1));
+        cache.put_hostname(ip, "h.example", false, 100 + i64::from(idx / 64));
+    }
+    assert_eq!(cache.len(), 64);
+
+    let mut fail_pool = HostFailPool::with_max_entries(64);
+    for idx in 0..2000u32
+    {
+        fail_pool.record_failure(&format!("host-{idx}.example"), 60, 100 + i64::from(idx / 64));
+    }
+    assert_eq!(fail_pool.len(), 64);
+}

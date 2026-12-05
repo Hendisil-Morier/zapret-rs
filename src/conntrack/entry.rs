@@ -106,8 +106,10 @@ pub struct CtrackEntry
     pub hostname_is_ip: bool,
     /// True when autohostlist failure monitoring is active for this connection.
     pub hostname_ah_check: bool,
-    /// Registry key holding the persistent per-connection `desync.track.lua_state` Lua table.
+    /// Registry key holding the lazily allocated per-connection `desync.track.lua_state` table.
     pub lua_state: Option<RegistryKey>,
+    /// Second-chance clock eviction bit cleared on capacity sweeps and set on existing-flow hits.
+    pub(crate) evict_recent: bool,
     /// Per-instance cutoff state keyed by `(func_instance, profile_n) -> (out_cutoff, in_cutoff)`.
     pub instance_cutoffs: HashMap<String, HashMap<u32, (bool, bool)>>,
     /// Client payload type currently buffered in [`Self::reasm_client`].
@@ -133,13 +135,10 @@ impl CtrackEntry
     }
 
     /// Creates a fresh tracking entry bound to the owning pool's shared [`GlobalBufferBudget`].
-    pub fn with_budget(lua: Option<&Lua>, budget: GlobalBufferBudget) -> mlua::Result<Self>
+    ///
+    /// Leaves [`Self::lua_state`] unallocated (`None`) until Lua serialization touches this flow.
+    pub fn with_budget(_lua: Option<&Lua>, budget: GlobalBufferBudget) -> mlua::Result<Self>
     {
-        let lua_state = match lua
-        {
-            Some(l) => Some(l.create_registry_value(l.create_table()?)?),
-            None => None,
-        };
         Ok(Self {
             check_done: false,
             check_result: false,
@@ -159,7 +158,8 @@ impl CtrackEntry
             hostname: None,
             hostname_is_ip: false,
             hostname_ah_check: false,
-            lua_state,
+            lua_state: None,
+            evict_recent: false,
             instance_cutoffs: HashMap::new(),
             reasm_client_payload: L7Payload::Unknown,
             reasm_client: StreamReassembler::default(),
@@ -168,6 +168,20 @@ impl CtrackEntry
             reasm_reserved: 0,
             delayed_reserved: 0,
         })
+    }
+
+    /// Lazily allocates and returns the Lua registry handle backing `desync.track.lua_state`.
+    pub fn ensure_lua_state(&mut self, lua: &Lua) -> mlua::Result<&RegistryKey>
+    {
+        if self
+            .lua_state
+            .is_none()
+        {
+            self.lua_state = Some(lua.create_registry_value(lua.create_table()?)?);
+        }
+        self.lua_state
+            .as_ref()
+            .ok_or_else(|| mlua::Error::external("lua_state allocation missing"))
     }
 
     /// Re-initializes all state (used when a new `SYN` or mismatched `SYN-ACK` reuses a 5-tuple).
