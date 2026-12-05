@@ -515,3 +515,63 @@ args = { strategy = "2" }
         .expect("strat_log");
     assert_eq!(log, vec!["1", "1", "2"]);
 }
+
+/// Verifies multi-segment ClientHello replay under `tls_rec_split` transmits split records once and drops piece 2.
+#[test]
+fn tls_rec_split_drops_multi_segment_replayed_client_hello()
+{
+    let toml = r#"
+lua_init = ["zapret-lib.lua", "zapret-antidpi.lua"]
+[[profiles]]
+filter_tcp = ["443"]
+filter_l7 = ["unknown", "tls"]
+[[profiles.actions]]
+func = "tls_rec_split"
+in_range = "-s1"
+out_range = "a"
+args = { pos = "midsld" }
+"#;
+    let (eng, cap) = engine_with_capture(toml);
+    let ch = include_bytes!("fixtures/fake/tls_clienthello_www_google_com.bin");
+    let mid = 40;
+    let (seg1, seg2) = ch.split_at(mid);
+    run_rec_split_handshake(&eng, 51003);
+
+    // Segment 1 of split ClientHello is queued in TCP reassembly and held (`Decision::Drop`).
+    let pkt1 = build_cli_tcp4(51003, 443, 1001, 2001, TH_ACK | TH_PUSH, seg1);
+    assert_eq!(eng.process_packet(&out_pkt(3, &pkt1)), Decision::Drop);
+    assert!(
+        cap.borrow()
+            .packets
+            .is_empty()
+    );
+
+    // Segment 2 completes reassembly: piece 1 sends split records at seq=996 and piece 2 must be dropped (not leaked).
+    let pkt2 = build_cli_tcp4(51003, 443, 1001 + mid as u32, 2001, TH_ACK | TH_PUSH, seg2);
+    assert_eq!(eng.process_packet(&out_pkt(4, &pkt2)), Decision::Drop);
+
+    let pkts = &cap
+        .borrow()
+        .packets;
+    assert_eq!(pkts.len(), 1, "segment 2 must be dropped instead of re-emitted: got {}", pkts.len());
+    let wire_dis = dissect_packet(&pkts[0].data, false);
+    let tcp = wire_dis
+        .tcp
+        .expect("tcp");
+    let payload = wire_dis
+        .payload
+        .expect("payload");
+    assert_eq!(tcp.seq, 996);
+    assert_split_tls_records(&payload, ch);
+
+    // Subsequent application packet passes unmodified after instance cutoff on `replay_piece_last`.
+    let next_pkt = build_cli_tcp4(
+        51003,
+        443,
+        1001 + ch.len() as u32,
+        2001,
+        TH_ACK | TH_PUSH,
+        b"\x17\x03\x03\x00\x05hello",
+    );
+    assert_eq!(eng.process_packet(&out_pkt(5, &next_pkt)), Decision::Pass);
+}

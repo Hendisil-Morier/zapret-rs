@@ -1328,20 +1328,27 @@ function tls_rec_split(ctx, desync)
 					return VERDICT_PASS
 				end
 				replay_drop_set(desync)
-				if not desync.replay then
+				if not desync.replay or desync.replay_piece_last then
+					replay_drop_set(desync, false)
 					instance_cutoff_shim(ctx, desync)
 				end
 			else
-				DLOG("tls_rec_split: dropping replay piece")
-			end
-			if desync.replay and desync.replay_piece_last then
-				instance_cutoff_shim(ctx, desync)
-			end
-			if replay_drop(desync) then
-				return desync.arg.nodrop and VERDICT_PASS or VERDICT_DROP
+				if desync.replay and desync.replay_piece_last then
+					instance_cutoff_shim(ctx, desync)
+				end
+				if replay_drop(desync) then
+					DLOG("tls_rec_split: dropping replay piece")
+				end
 			end
 			return desync.arg.nodrop and VERDICT_PASS or VERDICT_DROP
 		else
+			if replay_drop(desync) then
+				DLOG("tls_rec_split: dropping replay piece")
+				if desync.replay_piece_last then
+					instance_cutoff_shim(ctx, desync)
+				end
+				return desync.arg.nodrop and VERDICT_PASS or VERDICT_DROP
+			end
 			instance_cutoff_shim(ctx, desync)
 		end
 	else
