@@ -22,6 +22,8 @@ pub mod reconstruct;
 pub mod types;
 /// Wire-level header bounds validators and destination extraction.
 pub mod validate;
+/// Zero-copy borrowed packet views for allocation-free packet inspection.
+pub mod view;
 
 /// Re-exported protocol constants for convenient crate-wide access.
 pub use constants::*;
@@ -50,4 +52,9 @@ pub use types::{
 pub use validate::{
     check_icmp_header, check_ipv4_header, check_ipv4_payload, check_ipv6_header, check_ipv6_payload,
     check_tcp_header, check_udp_header, check_udp_payload, extract_dst,
+};
+/// Re-exported zero-copy packet view parser and types.
+pub use view::{
+    DissectedPacketView, Ipv4HeaderView, Ipv6HeaderView, TcpHeaderView, dissect_packet_view,
+    extract_raw_tcp_scale_mss,
 };

@@ -31,8 +31,8 @@ use crate::intercepter::{Decision, QueuedPacket};
 use crate::lists::IpCache;
 /// Lua runtime, configuration, and engine error enum.
 use crate::lua::{LuaConfig, LuaEngineError, LuaRuntime};
-/// Dissected packet view and L3/L4 wire parser.
-use crate::packet::{DissectedPacket, dissect_packet};
+/// Zero-copy packet view and L3/L4 wire parser.
+use crate::packet::{DissectedPacketView, dissect_packet_view};
 /// Abstract packet sender trait.
 use crate::rawsend::PacketSender;
 /// Real Linux raw socket packet sender implementation.
@@ -283,7 +283,7 @@ impl DesyncEngine
         now: MonotonicTime,
     ) -> Decision
     {
-        let dis = dissect_packet(pkt.payload, false);
+        let dis = dissect_packet_view(pkt.payload, false);
         if dis
             .ip
             .is_some()
@@ -322,7 +322,7 @@ impl DesyncEngine
         &self,
         replay: &ReplayContext<'_>,
         pkt: &QueuedPacket<'_>,
-        dis: &DissectedPacket,
+        dis: &DissectedPacketView<'_>,
         ps: &PlayState,
         reasm_data: Option<&[u8]>,
         decrypt_data: Option<&[u8]>,

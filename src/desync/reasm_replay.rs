@@ -21,8 +21,8 @@ use crate::desync::verdict::extract_endpoint_ip;
 use crate::intercepter::{Decision, QueuedPacket};
 /// IP protocol constant distinguishing TCP sequence tracking from UDP length offsets.
 use crate::packet::constants::IPPROTO_TCP;
-/// Wire packet parser used to determine destination IPs for flushed raw packets.
-use crate::packet::dissect_packet;
+/// Zero-copy wire packet parser used to extract destination IPs for flushed raw packets.
+use crate::packet::dissect_packet_view;
 /// Abstract raw socket transmitter used for both delayed flushes and modified replays.
 use crate::rawsend::PacketSender;
 /// Monotonic boottime clock stamped once per replayed packet batch.
@@ -38,7 +38,7 @@ pub(crate) fn send_delayed_queue(
     let mut tx = sender.borrow_mut();
     for pkt in delayed
     {
-        let dis = dissect_packet(&pkt.raw, false);
+        let dis = dissect_packet_view(&pkt.raw, false);
         let Some(dst) = extract_endpoint_ip(&dis, false)
         else
         {
@@ -271,7 +271,7 @@ pub(crate) fn replay_delayed_queue<F>(
             }
         }
 
-        let dis = dissect_packet(&pkt.raw, false);
+        let dis = dissect_packet_view(&pkt.raw, false);
         let decision = play_one(idx, count, offset, &pkt);
         if let Some(dst) = extract_endpoint_ip(&dis, false)
         {
@@ -307,8 +307,7 @@ pub(crate) fn replay_delayed_queue<F>(
         {
             let payload_len = dis
                 .payload
-                .as_ref()
-                .map_or(0, Vec::len);
+                .len();
             offset = offset.saturating_add(payload_len);
         }
     }

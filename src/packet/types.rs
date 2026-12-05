@@ -113,7 +113,7 @@ pub struct Ipv6Header
 }
 
 /// Parsed fields from an 8-byte UDP header, matching `zapret2`'s Lua `dis.udp` table.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UdpHeader
 {
     /// Sender UDP port (`uh_sport`).
@@ -127,7 +127,7 @@ pub struct UdpHeader
 }
 
 /// Unified 8-byte ICMPv4/ICMPv6 header matching `zapret2`'s `struct icmp46` and Lua `dis.icmp`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IcmpHeader
 {
     /// ICMP message type (`icmp_type`).

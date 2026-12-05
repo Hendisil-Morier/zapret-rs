@@ -19,11 +19,11 @@ use crate::desync::profile_state::{FullMatchInput, find_matching_profile};
 use crate::desync::verdict::{extract_endpoint_ip, is_icmp_error_with_attached_ip};
 /// Intercepted packet metadata and kernel verdict decision variants.
 use crate::intercepter::{Decision, QueuedPacket};
-/// Partial wire packet dissector used for attached inner packets inside ICMP errors.
-use crate::packet::{DissectedPacket, dissect_packet};
+/// Borrowed zero-copy packet dissector used for ICMP and inner attached error payloads.
+use crate::packet::{DissectedPacketView, dissect_packet_view};
 
 /// Resolves cached `(hostname, is_ip)` from dst or src endpoint in `ipcache` when flow host is absent.
-fn lookup_dual_ipcache_host(engine: &DesyncEngine, dis: &DissectedPacket) -> Option<(String, bool)>
+fn lookup_dual_ipcache_host(engine: &DesyncEngine, dis: &DissectedPacketView<'_>) -> Option<(String, bool)>
 {
     let cache = engine
         .ipcache
@@ -96,7 +96,7 @@ struct InheritedIcmpFlow
 fn resolve_icmp_flow(
     engine: &DesyncEngine,
     pkt: &QueuedPacket<'_>,
-    dis: &DissectedPacket,
+    dis: &DissectedPacketView<'_>,
     icmp_type: u8,
 ) -> InheritedIcmpFlow
 {
@@ -116,11 +116,11 @@ fn resolve_icmp_flow(
         ctrack_check: None,
     };
     if is_icmp_error_with_attached_ip(dis, icmp_type)
-        && let Some(attached) = dis
+        && !dis
             .payload
-            .as_deref()
+            .is_empty()
     {
-        let inner = dissect_packet(attached, true);
+        let inner = dissect_packet_view(dis.payload, true);
         if inner
             .ip
             .is_some()
@@ -142,7 +142,7 @@ fn resolve_icmp_flow(
                 .runtime()
                 .conntrack()
                 .borrow()
-                .double_search(&inner)
+                .double_search_view(&inner)
             {
                 out.b_reverse = !rev;
                 let entry = entry_rc.borrow();
@@ -165,7 +165,7 @@ fn resolve_icmp_flow(
 pub(crate) fn process_icmp_packet(
     engine: &DesyncEngine,
     pkt: &QueuedPacket<'_>,
-    dis: &DissectedPacket,
+    dis: &DissectedPacketView<'_>,
 ) -> Decision
 {
     if dis
@@ -177,7 +177,7 @@ pub(crate) fn process_icmp_packet(
     {
         return Decision::Pass;
     }
-    let Some(icmp) = &dis.icmp
+    let Some(icmp) = dis.icmp
     else
     {
         return Decision::Pass;
@@ -266,11 +266,9 @@ pub(crate) fn process_icmp_packet(
 
     let target_ip4 = dis
         .ip
-        .as_ref()
         .map(|ip| if incoming { ip.src } else { ip.dst });
     let target_ip6 = dis
         .ip6
-        .as_ref()
         .map(|ip6| if incoming { ip6.src } else { ip6.dst });
     let ps = PlayState {
         profile_idx: Some(idx),
@@ -298,7 +296,7 @@ pub(crate) fn process_icmp_packet(
 pub(crate) fn process_raw_ip_packet(
     engine: &DesyncEngine,
     pkt: &QueuedPacket<'_>,
-    dis: &DissectedPacket,
+    dis: &DissectedPacketView<'_>,
 ) -> Decision
 {
     if dis
@@ -357,11 +355,9 @@ pub(crate) fn process_raw_ip_packet(
             .is_some_and(|s| !s.is_empty());
     let target_ip4 = dis
         .ip
-        .as_ref()
         .map(|ip| if b_reverse { ip.src } else { ip.dst });
     let target_ip6 = dis
         .ip6
-        .as_ref()
         .map(|ip6| if b_reverse { ip6.src } else { ip6.dst });
     let ps = PlayState {
         profile_idx: Some(idx),

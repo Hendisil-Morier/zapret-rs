@@ -25,7 +25,9 @@ use crate::packet::constants::{
     VERDICT_MASK, VERDICT_MASK_VALID_LUA, VERDICT_MODIFY, VERDICT_PASS, VERDICT_PRESERVE_NEXT,
 };
 /// Wire packet dissection, reconstruction options, and wire serializer.
-use crate::packet::{DissectedPacket, ReconstructOptions, dissect_packet, reconstruct_packet};
+use crate::packet::{
+    DissectedPacket, DissectedPacketView, ReconstructOptions, dissect_packet, reconstruct_packet,
+};
 
 /// Combines two `zapret2` Lua verdicts (`DROP` > `MODIFY` > `PASS`), propagating `VERDICT_PRESERVE_NEXT`.
 pub const fn aggregate_verdict(v1: u8, v2: u8) -> u8
@@ -50,18 +52,14 @@ pub const fn aggregate_verdict(v1: u8, v2: u8) -> u8
     (v1 & !VERDICT_MASK) | action | (v2 & VERDICT_PRESERVE_NEXT)
 }
 
-/// Returns `true` if `icmp_type` is an ICMPv4 or ICMPv6 error carrying an embedded IP packet.
-pub(crate) fn is_icmp_error_with_attached_ip(dis: &DissectedPacket, icmp_type: u8) -> bool
+/// Shared helper classifying ICMP error messages that embed an offending inner IP datagram.
+const fn is_icmp_error_type(is_v4: bool, is_v6: bool, icmp_type: u8) -> bool
 {
-    if dis
-        .ip
-        .is_some()
+    if is_v4
     {
         matches!(icmp_type, ICMP_DEST_UNREACH | ICMP_TIME_EXCEEDED | ICMP_PARAMETERPROB | ICMP_REDIRECT)
     }
-    else if dis
-        .ip6
-        .is_some()
+    else if is_v6
     {
         matches!(icmp_type, ICMP6_DST_UNREACH | ICMP6_PACKET_TOO_BIG | ICMP6_TIME_EXCEEDED | ICMP6_PARAM_PROB)
     }
@@ -69,6 +67,18 @@ pub(crate) fn is_icmp_error_with_attached_ip(dis: &DissectedPacket, icmp_type: u
     {
         false
     }
+}
+
+/// Returns `true` if `icmp_type` is an ICMPv4 or ICMPv6 error carrying an embedded IP packet.
+pub(crate) fn is_icmp_error_with_attached_ip(dis: &DissectedPacketView<'_>, icmp_type: u8) -> bool
+{
+    is_icmp_error_type(
+        dis.ip
+            .is_some(),
+        dis.ip6
+            .is_some(),
+        icmp_type,
+    )
 }
 
 /// Assigns baseline [`L7Payload`] tags (`empty`, `unknown`, `ipv4`, `ipv6`, `icmp`).
@@ -95,10 +105,15 @@ pub fn classify_baseline_payload(dis: &DissectedPacket) -> L7Payload
     }
     else if let Some(icmp) = &dis.icmp
     {
-        if is_icmp_error_with_attached_ip(dis, icmp.icmp_type)
-            && let Some(attached) = dis
-                .payload
-                .as_deref()
+        if is_icmp_error_type(
+            dis.ip
+                .is_some(),
+            dis.ip6
+                .is_some(),
+            icmp.icmp_type,
+        ) && let Some(attached) = dis
+            .payload
+            .as_deref()
         {
             let inner = dissect_packet(attached, true);
             if inner
@@ -234,16 +249,15 @@ pub(crate) fn extract_pos_for_side(
 }
 
 /// Extracts either source (`from_src = true`) or destination (`from_src = false`) IP from `dis`.
-pub(crate) fn extract_endpoint_ip(dis: &DissectedPacket, from_src: bool) -> Option<IpAddr>
+pub(crate) fn extract_endpoint_ip(dis: &DissectedPacketView<'_>, from_src: bool) -> Option<IpAddr>
 {
-    if let Some(ip) = &dis.ip
+    if let Some(ip) = dis.ip
     {
         Some(IpAddr::V4(Ipv4Addr::from(if from_src { ip.src } else { ip.dst })))
     }
     else
     {
         dis.ip6
-            .as_ref()
             .map(|ip6| IpAddr::V6(Ipv6Addr::from(if from_src { ip6.src } else { ip6.dst })))
     }
 }
@@ -256,7 +270,7 @@ pub(crate) fn extract_endpoint_ip(dis: &DissectedPacket, from_src: bool) -> Opti
 pub(crate) fn ct_new_postnat_fix(
     ctrack: Option<&Rc<RefCell<CtrackEntry>>>,
     server: bool,
-    dis: &DissectedPacket,
+    dis: &DissectedPacketView<'_>,
     raw_pkt: &[u8],
 ) -> Decision
 {
@@ -281,7 +295,6 @@ pub(crate) fn ct_new_postnat_fix(
     let stateless_syn = ctrack.is_none()
         && dis
             .tcp
-            .as_ref()
             .is_some_and(|tcp| is_tcp_syn(tcp.flags) || is_tcp_synack(tcp.flags));
 
     if !(first_tracked || stateless_syn)
@@ -311,14 +324,14 @@ pub(crate) fn ct_new_postnat_fix(
     Decision::Drop
 }
 
-/// Reads IPv4 `ttl` or IPv6 `hop_limit` from a dissected packet (`ttl46` in `darkmagic.c`).
-pub(crate) fn extract_l3_ttl(dis: &DissectedPacket) -> u8
+/// Reads IPv4 `ttl` or IPv6 `hop_limit` from a dissected packet view (`ttl46` in `darkmagic.c`).
+pub(crate) fn extract_l3_ttl(dis: &DissectedPacketView<'_>) -> u8
 {
-    if let Some(ip) = &dis.ip
+    if let Some(ip) = dis.ip
     {
         ip.ttl
     }
-    else if let Some(ip6) = &dis.ip6
+    else if let Some(ip6) = dis.ip6
     {
         ip6.hop_limit
     }

@@ -23,8 +23,8 @@ use crate::desync::rediscovery::dp_rediscovery;
 use crate::desync::verdict::ct_new_postnat_fix;
 /// Intercepted packet container and kernel NFQUEUE decision variants.
 use crate::intercepter::{Decision, QueuedPacket};
-/// Dissected L3/L4 packet view.
-use crate::packet::DissectedPacket;
+/// Zero-copy borrowed L3/L4 packet view.
+use crate::packet::DissectedPacketView;
 /// UDP protocol number used when initializing UDP stream reassembly.
 use crate::packet::constants::IPPROTO_UDP;
 /// QUIC Initial decryptor, CRYPTO defragmenter, and ClientHello SNI extractor.
@@ -231,7 +231,7 @@ pub(crate) fn process_udp_packet(
     engine: &DesyncEngine,
     replay: &ReplayContext<'_>,
     pkt: &QueuedPacket<'_>,
-    dis: &DissectedPacket,
+    dis: &DissectedPacketView<'_>,
     now: MonotonicTime,
 ) -> Decision
 {
@@ -241,10 +241,7 @@ pub(crate) fn process_udp_packet(
     {
         return Decision::Pass;
     };
-    let payload = dis
-        .payload
-        .as_deref()
-        .unwrap_or(&[]);
+    let payload = dis.payload;
     let mut decrypt_buf: Option<Vec<u8>> = None;
 
     if !payload.is_empty()

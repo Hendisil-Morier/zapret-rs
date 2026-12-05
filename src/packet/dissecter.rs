@@ -125,7 +125,7 @@ pub fn parse_ipv4_tcp(raw: &[u8]) -> PEResult<Dissecter>
 }
 
 /// Parses variable-length TCP options past byte 20, stripping only trailing END padding bytes.
-fn parse_tcp_option(input: &[u8]) -> Vec<TcpOption>
+pub(crate) fn parse_tcp_option(input: &[u8]) -> Vec<TcpOption>
 {
     let mut reader = ByteReader::new(input);
     let mut option = Vec::new();

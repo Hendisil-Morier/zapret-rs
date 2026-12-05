@@ -10,21 +10,20 @@ use std::rc::Rc;
 /// Embedded Lua state reference passed when initializing per-flow `lua_state` tables.
 use mlua::Lua;
 
-/// Per-flow tracking record and TCP handshake/option helper functions.
-use crate::conntrack::entry::{CtrackEntry, extract_tcp_mss, extract_tcp_scale, is_tcp_syn, is_tcp_synack};
+/// Per-flow tracking record and TCP handshake helpers.
+use crate::conntrack::entry::{CtrackEntry, is_tcp_syn, is_tcp_synack};
+/// Per-packet state transition and TCP sequence/window update helpers.
+use crate::conntrack::feed::{PacketFeedMeta, SynOptions, TcpFeedMeta, feed_packet};
 /// Shared global reassembly/delayed byte budget tracked across pool flows.
 use crate::conntrack::reasm::{DEFAULT_GLOBAL_REASM_BUDGET_BYTES, GlobalBufferBudget};
 /// Connection tuple key, handshake state, capacity cap, and configurable timeout thresholds.
 use crate::conntrack::types::{ConnKey, ConnState, ConntrackTimeouts, DEFAULT_CTRACK_MAX_ENTRIES};
-/// Protocol identifiers (`IPPROTO_TCP`/`UDP`) and FIN/RST control flag constants.
-use crate::packet::constants::{IPPROTO_TCP, IPPROTO_UDP, TH_FIN, TH_RST};
-/// Parsed packet and TCP header structs consumed on every tracked packet arrival.
-use crate::packet::types::{DissectedPacket, TcpHeader};
+/// Protocol identifiers (`IPPROTO_TCP`/`UDP`) used for timeout classification sweeps.
+use crate::packet::constants::{IPPROTO_TCP, IPPROTO_UDP};
+/// Parsed packet and zero-copy view structs consumed on every tracked packet arrival.
+use crate::packet::{DissectedPacket, DissectedPacketView};
 /// Monotonic boottime `timespec` recorded on flow creation, packet update, and purge scans.
 use crate::timer::MonotonicTime;
-
-/// Highest signed positive 32-bit sequence delta bit (`2 GiB`) used for wraparound tracking.
-const SEQ_MSB_MASK: u32 = 0x8000_0000;
 
 /// Hash-indexed connection tracking pool with configurable state timeouts (`t_conntrack`).
 pub struct ConntrackPool
@@ -230,10 +229,9 @@ impl ConntrackPool
         self.timeouts = timeouts;
     }
 
-    /// Looks up an existing flow in forward then reverse orientation without modifying state.
-    pub fn double_search(&self, dis: &DissectedPacket) -> Option<(Rc<RefCell<CtrackEntry>>, bool)>
+    /// Looks up an existing flow in forward then reverse orientation using `key`.
+    fn search_by_key(&self, key: ConnKey) -> Option<(Rc<RefCell<CtrackEntry>>, bool)>
     {
-        let key = ConnKey::extract(dis, false)?;
         if let Some(entry) = self
             .entries
             .get(&key)
@@ -244,6 +242,21 @@ impl ConntrackPool
         self.entries
             .get(&rev)
             .map(|entry| (Rc::clone(entry), true))
+    }
+
+    /// Looks up an existing flow in forward then reverse orientation without modifying state.
+    pub fn double_search(&self, dis: &DissectedPacket) -> Option<(Rc<RefCell<CtrackEntry>>, bool)>
+    {
+        self.search_by_key(ConnKey::extract(dis, false)?)
+    }
+
+    /// Zero-copy counterpart to [`Self::double_search`] for borrowed [`DissectedPacketView`].
+    pub fn double_search_view(
+        &self,
+        view: &DissectedPacketView<'_>,
+    ) -> Option<(Rc<RefCell<CtrackEntry>>, bool)>
+    {
+        self.search_by_key(ConnKey::extract_view(view, false)?)
     }
 
     /// Drops the matching flow entry from either direction if present (`ConntrackPoolDrop`).
@@ -343,7 +356,79 @@ impl ConntrackPool
         {
             return Ok(None);
         };
+        let meta = PacketFeedMeta {
+            l4proto: dis.l4proto,
+            ip6_flow: dis
+                .ip6
+                .as_ref()
+                .map_or(0, |ip6| ip6.flow),
+            tcp: dis
+                .tcp
+                .as_ref()
+                .map(|t| TcpFeedMeta {
+                    seq: t.seq,
+                    ack: t.ack,
+                    flags: t.flags,
+                    window: t.window,
+                    syn_opts: SynOptions::Parsed(&t.options),
+                }),
+            is_udp: dis
+                .udp
+                .is_some(),
+            payload_len: dis
+                .payload
+                .as_ref()
+                .map_or(0usize, Vec::len),
+        };
+        self.feed_meta(lua, fwd_key, meta, now)
+    }
 
+    /// Zero-copy counterpart to [`Self::feed`] accepting a borrowed [`DissectedPacketView`].
+    pub fn feed_view(
+        &mut self,
+        lua: Option<&Lua>,
+        view: &DissectedPacketView<'_>,
+        now: MonotonicTime,
+    ) -> mlua::Result<Option<(Rc<RefCell<CtrackEntry>>, bool)>>
+    {
+        let Some(fwd_key) = ConnKey::extract_view(view, false)
+        else
+        {
+            return Ok(None);
+        };
+        let meta = PacketFeedMeta {
+            l4proto: view.l4proto,
+            ip6_flow: view
+                .ip6
+                .map_or(0, |ip6| ip6.flow),
+            tcp: view
+                .tcp
+                .map(|t| TcpFeedMeta {
+                    seq: t.seq,
+                    ack: t.ack,
+                    flags: t.flags,
+                    window: t.window,
+                    syn_opts: SynOptions::Raw(t.options_raw),
+                }),
+            is_udp: view
+                .udp
+                .is_some(),
+            payload_len: view
+                .payload
+                .len(),
+        };
+        self.feed_meta(lua, fwd_key, meta, now)
+    }
+
+    /// Shared core conntrack lookup/insertion/update implementation driven by normalized `meta`.
+    fn feed_meta(
+        &mut self,
+        lua: Option<&Lua>,
+        fwd_key: ConnKey,
+        meta: PacketFeedMeta<'_>,
+        now: MonotonicTime,
+    ) -> mlua::Result<Option<(Rc<RefCell<CtrackEntry>>, bool)>>
+    {
         let (entry_rc, b_reverse, was_hit) = if let Some(hit) = self
             .entries
             .get(&fwd_key)
@@ -359,7 +444,7 @@ impl ConntrackPool
             {
                 (Rc::clone(hit), true, true)
             }
-            else if let Some(tcp) = &dis.tcp
+            else if let Some(tcp) = meta.tcp
             {
                 if (is_tcp_syn(tcp.flags) || is_tcp_synack(tcp.flags))
                     && self.ensure_insert_capacity(lua, now.sec)
@@ -382,10 +467,7 @@ impl ConntrackPool
                     return Ok(None);
                 }
             }
-            else if dis
-                .udp
-                .is_some()
-                && self.ensure_insert_capacity(lua, now.sec)
+            else if meta.is_udp && self.ensure_insert_capacity(lua, now.sec)
             {
                 let created = Rc::new(RefCell::new(CtrackEntry::with_budget(
                     lua,
@@ -406,249 +488,12 @@ impl ConntrackPool
 
         {
             let mut entry = entry_rc.borrow_mut();
-            Self::feed_packet(&mut entry, lua, b_reverse, dis, now)?;
+            feed_packet(&mut entry, lua, b_reverse, meta, now)?;
             if was_hit
             {
                 entry.evict_recent = true;
             }
         }
         Ok(Some((entry_rc, b_reverse)))
-    }
-
-    /// Updates TCP state transitions, sequence tracking, and directional counters (`ConntrackFeedPacket`).
-    fn feed_packet(
-        entry: &mut CtrackEntry,
-        lua: Option<&Lua>,
-        b_reverse: bool,
-        dis: &DissectedPacket,
-        now: MonotonicTime,
-    ) -> mlua::Result<()>
-    {
-        let payload_len = dis
-            .payload
-            .as_ref()
-            .map_or(0usize, Vec::len);
-        let len_u16 = (payload_len.min(usize::from(u16::MAX))) as u16;
-
-        if let Some(tcp) = &dis.tcp
-        {
-            if is_tcp_syn(tcp.flags)
-            {
-                if b_reverse
-                {
-                    // Reject unexpected reverse-direction SYN so it cannot reset an active flow.
-                    return Ok(());
-                }
-                if entry.pos.state != ConnState::Syn
-                {
-                    entry.reinit(lua)?;
-                }
-                entry
-                    .pos
-                    .client
-                    .seq0 = tcp.seq;
-            }
-            else if is_tcp_synack(tcp.flags)
-            {
-                if !b_reverse
-                {
-                    return Ok(());
-                }
-                let derived_client_seq0 = tcp
-                    .ack
-                    .wrapping_sub(1);
-                if entry.pos.state != ConnState::Syn
-                    && entry
-                        .pos
-                        .client
-                        .seq0
-                        != derived_client_seq0
-                {
-                    entry.reinit(lua)?;
-                }
-                if entry
-                    .pos
-                    .client
-                    .seq0
-                    == 0
-                {
-                    entry
-                        .pos
-                        .client
-                        .seq0 = derived_client_seq0;
-                }
-                entry
-                    .pos
-                    .server
-                    .seq0 = tcp.seq;
-            }
-            else if (tcp.flags & (TH_FIN | TH_RST)) != 0
-            {
-                entry.pos.state = ConnState::Fin;
-            }
-            else if entry.pos.state == ConnState::Syn
-            {
-                entry.pos.state = ConnState::Established;
-                if !b_reverse
-                    && entry
-                        .pos
-                        .server
-                        .seq0
-                        == 0
-                {
-                    entry
-                        .pos
-                        .server
-                        .seq0 = tcp
-                        .ack
-                        .wrapping_sub(1);
-                }
-            }
-            Self::apply_tcp_pos(entry, b_reverse, dis, tcp, len_u16);
-        }
-
-        let direct = if b_reverse
-        {
-            &mut entry
-                .pos
-                .server
-        }
-        else
-        {
-            &mut entry
-                .pos
-                .client
-        };
-        direct.pcounter = direct
-            .pcounter
-            .saturating_add(1);
-        if len_u16 > 0
-        {
-            direct.pdcounter = direct
-                .pdcounter
-                .saturating_add(1);
-            direct.pbcounter = direct
-                .pbcounter
-                .saturating_add(u64::from(len_u16));
-        }
-
-        entry
-            .pos
-            .ipproto = dis.l4proto;
-        entry
-            .pos
-            .t_last = now;
-        if entry
-            .t_start
-            .sec
-            == 0
-            && entry
-                .t_start
-                .nsec
-                == 0
-        {
-            entry.t_start = now;
-        }
-        Ok(())
-    }
-
-    /// Updates TCP sequence numbers, window scaling, MSS, IPv6 flow label, and 2 GiB wrap latch.
-    fn apply_tcp_pos(
-        entry: &mut CtrackEntry,
-        b_reverse: bool,
-        dis: &DissectedPacket,
-        tcp: &TcpHeader,
-        len_u16: u16,
-    )
-    {
-        let state = entry.pos.state;
-        let (direct, reverse) = if b_reverse
-        {
-            (
-                &mut entry
-                    .pos
-                    .server,
-                &mut entry
-                    .pos
-                    .client,
-            )
-        }
-        else
-        {
-            (
-                &mut entry
-                    .pos
-                    .client,
-                &mut entry
-                    .pos
-                    .server,
-            )
-        };
-
-        if let Some(ip6) = &dis.ip6
-        {
-            direct.ip6flow = ip6.flow;
-        }
-
-        direct.winsize = tcp.window;
-        direct.winsize_calc = u32::from(tcp.window);
-        if state == ConnState::Syn
-        {
-            if let Some(scale) = extract_tcp_scale(&tcp.options)
-            {
-                direct.scale = scale;
-            }
-            direct.mss = extract_tcp_mss(&tcp.options);
-        }
-        else
-        {
-            direct.winsize_calc = direct
-                .winsize_calc
-                .wrapping_shl(u32::from(direct.scale));
-        }
-
-        direct.seq_last = tcp.seq;
-        direct.pos = direct
-            .seq_last
-            .wrapping_add(u32::from(len_u16));
-        reverse.seq_last = tcp.ack;
-        reverse.pos = tcp.ack;
-
-        if state == ConnState::Syn
-        {
-            direct.uppos_prev = direct.pos;
-            direct.uppos = direct.pos;
-        }
-        else if len_u16 > 0
-        {
-            direct.uppos_prev = direct.uppos;
-            if (direct
-                .pos
-                .wrapping_sub(direct.uppos)
-                & SEQ_MSB_MASK)
-                == 0
-            {
-                direct.uppos = direct.pos;
-            }
-        }
-
-        if !direct.rseq_over_2g
-            && (direct
-                .seq_last
-                .wrapping_sub(direct.seq0)
-                & SEQ_MSB_MASK)
-                != 0
-        {
-            direct.rseq_over_2g = true;
-        }
-        if !reverse.rseq_over_2g
-            && (reverse
-                .seq_last
-                .wrapping_sub(reverse.seq0)
-                & SEQ_MSB_MASK)
-                != 0
-        {
-            reverse.rseq_over_2g = true;
-        }
     }
 }

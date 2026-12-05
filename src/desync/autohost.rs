@@ -26,9 +26,10 @@ use crate::lists::{
 };
 /// TCP protocol number, header base size, and `TH_RST` control flag constant.
 use crate::packet::constants::{IPPROTO_TCP, TCP_BASE_LEN, TH_RST};
-/// Wire header structs and packet serializer used for synthetic TCP RST generation.
+/// Wire header structs, packet views, and serializer used for synthetic TCP RST generation.
 use crate::packet::{
-    DissectedPacket, Ipv4Header, Ipv6Header, ReconstructOptions, TcpHeader, reconstruct_packet,
+    DissectedPacket, DissectedPacketView, Ipv4Header, Ipv6Header, ReconstructOptions, TcpHeader,
+    reconstruct_packet,
 };
 /// Abstract raw packet sender injecting synthetic `TH_RST` frames on retrans fail.
 use crate::rawsend::PacketSender;
@@ -37,14 +38,12 @@ use crate::timer::boottime_secs;
 
 /// Synthesizes a swapped header-only TCP RST response for retrans-threshold teardown (`auto_hostlist_retrans`).
 pub(crate) fn build_retrans_rst_packet(
-    dis: &DissectedPacket,
+    dis: &DissectedPacketView<'_>,
     server_winsize: u16,
     server_ip6flow: u32,
 ) -> Option<Vec<u8>>
 {
-    let tcp = dis
-        .tcp
-        .as_ref()?;
+    let tcp = dis.tcp?;
     let rst_tcp = TcpHeader {
         s_port: tcp.d_port,
         d_port: tcp.s_port,
@@ -59,7 +58,7 @@ pub(crate) fn build_retrans_rst_packet(
         options: Vec::new(),
     };
 
-    let rst_dis = if let Some(ip) = &dis.ip
+    let rst_dis = if let Some(ip) = dis.ip
     {
         DissectedPacket {
             ip: Some(Ipv4Header {
@@ -80,8 +79,9 @@ pub(crate) fn build_retrans_rst_packet(
             ..DissectedPacket::default()
         }
     }
-    else if let Some(ip6) = &dis.ip6
+    else
     {
+        let ip6 = dis.ip6?;
         DissectedPacket {
             ip6: Some(Ipv6Header {
                 flow: if server_ip6flow != 0 { server_ip6flow } else { 0x6000_0000 },
@@ -95,10 +95,6 @@ pub(crate) fn build_retrans_rst_packet(
             tcp: Some(rst_tcp),
             ..DissectedPacket::default()
         }
-    }
-    else
-    {
-        return None;
     };
 
     reconstruct_packet(&rst_dis, &ReconstructOptions::default()).ok()
@@ -152,7 +148,7 @@ fn apply_autohost_outcome(
 /// Handles outgoing TCP retransmission failure checks, optional RST injection, and autohostlist recording.
 pub(crate) fn handle_tcp_retrans_fail(
     ctrack: Option<&Rc<RefCell<CtrackEntry>>>,
-    dis: &DissectedPacket,
+    dis: &DissectedPacketView<'_>,
     target: Option<&AutohostFailTarget<'_>>,
     ifin: Option<&str>,
     sender: &Rc<RefCell<dyn PacketSender>>,
@@ -271,25 +267,22 @@ fn run_autohost_check<F>(
 /// Evaluates incoming server->client TCP packets for DPI failure triggers and promotes failing hosts.
 pub(crate) fn handle_tcp_incoming_fail(
     ctrack: Option<&Rc<RefCell<CtrackEntry>>>,
-    dis: &DissectedPacket,
+    dis: &DissectedPacketView<'_>,
     l7payload: L7Payload,
     target: Option<&AutohostFailTarget<'_>>,
 )
 {
-    let Some(tcp) = &dis.tcp
+    let Some(tcp) = dis.tcp
     else
     {
         return;
     };
+    let payload_opt = (!dis
+        .payload
+        .is_empty())
+    .then_some(dis.payload);
     run_autohost_check(ctrack, target, |entry, settings| {
-        check_tcp_incoming_trigger(
-            entry,
-            tcp.flags,
-            dis.payload
-                .as_deref(),
-            l7payload,
-            settings,
-        )
+        check_tcp_incoming_trigger(entry, tcp.flags, payload_opt, l7payload, settings)
     });
 }
 

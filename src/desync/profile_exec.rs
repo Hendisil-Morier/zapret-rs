@@ -21,8 +21,8 @@ use crate::lua::{
     LuaRuntime,
     desync_encode::{DesyncTableInput, build_action_args_table, build_desync_table},
 };
-/// Dissected L3/L4 packet headers supplied to Lua action callbacks.
-use crate::packet::DissectedPacket;
+/// Borrowed zero-copy packet header view materialized only when dispatching into Lua actions.
+use crate::packet::DissectedPacketView;
 /// Default pass verdict bitmask initialized before profile actions execute.
 use crate::packet::constants::VERDICT_PASS;
 
@@ -39,8 +39,8 @@ pub(super) struct ProfileRunInput<'a>
     pub(super) replay: &'a ReplayContext<'a>,
     /// Intercepted wire packet wrapper including interface names and fwmark.
     pub(super) pkt: &'a QueuedPacket<'a>,
-    /// Dissected L3/L4 headers for the current packet.
-    pub(super) dis: &'a DissectedPacket,
+    /// Zero-copy L3/L4 header view materialized only when Lua actions run.
+    pub(super) dis: &'a DissectedPacketView<'a>,
     /// Flow play state resolved before executing profile actions.
     pub(super) ps: &'a PlayState,
     /// Optional directional conntrack stream position counters.
@@ -175,13 +175,16 @@ pub(super) fn execute_profile_run(
 /// Constructs the per-profile Lua `desync` table from `run` packet and conntrack state.
 fn build_profile_desync_table(lua: &mlua::Lua, run: &ProfileRunInput<'_>) -> Result<mlua::Table, String>
 {
+    let owned_dis = run
+        .dis
+        .to_owned();
     let mut track_ref = run
         .ps
         .ctrack_replay
         .as_ref()
         .map(|rc| rc.borrow_mut());
     let mut table_input = DesyncTableInput {
-        dis: run.dis,
+        dis: &owned_dis,
         profile: run.profile,
         incoming: run.ps.incoming,
         ifin: run.pkt.ifin,

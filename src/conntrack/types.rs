@@ -5,8 +5,8 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 /// Protocol numbers (`IPPROTO_*`) used to key L3/L4 connection tuples cleanly.
 use crate::packet::constants::{IPPROTO_IP, IPPROTO_IPV6, IPPROTO_TCP, IPPROTO_UDP};
-/// Dissected packet view extracted into bidirectional 5-tuple connection keys.
-use crate::packet::types::DissectedPacket;
+/// Dissected packet containers extracted into bidirectional 5-tuple connection keys.
+use crate::packet::{DissectedPacket, DissectedPacketView};
 /// Monotonic boottime `timespec` representation matching `zapret2`'s `t_start`/`t_last`.
 use crate::timer::MonotonicTime;
 
@@ -54,32 +54,33 @@ pub struct ConnKey
 
 impl ConnKey
 {
-    /// Extracts a normalized 5-tuple from `dis`, returning `None` for non-TCP/UDP or invalid L3 packets.
-    ///
-    /// Passing `reverse = true` swaps source/destination addresses and ports (used when a
-    /// `SYN-ACK` creates the connection entry so `src/sport` still represents the client).
-    pub fn extract(dis: &DissectedPacket, reverse: bool) -> Option<Self>
+    /// Extracts a normalized 5-tuple from optional raw endpoint/port tuples.
+    fn extract_from_parts(
+        ip4: Option<([u8; 4], [u8; 4])>,
+        ip6: Option<([u8; 16], [u8; 16])>,
+        tcp: Option<(u16, u16)>,
+        udp: Option<(u16, u16)>,
+        reverse: bool,
+    ) -> Option<Self>
     {
-        let (l3proto, ip_src, ip_dst) = match (&dis.ip, &dis.ip6)
+        let (l3proto, ip_src, ip_dst) = match (ip4, ip6)
         {
-            (Some(ip), None) =>
+            (Some((s, d)), None) =>
             {
-                (IPPROTO_IP, IpAddr::V4(Ipv4Addr::from(ip.src)), IpAddr::V4(Ipv4Addr::from(ip.dst)))
+                (IPPROTO_IP, IpAddr::V4(Ipv4Addr::from(s)), IpAddr::V4(Ipv4Addr::from(d)))
             }
-            (None, Some(ip6)) =>
+            (None, Some((s, d))) =>
             {
-                (IPPROTO_IPV6, IpAddr::V6(Ipv6Addr::from(ip6.src)), IpAddr::V6(Ipv6Addr::from(ip6.dst)))
+                (IPPROTO_IPV6, IpAddr::V6(Ipv6Addr::from(s)), IpAddr::V6(Ipv6Addr::from(d)))
             }
             _ => return None,
         };
-
-        let (l4proto, p_src, p_dst) = match (&dis.tcp, &dis.udp)
+        let (l4proto, p_src, p_dst) = match (tcp, udp)
         {
-            (Some(tcp), None) => (IPPROTO_TCP, tcp.s_port, tcp.d_port),
-            (None, Some(udp)) => (IPPROTO_UDP, udp.s_port, udp.d_port),
+            (Some((sp, dp)), None) => (IPPROTO_TCP, sp, dp),
+            (None, Some((sp, dp))) => (IPPROTO_UDP, sp, dp),
             _ => return None,
         };
-
         if reverse
         {
             Some(Self { src: ip_dst, dst: ip_src, sport: p_dst, dport: p_src, l3proto, l4proto })
@@ -88,6 +89,45 @@ impl ConnKey
         {
             Some(Self { src: ip_src, dst: ip_dst, sport: p_src, dport: p_dst, l3proto, l4proto })
         }
+    }
+
+    /// Extracts a normalized 5-tuple from `dis`, returning `None` for non-TCP/UDP or invalid L3 packets.
+    ///
+    /// Passing `reverse = true` swaps source/destination addresses and ports (used when a
+    /// `SYN-ACK` creates the connection entry so `src/sport` still represents the client).
+    pub fn extract(dis: &DissectedPacket, reverse: bool) -> Option<Self>
+    {
+        Self::extract_from_parts(
+            dis.ip
+                .as_ref()
+                .map(|ip| (ip.src, ip.dst)),
+            dis.ip6
+                .as_ref()
+                .map(|ip6| (ip6.src, ip6.dst)),
+            dis.tcp
+                .as_ref()
+                .map(|t| (t.s_port, t.d_port)),
+            dis.udp
+                .as_ref()
+                .map(|u| (u.s_port, u.d_port)),
+            reverse,
+        )
+    }
+
+    /// Zero-copy counterpart to [`Self::extract`] operating on a borrowed [`DissectedPacketView`].
+    pub fn extract_view(view: &DissectedPacketView<'_>, reverse: bool) -> Option<Self>
+    {
+        Self::extract_from_parts(
+            view.ip
+                .map(|ip| (ip.src, ip.dst)),
+            view.ip6
+                .map(|ip6| (ip6.src, ip6.dst)),
+            view.tcp
+                .map(|t| (t.s_port, t.d_port)),
+            view.udp
+                .map(|u| (u.s_port, u.d_port)),
+            reverse,
+        )
     }
 
     /// Returns a copy with source and destination addresses and ports exchanged.

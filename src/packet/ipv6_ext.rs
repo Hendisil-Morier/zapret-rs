@@ -43,6 +43,103 @@ fn is_ipv6_exthdr_proto(proto: u8) -> bool
     )
 }
 
+/// Lightweight extension-header scan bounds without heap allocations.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Ipv6ExtBounds
+{
+    /// Total byte length of L3 (40-byte base header plus walked extension headers).
+    pub(crate) l3_len: usize,
+    /// Protocol identifier following the walked extension-header chain.
+    pub(crate) l4_proto: u8,
+    /// True if an IPv6 Fragment header with non-zero offset or More-Fragments flag was seen.
+    pub(crate) frag: bool,
+    /// Byte fragment offset extracted from the IPv6 Fragment header (`0` if unfragmented or first).
+    pub(crate) frag_off: u16,
+    /// True when the extension-header chain terminated cleanly according to `proto_skip_ipv6`.
+    pub(crate) chain_valid: bool,
+}
+
+/// Computes single IPv6 extension-header byte length and updates fragment state if present.
+#[inline]
+fn next_ipv6_exthdr_step(
+    cur_proto: u8,
+    slice: &[u8],
+    rem: usize,
+    frag: &mut bool,
+    frag_off: &mut u16,
+) -> Option<usize>
+{
+    match cur_proto
+    {
+        IPPROTO_HOPOPTS | IPPROTO_ROUTING | IPPROTO_DSTOPTS | IPPROTO_MH | IPPROTO_HIP | IPPROTO_SHIM6 =>
+        {
+            (rem >= 2).then(|| 8 + ((slice[1] as usize) << 3))
+        }
+        IPPROTO_FRAGMENT =>
+        {
+            if rem < 8
+            {
+                return None;
+            }
+            let offlg = u16::from_be_bytes([slice[2], slice[3]]);
+            *frag_off = offlg & IP6F_OFF_MASK;
+            *frag = (offlg & (IP6F_OFF_MASK | IP6F_MORE_FRAG)) != 0;
+            Some(8)
+        }
+        IPPROTO_AH => (rem >= 2).then(|| 8 + ((slice[1] as usize) << 2)),
+        _ => None,
+    }
+}
+
+/// Scans an IPv6 extension-header chain without allocating, returning final L3 bounds and L4 protocol.
+pub(crate) fn scan_ipv6_exthdrs_bounds(raw: &[u8]) -> Ipv6ExtBounds
+{
+    let plen = u16::from_be_bytes([raw[4], raw[5]]) as usize;
+    let mut cur_proto = raw[6];
+    let mut offset = IP6_BASE_LEN;
+    let mut rem = (raw.len() - IP6_BASE_LEN).min(plen);
+    let mut frag = false;
+    let mut frag_off = 0u16;
+    let mut chain_valid = !is_ipv6_exthdr_proto(cur_proto);
+
+    while rem > 0
+    {
+        let slice = &raw[offset..offset + rem];
+        if !is_ipv6_exthdr_proto(cur_proto)
+        {
+            chain_valid = true;
+            break;
+        }
+        let Some(hdrlen) = next_ipv6_exthdr_step(cur_proto, slice, rem, &mut frag, &mut frag_off)
+        else
+        {
+            chain_valid = false;
+            break;
+        };
+        if rem < hdrlen
+        {
+            chain_valid = false;
+            break;
+        }
+        let next_header = slice[0];
+        cur_proto = next_header;
+        offset += hdrlen;
+        rem -= hdrlen;
+        if frag && frag_off != 0
+        {
+            chain_valid = true;
+            break;
+        }
+        if rem == 0
+        {
+            chain_valid = cur_proto == IPPROTO_NONE;
+            break;
+        }
+    }
+
+    Ipv6ExtBounds { l3_len: offset, l4_proto: cur_proto, frag, frag_off, chain_valid }
+}
+
 /// Walks the IPv6 extension-header chain starting at byte 40, bounded by `min(raw.len() - 40, ip6_plen)`.
 pub(crate) fn walk_ipv6_exthdrs(raw: &[u8]) -> Ipv6ExtWalk
 {

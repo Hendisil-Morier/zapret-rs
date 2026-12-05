@@ -2,6 +2,8 @@
 
 /// Per-flow tracking record and TCP handshake/option helper functions.
 pub mod entry;
+/// Per-packet state transition and TCP sequence/window update helpers.
+pub(crate) mod feed;
 /// Connection tracking table, state machine, and timeout-based eviction sweeps.
 pub mod pool;
 /// Continuous in-order stream reassembler for multi-segment client payloads.

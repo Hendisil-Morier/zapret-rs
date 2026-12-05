@@ -17,8 +17,8 @@ use crate::desync::profile_state::{FullMatchInput, ProfileRuntime, find_matching
 use crate::desync::verdict::{extract_endpoint_ip, extract_l3_ttl};
 /// Hostlist checks and DNS/TTL IPCache lookups.
 use crate::lists::IpCache;
-/// Dissected packet header fields used for endpoint, port, and TTL extraction.
-use crate::packet::DissectedPacket;
+/// Borrowed zero-copy packet header view used for endpoint, port, and TTL extraction.
+use crate::packet::DissectedPacketView;
 /// High-level per-packet outcome classification recorded by the desync engine.
 pub use crate::telemetry::PacketOutcome;
 /// Monotonic boottime timestamp passed through from `DesyncEngine::process_packet`.
@@ -109,7 +109,7 @@ pub(crate) struct PlayState
 }
 
 /// Formats an `ip:port` endpoint string for autohostlist failure debug logging.
-fn format_client_label(dis: &DissectedPacket, b_reverse: bool) -> String
+fn format_client_label(dis: &DissectedPacketView<'_>, b_reverse: bool) -> String
 {
     let from_src = !b_reverse;
     let Some(ip) = extract_endpoint_ip(dis, from_src)
@@ -117,11 +117,11 @@ fn format_client_label(dis: &DissectedPacket, b_reverse: bool) -> String
     {
         return String::new();
     };
-    let port = if let Some(tcp) = &dis.tcp
+    let port = if let Some(tcp) = dis.tcp
     {
         if from_src { tcp.s_port } else { tcp.d_port }
     }
-    else if let Some(udp) = &dis.udp
+    else if let Some(udp) = dis.udp
     {
         if from_src { udp.s_port } else { udp.d_port }
     }
@@ -157,7 +157,7 @@ struct ResolvedCtrackEndpoints
 fn resolve_ctrack_endpoints(
     svc: &EngineServices<'_>,
     replay: &ReplayContext<'_>,
-    dis: &DissectedPacket,
+    dis: &DissectedPacketView<'_>,
     ifin: Option<&str>,
     ifout: Option<&str>,
     now: MonotonicTime,
@@ -168,7 +168,7 @@ fn resolve_ctrack_endpoints(
         let (entry_rc, rev) = svc
             .conntrack
             .borrow()
-            .double_search(dis)?;
+            .double_search_view(dis)?;
         if rev
         {
             return None;
@@ -190,7 +190,7 @@ fn resolve_ctrack_endpoints(
             svc.lua
                 .expire_registry_values();
         }
-        match pool.feed(Some(svc.lua), dis, now)
+        match pool.feed_view(Some(svc.lua), dis, now)
         {
             Ok(found) => found,
             Err(err) =>
@@ -229,8 +229,8 @@ struct InitialProfileLookup<'a>
     ctrack_replay: Option<&'a Rc<RefCell<CtrackEntry>>>,
     /// Replay state distinguishing live discovery from chunked replays.
     replay: &'a ReplayContext<'a>,
-    /// Dissected L3/L4 packet headers.
-    dis: &'a DissectedPacket,
+    /// Dissected zero-copy L3/L4 packet header view.
+    dis: &'a DissectedPacketView<'a>,
     /// Remote endpoint IP address used for IP cache and ipset matching.
     target_ip: IpAddr,
     /// Remote endpoint transport port.
@@ -328,7 +328,7 @@ fn resolve_initial_profile(lookup: &InitialProfileLookup<'_>, l7proto: &mut L7Pr
 fn sync_ipcache_ttl(
     svc: &EngineServices<'_>,
     ctrack: Option<&Rc<RefCell<CtrackEntry>>>,
-    dis: &DissectedPacket,
+    dis: &DissectedPacketView<'_>,
     target_ip: IpAddr,
     iface: &str,
     incoming: bool,
@@ -368,7 +368,7 @@ fn sync_ipcache_ttl(
 pub(crate) fn play_prolog(
     svc: &EngineServices<'_>,
     replay: &ReplayContext<'_>,
-    dis: &DissectedPacket,
+    dis: &DissectedPacketView<'_>,
     ifin: Option<&str>,
     ifout: Option<&str>,
     fwmark: u32,
@@ -384,10 +384,9 @@ pub(crate) fn play_prolog(
     {
         return None;
     }
-    let has_payload = dis
+    let has_payload = !dis
         .payload
-        .as_deref()
-        .is_some_and(|p| !p.is_empty());
+        .is_empty();
     let mut l7proto = L7Proto::Unknown;
     let l7payload = if has_payload { L7Payload::Unknown } else { L7Payload::Empty };
 
@@ -396,21 +395,17 @@ pub(crate) fn play_prolog(
 
     let target_ip4 = dis
         .ip
-        .as_ref()
         .map(|ip| if incoming { ip.src } else { ip.dst });
     let target_ip6 = dis
         .ip6
-        .as_ref()
         .map(|ip6| if incoming { ip6.src } else { ip6.dst });
     let target_ip = extract_endpoint_ip(dis, incoming)?;
     let port_from_src = incoming ^ svc.server;
     let target_port = dis
         .tcp
-        .as_ref()
         .map(|tcp| if port_from_src { tcp.s_port } else { tcp.d_port })
         .or_else(|| {
             dis.udp
-                .as_ref()
                 .map(|udp| if port_from_src { udp.s_port } else { udp.d_port })
         })
         .unwrap_or(0);

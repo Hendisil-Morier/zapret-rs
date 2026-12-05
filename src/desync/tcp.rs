@@ -23,8 +23,8 @@ use crate::desync::rediscovery::dp_rediscovery;
 use crate::desync::verdict::ct_new_postnat_fix;
 /// Intercepted packet container and kernel NFQUEUE decision variants.
 use crate::intercepter::{Decision, QueuedPacket};
-/// Dissected L3/L4 packet view.
-use crate::packet::DissectedPacket;
+/// Zero-copy borrowed L3/L4 packet view.
+use crate::packet::DissectedPacketView;
 /// TCP protocol identifier and SYN flag mask.
 use crate::packet::constants::{IPPROTO_TCP, TH_SYN};
 /// HTTP Host and TLS SNI extractors and record-completeness predicate.
@@ -148,7 +148,7 @@ fn process_tcp_outgoing_payload(
     replay: &ReplayContext<'_>,
     ps: &mut PlayState,
     pkt: &QueuedPacket<'_>,
-    dis: &DissectedPacket,
+    dis: &DissectedPacketView<'_>,
     raw_payload: &[u8],
 ) -> Result<Option<Vec<u8>>, Decision>
 {
@@ -259,7 +259,7 @@ pub(crate) fn process_tcp_packet(
     engine: &DesyncEngine,
     replay: &ReplayContext<'_>,
     pkt: &QueuedPacket<'_>,
-    dis: &DissectedPacket,
+    dis: &DissectedPacketView<'_>,
     now: MonotonicTime,
 ) -> Decision
 {
@@ -269,15 +269,28 @@ pub(crate) fn process_tcp_packet(
     {
         return Decision::Pass;
     };
-    let Some(tcp) = &dis.tcp
+    let Some(tcp) = dis.tcp
     else
     {
         return Decision::Pass;
     };
-    let raw_payload = dis
-        .payload
-        .as_deref()
-        .unwrap_or(&[]);
+    if !replay.is_replay()
+        && let Some(entry_rc) = ps
+            .ctrack_replay
+            .as_ref()
+    {
+        let entry = entry_rc.borrow();
+        let dir_cutoff = entry.cutoff || if ps.incoming { entry.lua_in_cutoff } else { entry.lua_out_cutoff };
+        if dir_cutoff
+            && !entry.hostname_ah_check
+            && entry
+                .reasm_client
+                .is_empty()
+        {
+            return Decision::Pass;
+        }
+    }
+    let raw_payload = dis.payload;
     let is_syn = (tcp.flags & TH_SYN) != 0;
     let mut rdata_buf: Option<Vec<u8>> = None;
 
@@ -331,10 +344,15 @@ pub(crate) fn process_tcp_packet(
     {
         rdata_buf.as_deref()
     }
+    else if !dis
+        .payload
+        .is_empty()
+    {
+        Some(dis.payload)
+    }
     else
     {
-        dis.payload
-            .as_deref()
+        None
     };
 
     let decision = engine.dispatch_state(replay, pkt, dis, &ps, reasm_slice, None);

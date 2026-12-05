@@ -10,8 +10,8 @@ use crate::desync::autohost::{AutohostFailTarget, handle_udp_fail};
 use crate::desync::play::{EngineServices, PlayState};
 /// Full `dp_match` selector and profile-change cutoff clearer.
 use crate::desync::profile_state::{FullMatchInput, find_matching_profile, on_profile_changed};
-/// Dissected L3/L4 header fields used during rediscovery.
-use crate::packet::DissectedPacket;
+/// Borrowed zero-copy packet header view used during rediscovery.
+use crate::packet::DissectedPacketView;
 /// UDP protocol constant triggering `handle_udp_fail`.
 use crate::packet::constants::IPPROTO_UDP;
 /// Host-to-IP normalization helper (`strip_host_to_ip`).
@@ -169,7 +169,7 @@ fn evaluate_autolist_membership(
 pub(crate) fn dp_rediscovery(
     svc: &EngineServices<'_>,
     ps: &mut PlayState,
-    dis: &DissectedPacket,
+    dis: &DissectedPacketView<'_>,
     tpos_override: Option<&CtrackPositions>,
     now_sec: i64,
 ) -> bool
