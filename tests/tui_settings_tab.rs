@@ -13,8 +13,10 @@ use ratatui::{Terminal, backend::TestBackend};
 /// Surgical `config.toml` writer and parser helpers under test.
 use zapret_rs::tui::app_config::parse_app_config_str;
 use zapret_rs::tui::app_config_save::save_settings_surgically;
-/// Shared TUI state, Tab 7 enums, hint modes, and top-level renderer.
-use zapret_rs::tui::{ActiveTab, AppAction, AppState, HintId, HintsMode, SettingsFocus, draw_app};
+/// Shared TUI state, Tab 7 enums, hint modes, theme/keybind types, and top-level renderer.
+use zapret_rs::tui::{
+    ActiveTab, AppAction, AppState, HintId, HintsMode, Keybinds, SettingsFocus, Theme, draw_app,
+};
 
 /// Builds an unmodified [`KeyEvent`] for `code`.
 fn key(code: KeyCode) -> KeyEvent
@@ -374,4 +376,52 @@ fn tab7_settings_cycles_hints_mode_and_resets_dismissed_hints()
             .dismissed
             .is_empty()
     );
+}
+
+/// Verifies surgical saves handle `[theme].import`, root dotted/inline tables, and atomic aborts.
+#[test]
+fn surgical_save_handles_theme_import_dotted_keys_and_invalid_abort()
+{
+    let dir = std::env::temp_dir().join(format!("zapret-rs-cfg-surg11-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create temp dir");
+
+    let cfg_path = dir.join("config.toml");
+    let theme_path = dir.join("theme.toml");
+    fs::write(&theme_path, "preset = \"neon\"\n").expect("write initial theme.toml");
+    fs::write(&cfg_path, "# header\n[theme]\nimport = \"./theme.toml\"\n")
+        .expect("write config.toml with [theme].import");
+
+    // 1. `[theme]\nimport` preserves the import block and updates sibling `theme.toml`.
+    let dracula = Theme::from_preset("dracula").expect("dracula preset");
+    save_settings_surgically(&cfg_path, "", "", false, None, dracula, &Keybinds::default())
+        .expect("save with [theme].import must succeed");
+    let saved_cfg = fs::read_to_string(&cfg_path).expect("read config.toml");
+    assert!(saved_cfg.contains("[theme]"));
+    assert!(saved_cfg.contains("import = \"./theme.toml\""));
+    let saved_theme = fs::read_to_string(&theme_path).expect("read theme.toml");
+    assert!(saved_theme.contains("preset = \"dracula\""));
+
+    // 2. Root dotted/inline keys do not cause duplicate-key parse failures on save.
+    fs::write(&cfg_path, "theme.preset = \"tokyo\"\nkeybinds = { }\n")
+        .expect("write dotted/inline config.toml");
+    save_settings_surgically(&cfg_path, "", "", true, None, dracula, &Keybinds::default())
+        .expect("save replacing dotted/inline keys must succeed");
+    let reparsed = fs::read_to_string(&cfg_path).expect("read reparsed config.toml");
+    let (parsed_cfg, has_theme) = parse_app_config_str(&reparsed, cfg_path.clone(), cfg_path.parent())
+        .expect("updated config.toml parses cleanly");
+    assert!(has_theme);
+    assert!(parsed_cfg.no_nft);
+
+    // 3. Invalid `config.toml` error aborts before overwriting imported `theme.toml`.
+    fs::write(&theme_path, "preset = \"neon\"\n").expect("reset theme.toml");
+    fs::write(&cfg_path, "[theme]\nimport = \"./theme.toml\"\n[unknown_bad_section]\nfoo = 1\n")
+        .expect("write invalid config.toml");
+    let err = save_settings_surgically(&cfg_path, "", "", false, None, dracula, &Keybinds::default())
+        .expect_err("invalid config.toml must fail validation");
+    assert!(!err.is_empty());
+    let untouched_theme = fs::read_to_string(&theme_path).expect("theme.toml must remain untouched");
+    assert_eq!(untouched_theme, "preset = \"neon\"\n");
+
+    let _ = fs::remove_dir_all(&dir);
 }

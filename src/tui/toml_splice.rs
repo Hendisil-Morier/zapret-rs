@@ -85,6 +85,68 @@ pub(crate) fn update_root_scalars(
     joined
 }
 
+/// Strips top-level dotted or inline-table assignments matching `prefixes` in the preamble.
+pub(crate) fn strip_root_assignments(doc: &str, prefixes: &[&str]) -> String
+{
+    if prefixes.is_empty()
+    {
+        return doc.to_owned();
+    }
+    let lines: Vec<&str> = doc
+        .lines()
+        .collect();
+    let first_hdr = first_header_line(&lines).unwrap_or(lines.len());
+    let mut out_lines: Vec<String> = Vec::with_capacity(lines.len());
+    let (mut ml_dq, mut ml_sq) = (false, false);
+    let mut brace_depth = 0usize;
+    let mut dropping_inline = false;
+
+    for &line in &lines[..first_hdr]
+    {
+        if !ml_dq && !ml_sq
+        {
+            if dropping_inline
+            {
+                brace_depth = update_inline_brace_depth(line, brace_depth);
+                if brace_depth == 0
+                {
+                    dropping_inline = false;
+                }
+                advance_multiline_state(line, &mut ml_dq, &mut ml_sq);
+                continue;
+            }
+            if prefixes
+                .iter()
+                .any(|p| matches_root_table_key(line, p))
+            {
+                let after_eq = line
+                    .split_once('=')
+                    .map_or("", |(_, rhs)| rhs);
+                let depth = update_inline_brace_depth(after_eq, 0);
+                if depth > 0
+                {
+                    brace_depth = depth;
+                    dropping_inline = true;
+                }
+                advance_multiline_state(line, &mut ml_dq, &mut ml_sq);
+                continue;
+            }
+        }
+        advance_multiline_state(line, &mut ml_dq, &mut ml_sq);
+        out_lines.push(line.to_owned());
+    }
+    for &line in &lines[first_hdr..]
+    {
+        out_lines.push(line.to_owned());
+    }
+    let mut joined = out_lines.join("\n");
+    if doc.ends_with('\n') || !joined.is_empty()
+    {
+        joined.push('\n');
+    }
+    joined
+}
+
 /// Replaces all `[header]` / `[[header]]` sections matching `pred` with `replacement` in place.
 pub(crate) fn replace_sections<F: Fn(&str) -> bool>(doc: &str, pred: F, replacement: Option<&str>) -> String
 {
@@ -176,6 +238,63 @@ pub(crate) fn replace_sections<F: Fn(&str) -> bool>(doc: &str, pred: F, replacem
 fn toml_str(val: &str) -> String
 {
     toml::Value::String(val.to_owned()).to_string()
+}
+
+/// Returns `true` when `line` assigns top-level dotted or inline table key `<prefix>.x =` or `<prefix> =`.
+fn matches_root_table_key(line: &str, prefix: &str) -> bool
+{
+    let trimmed = line.trim_start();
+    let Some(rest) = trimmed.strip_prefix(prefix)
+    else
+    {
+        return false;
+    };
+    let after = rest.trim_start();
+    after.starts_with('=') || after.starts_with('.')
+}
+
+/// Counts unquoted inline `{` / `}` brace balance delta across a preamble assignment line.
+fn update_inline_brace_depth(fragment: &str, mut depth: usize) -> usize
+{
+    let (mut in_dq, mut in_sq, mut esc) = (false, false, false);
+    for ch in fragment.chars()
+    {
+        if in_dq
+        {
+            if esc
+            {
+                esc = false;
+            }
+            else if ch == '\\'
+            {
+                esc = true;
+            }
+            else if ch == '"'
+            {
+                in_dq = false;
+            }
+            continue;
+        }
+        if in_sq
+        {
+            if ch == '\''
+            {
+                in_sq = false;
+            }
+            continue;
+        }
+        match ch
+        {
+            '#' => break,
+            '"' => in_dq = true,
+            '\'' => in_sq = true,
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            _ =>
+            {}
+        }
+    }
+    depth
 }
 
 /// Returns `true` when `line` assigns top-level scalar `key = ...` outside comments.

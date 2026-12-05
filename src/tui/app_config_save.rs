@@ -16,7 +16,7 @@ use crate::tui::keybind_schema::Keybinds;
 /// Palette slot formatter and built-in baseline preset lookup.
 use crate::tui::theme_config::{Theme, format_color};
 /// Comment-preserving TOML preamble and section splicing helpers.
-use crate::tui::toml_splice::{replace_sections, update_root_scalars};
+use crate::tui::toml_splice::{replace_sections, strip_root_assignments, update_root_scalars};
 
 /// Header written on freshly auto-generated `config.toml` files.
 const SPARSE_HEADER: &str = "# zapret-rs TUI configuration (~/.config/zapret-rs/config.toml)\n\
@@ -335,32 +335,46 @@ pub fn save_settings_surgically_with_prefs(
         return Ok(format!("Saved {}", app_cfg_path.display()));
     };
 
-    let mut note = String::new();
-    let imported_theme_path = find_imported_theme_path(&existing, app_cfg_path.parent());
-    let has_inline_theme = toml::from_str::<toml::Table>(&existing).is_ok_and(|t| t.contains_key("theme"));
-
-    let write_inline_theme = if let Some(ref theme_path) = imported_theme_path
+    let (imported_theme_path, has_inline_theme) = detect_theme_storage(&existing, app_cfg_path.parent());
+    let pending_theme = if let Some(theme_path) = imported_theme_path
         && !has_inline_theme
     {
         let theme_toml = toml::to_string_pretty(&sparse_theme_table(theme))
             .map_err(|e| format!("serialize theme failed: {e}"))?;
-        save_app_config_to_path(theme_path, &theme_toml)?;
-        note = format!(
-            " (+ {})",
-            theme_path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("theme.toml")
-        );
-        false
+        let fname = theme_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("theme.toml");
+        let note_suffix = format!(" (+ {fname})");
+        Some((theme_path, theme_toml, note_suffix))
     }
     else
     {
-        true
+        None
     };
 
+    let write_inline_theme = pending_theme.is_none();
+    let mut strip_prefixes = vec!["keybinds"];
+    if prefs
+        .finder
+        .is_some()
+    {
+        strip_prefixes.push("finder");
+    }
+    if prefs
+        .hints
+        .is_some()
+    {
+        strip_prefixes.push("hints");
+    }
+    if write_inline_theme
+    {
+        strip_prefixes.push("theme");
+    }
+
+    let stripped = strip_root_assignments(&existing, &strip_prefixes);
     let mut updated = update_root_scalars(
-        &existing,
+        &stripped,
         nfqws2_config.trim(),
         explicit_lua_dir(Some(lua_dir)),
         no_nft,
@@ -404,6 +418,12 @@ pub fn save_settings_surgically_with_prefs(
         replace_sections(&updated, |h| h == "keybinds" || h.starts_with("keybinds."), kb_block.as_deref());
 
     parse_app_config_str(&updated, app_cfg_path.to_path_buf(), app_cfg_path.parent())?;
+    let mut note = String::new();
+    if let Some((theme_path, theme_toml, theme_note)) = pending_theme
+    {
+        save_app_config_to_path(&theme_path, &theme_toml)?;
+        note = theme_note;
+    }
     save_app_config_to_path(app_cfg_path, &updated)?;
     Ok(format!("Saved {}{}", app_cfg_path.display(), note))
 }
@@ -475,7 +495,8 @@ fn save_section_only<T: serde::Serialize + Default>(
         let content = format!("{SPARSE_HEADER}{block}\n");
         return save_app_config_to_path(app_cfg_path, &content);
     };
-    let updated = replace_sections(&existing, |h| h == section, section_block.as_deref());
+    let stripped = strip_root_assignments(&existing, &[section]);
+    let updated = replace_sections(&stripped, |h| h == section, section_block.as_deref());
     if updated == existing
     {
         return Ok(());
@@ -496,32 +517,64 @@ pub fn save_hints_prefs_only(app_cfg_path: &Path, hints: &HintsPrefs) -> Result<
     save_section_only(app_cfg_path, "hints", hints)
 }
 
-/// Checks whether `existing` imports a standalone theme file directly (`import = "./theme.toml"`).
-fn find_imported_theme_path(existing: &str, base_dir: Option<&Path>) -> Option<std::path::PathBuf>
+/// Extracts `import` / `imports` path strings from a TOML table.
+fn import_specs_in_table(tbl: &toml::Table) -> Vec<&str>
 {
-    let tbl = toml::from_str::<toml::Table>(existing).ok()?;
-    let val = tbl
+    match tbl
         .get("import")
-        .or_else(|| tbl.get("imports"))?;
-    let specs: Vec<&str> = match val
+        .or_else(|| tbl.get("imports"))
     {
-        toml::Value::String(s) => vec![s.as_str()],
-        toml::Value::Array(arr) => arr
+        Some(toml::Value::String(s)) => vec![s.as_str()],
+        Some(toml::Value::Array(arr)) => arr
             .iter()
             .filter_map(toml::Value::as_str)
             .collect(),
-        _ => return None,
-    };
-    for spec in specs
+        _ => Vec::new(),
+    }
+}
+
+/// Detects whether `existing` targets a standalone imported `theme.toml` (`[theme].import` or root)
+/// and whether `config.toml` carries inline `[theme]` color/preset overrides.
+fn detect_theme_storage(existing: &str, base_dir: Option<&Path>) -> (Option<std::path::PathBuf>, bool)
+{
+    let Ok(tbl) = toml::from_str::<toml::Table>(existing)
+    else
     {
-        let path = resolve_import_path(spec, base_dir, expand_tilde)?;
+        return (None, false);
+    };
+    if let Some(theme_tbl) = tbl
+        .get("theme")
+        .and_then(toml::Value::as_table)
+    {
+        let has_inline = theme_tbl
+            .keys()
+            .any(|k| k != "import" && k != "imports");
+        if !has_inline
+        {
+            for spec in import_specs_in_table(theme_tbl)
+            {
+                if let Some(path) = resolve_import_path(spec, base_dir, expand_tilde)
+                {
+                    return (Some(path), false);
+                }
+            }
+        }
+        return (None, has_inline);
+    }
+    for spec in import_specs_in_table(&tbl)
+    {
+        let Some(path) = resolve_import_path(spec, base_dir, expand_tilde)
+        else
+        {
+            continue;
+        };
         if let Ok(text) = std::fs::read_to_string(&path)
             && let Ok(sub) = toml::from_str::<toml::Table>(&text)
             && sub.contains_key("preset")
             && !sub.contains_key("keybinds")
         {
-            return Some(path);
+            return (Some(path), false);
         }
     }
-    None
+    (None, false)
 }
