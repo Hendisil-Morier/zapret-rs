@@ -157,6 +157,25 @@ impl WebScanJob
         false
     }
 
+    /// Requests cancellation and joins any active `zapret-web-scan` worker thread cleanly.
+    pub fn shutdown(&self)
+    {
+        self.stop();
+        if let Ok(mut j) = self
+            .join
+            .lock()
+            && let Some(handle) = j.take()
+        {
+            let _ = handle.join();
+        }
+        if let Ok(mut f) = self
+            .stop_flag
+            .lock()
+        {
+            *f = None;
+        }
+    }
+
     /// Validates options, checks privileges/Lua, atomically claims the scan slot, and starts worker.
     pub fn start(
         &self,
@@ -203,6 +222,7 @@ impl WebScanJob
             label: "Starting scan...".to_owned(),
             ..WebScanSnapshot::default()
         };
+        let stop = Arc::new(AtomicBool::new(false));
         {
             let mut guard = self
                 .state
@@ -213,8 +233,21 @@ impl WebScanJob
                 return Err((409, "a scan is already running".to_owned()));
             }
             *guard = initial.clone();
+            // Arm `stop_flag` alongside `status = "running"` so early `/api/scan/stop` never misses.
+            if let Ok(mut f) = self
+                .stop_flag
+                .lock()
+            {
+                *f = Some(Arc::clone(&stop));
+            }
         }
         let release_claim = |msg: &str| {
+            if let Ok(mut f) = self
+                .stop_flag
+                .lock()
+            {
+                *f = None;
+            }
             if let Ok(mut guard) = self
                 .state
                 .lock()
@@ -263,12 +296,28 @@ impl WebScanJob
             }
         };
 
-        let stop = Arc::new(AtomicBool::new(false));
-        if let Ok(mut f) = self
-            .stop_flag
-            .lock()
+        if stop.load(Ordering::Acquire)
         {
-            *f = Some(Arc::clone(&stop));
+            drop(fw_guard);
+            if let Ok(mut f) = self
+                .stop_flag
+                .lock()
+            {
+                *f = None;
+            }
+            let cancelled = WebScanSnapshot {
+                status: "done".to_owned(),
+                label: "Stopped early: 0 covering profile(s)".to_owned(),
+                ..WebScanSnapshot::default()
+            };
+            if let Ok(mut guard) = self
+                .state
+                .lock()
+            {
+                *guard = cancelled.clone();
+            }
+            ipc.emit_event("scan", &cancelled);
+            return Ok(cancelled);
         }
 
         ipc.emit_event("scan", &initial);
@@ -294,6 +343,15 @@ impl WebScanJob
             *j = Some(handle);
         }
         Ok(initial)
+    }
+}
+
+impl Drop for WebScanJob
+{
+    /// Stops and joins any remaining `zapret-web-scan` worker before coordinator drop.
+    fn drop(&mut self)
+    {
+        self.shutdown();
     }
 }
 
@@ -328,26 +386,40 @@ fn push_scan_log(st: &mut WebScanSnapshot, line: String)
         .push(line);
 }
 
+/// Mutates [`WebScanSnapshot`] under lock, drops the mutex, and broadcasts SSE state outside the lock.
+fn update_and_emit(
+    state: &Arc<Mutex<WebScanSnapshot>>,
+    ipc: &WebIpcBridge,
+    update: impl FnOnce(&mut WebScanSnapshot),
+)
+{
+    let snap = {
+        let Ok(mut st) = state.lock()
+        else
+        {
+            return;
+        };
+        update(&mut st);
+        st.clone()
+    };
+    ipc.emit_event("scan", &snap);
+}
+
 /// Updates live scan snapshot state and pushes an SSE `scan` event for each progress callback.
 fn record_scan_progress(ev: ProgressEvent<'_>, state: &Arc<Mutex<WebScanSnapshot>>, ipc: &WebIpcBridge)
 {
-    let Ok(mut st) = state.lock()
-    else
-    {
-        return;
-    };
-    match ev
+    update_and_emit(state, ipc, |st| match ev
     {
         ProgressEvent::Http3Unavailable =>
         {
-            push_scan_log(&mut st, "[warn] curl lacks HTTP/3 support; skipping http3".to_owned());
+            push_scan_log(st, "[warn] curl lacks HTTP/3 support; skipping http3".to_owned());
         }
         ProgressEvent::Baseline { domain, proto, ipv, outcome } =>
         {
             let tag = outcome.baseline_log_tag();
             st.label = format!("Baseline {domain} ({proto}/{ipv}): {}", outcome.summary());
             push_scan_log(
-                &mut st,
+                st,
                 format!("[baseline] {domain} ({proto}/{ipv}) -> {} [{tag}]", outcome.summary()),
             );
         }
@@ -359,13 +431,12 @@ fn record_scan_progress(ev: ProgressEvent<'_>, state: &Arc<Mutex<WebScanSnapshot
             if outcome.is_success()
             {
                 push_scan_log(
-                    &mut st,
+                    st,
                     format!("[PASS {index}/{total}] {domain} :: {} -> {}", strategy.id, outcome.summary()),
                 );
             }
         }
-    }
-    ipc.emit_event("scan", &*st);
+    });
 }
 
 /// Renders minimal covering `nfqws2.toml` and stores final scan target summaries into shared state.
@@ -390,8 +461,7 @@ fn finalize_scan_snapshot(
             DomainScope::ScannedOnly,
         )
     };
-    if let Ok(mut st) = state.lock()
-    {
+    update_and_emit(state, ipc, |st| {
         st.status = "done".to_owned();
         st.progress_done = st.progress_total;
         st.label = if report.interrupted
@@ -446,8 +516,7 @@ fn finalize_scan_snapshot(
             })
             .collect();
         st.rendered_toml = rendered_toml;
-        ipc.emit_event("scan", &*st);
-    }
+    });
 }
 
 /// Runs the background capture worker, firewall guard lifetime, and scan orchestration.
@@ -487,15 +556,13 @@ fn run_scan_worker(
     }
 }
 
-/// Records scan failure state and emits final SSE `scan` event.
+/// Records scan failure state and emits final SSE `scan` event outside the snapshot lock.
 fn finish_scan_error(state: &Arc<Mutex<WebScanSnapshot>>, ipc: &WebIpcBridge, err: String)
 {
-    if let Ok(mut st) = state.lock()
-    {
+    update_and_emit(state, ipc, |st| {
         st.status = "error".to_owned();
         st.label = format!("Error: {err}");
         st.error = Some(err.clone());
-        push_scan_log(&mut st, format!("[error] {err}"));
-        ipc.emit_event("scan", &*st);
-    }
+        push_scan_log(st, format!("[error] {err}"));
+    });
 }

@@ -72,13 +72,13 @@ impl WebServerHandle
         self.addr
     }
 
-    /// Signals the accept loop and IPC bridge to stop and joins background threads.
+    /// Signals the accept loop, scan worker, and IPC bridge to stop and joins background threads.
     pub fn shutdown(&mut self)
     {
         self.stop
             .store(true, Ordering::Release);
         self.scan_job
-            .stop();
+            .shutdown();
         self.ipc
             .shutdown();
         if let Some(handle) = self

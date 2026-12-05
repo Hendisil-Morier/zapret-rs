@@ -6,7 +6,9 @@ use std::io::{BufRead, BufReader, Read, Write};
 /// Loopback HTTP client sockets.
 use std::net::{SocketAddr, TcpStream};
 /// Raw mock Unix domain control socket listener verifying handshake and reconnect timing.
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
+use std::path::PathBuf;
 /// Shared telemetry hub and graceful test thread shutdown flags.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -151,16 +153,24 @@ fn verify_sse_status_and_packet_stream(addr: SocketAddr, hub: &TelemetryHub)
     assert!(collected.contains("event: packet"));
 }
 
-#[test]
-fn web_bridge_streams_status_sse_and_executes_daemon_actions()
+/// Creates a mode-`0700` temporary directory paired with its `control.sock` path (immune to parallel `umask` changes).
+fn temp_control_sock_dir(label: &str) -> (PathBuf, PathBuf)
 {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("clock")
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!("zapret_web_ipc_{}_{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("zapret_{label}_{}_{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).expect("chmod 0700");
     let sock = dir.join("control.sock");
+    (dir, sock)
+}
+
+#[test]
+fn web_bridge_streams_status_sse_and_executes_daemon_actions()
+{
+    let (dir, sock) = temp_control_sock_dir("web_ipc");
 
     let counters = Arc::new(PacketCounters::default());
     counters
@@ -252,13 +262,7 @@ fn web_bridge_streams_status_sse_and_executes_daemon_actions()
 #[test]
 fn web_bridge_consumes_subscribe_ack_before_command_and_ignores_mismatched_ack()
 {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("clock")
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!("zapret_web_ack_{}_{nanos}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    let sock = dir.join("control.sock");
+    let (dir, sock) = temp_control_sock_dir("web_ack");
     let listener = UnixListener::bind(&sock).expect("bind unix sock");
     listener
         .set_nonblocking(true)
@@ -425,13 +429,7 @@ fn web_bridge_consumes_subscribe_ack_before_command_and_ignores_mismatched_ack()
 #[test]
 fn web_bridge_sleeps_between_failed_reconnects()
 {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("clock")
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!("zapret_web_spin_{}_{nanos}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("mkdir");
-    let sock = dir.join("control.sock");
+    let (dir, sock) = temp_control_sock_dir("web_spin");
     let listener = UnixListener::bind(&sock).expect("bind unix sock");
     listener
         .set_nonblocking(true)

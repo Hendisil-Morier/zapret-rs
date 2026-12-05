@@ -304,3 +304,46 @@ fn config_upload_blocks_path_traversal_and_external_file_disclosure()
     let _ = fs::remove_file(&outside);
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Verifies `WebScanJob` stop/shutdown lifecycle and `/api/scan/stop` route under server shutdown.
+#[test]
+fn web_scan_job_stop_and_shutdown_complete_cleanly()
+{
+    use zapret_rs::tools::web::scan_job::WebScanJob;
+
+    let job = WebScanJob::default();
+    assert_eq!(
+        job.snapshot()
+            .status,
+        "idle"
+    );
+    assert!(!job.stop());
+    job.shutdown();
+    drop(job);
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("zapret_web_scan_stop_{}_{nanos}", std::process::id()));
+    fs::create_dir_all(&dir).expect("mkdir");
+    let bind: SocketAddr = "127.0.0.1:0"
+        .parse()
+        .expect("loopback");
+    let (auth, _) = WebAuth::new(bind, Some("ops-token".to_owned()), false).expect("auth");
+    let mut web = start_web_server(WebConfig {
+        bind,
+        auth,
+        control_socket: Some(dir.join("missing.sock")),
+        config: None,
+        lua_dir: None,
+    })
+    .expect("start web");
+
+    let (st_stop, body_stop) = post_json_http(web.addr(), "/api/scan/stop", "{}");
+    assert_eq!(st_stop, 200);
+    assert!(body_stop.contains("\"stopped\":false"), "idle stop must report false: {body_stop}");
+
+    web.shutdown();
+    let _ = fs::remove_dir_all(&dir);
+}
