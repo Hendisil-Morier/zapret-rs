@@ -93,12 +93,6 @@ pub struct FinderState
 
 impl FinderState
 {
-    /// Initializes Tab 1 state from CLI config/Lua path overrides and `--no-nft`.
-    pub fn from_cli(initial_config: Option<PathBuf>, initial_lua_dir: Option<PathBuf>, no_nft: bool) -> Self
-    {
-        Self::from_startup(initial_config, initial_lua_dir, no_nft, FinderPrefs::default())
-    }
-
     /// Initializes Tab 1 state from CLI path overrides and persisted [`FinderPrefs`].
     pub fn from_startup(
         initial_config: Option<PathBuf>,

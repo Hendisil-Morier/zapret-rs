@@ -20,6 +20,8 @@ use clap::Parser;
 /// Default control IPC endpoint path passed into Windows Scheduled Task definitions.
 #[cfg(windows)]
 use crate::control::default_control_socket_path;
+/// Shared effective-UID helper consolidated under runtime privileges.
+use crate::runtime::current_uid_or_zero;
 /// Linux host integration helpers for capabilities and systemd service installation/removal.
 #[cfg(target_os = "linux")]
 use crate::tools::installer_sys::{apply_net_caps, install_systemd_service, uninstall_systemd_service};
@@ -104,24 +106,16 @@ struct UninstallCli
     service: bool,
 }
 
-/// Returns effective UID on Unix (used to choose default prefix `/usr/local` vs `~/.local`).
-fn current_euid() -> u32
+/// Returns `true` on Unix when running as `euid == 0` (system install default `/usr/local`).
+fn is_privileged_unix_install() -> bool
 {
-    #[cfg(unix)]
-    {
-        // SAFETY: `geteuid` has no preconditions and cannot fail.
-        unsafe { libc::geteuid() }
-    }
-    #[cfg(not(unix))]
-    {
-        1000
-    }
+    cfg!(unix) && current_uid_or_zero() == 0
 }
 
 /// Chooses the default install prefix (`~/.local` for unprivileged installs, `/usr/local` otherwise).
 fn default_install_prefix(prefer_system: bool) -> PathBuf
 {
-    if prefer_system || current_euid() == 0
+    if prefer_system || is_privileged_unix_install()
     {
         return PathBuf::from("/usr/local");
     }
@@ -427,7 +421,7 @@ fn perform_uninstall(cli: &UninstallCli) -> Result<(), String>
                 .join("bin")
                 .join(main_name)
                 .exists()
-                && current_euid() != 0
+                && !is_privileged_unix_install()
             {
                 user_prefix
             }

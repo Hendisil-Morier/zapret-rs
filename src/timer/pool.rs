@@ -60,8 +60,6 @@ pub struct TimerPool
     timers: BTreeMap<String, TimerEntry>,
     /// Maximum allowed concurrent timers (`0` disables capacity clamping).
     max_timers: usize,
-    /// Mutation flag indicating timers were inserted, deleted, or replaced during execution.
-    dirty: bool,
     /// Monotonically increasing sequence generator to distinguish recreated timer instances.
     next_seq: u64,
 }
@@ -85,7 +83,7 @@ impl TimerPool
     /// Creates an empty timer pool capped at `max_timers` concurrent entries (`0` = unbounded).
     pub fn with_max_timers(max_timers: usize) -> Self
     {
-        Self { timers: BTreeMap::new(), max_timers, dirty: false, next_seq: 1 }
+        Self { timers: BTreeMap::new(), max_timers, next_seq: 1 }
     }
 
     /// Returns the configured maximum active timer capacity (`0` = unbounded).
@@ -106,18 +104,6 @@ impl TimerPool
     {
         self.timers
             .len()
-    }
-
-    /// Returns whether the timer pool was mutated since the flag was last cleared.
-    pub fn is_dirty(&self) -> bool
-    {
-        self.dirty
-    }
-
-    /// Clears or marks the re-entrancy mutation flag.
-    pub fn set_dirty(&mut self, dirty: bool)
-    {
-        self.dirty = dirty;
     }
 
     /// Inserts or replaces a timer identified by `name`.
@@ -160,22 +146,15 @@ impl TimerPool
 
         self.timers
             .insert(name, entry);
-        self.dirty = true;
         Ok(())
     }
 
     /// Removes the timer named `name`, returning `true` if it existed.
     pub fn del(&mut self, name: &str) -> bool
     {
-        let removed = self
-            .timers
+        self.timers
             .remove(name)
-            .is_some();
-        if removed
-        {
-            self.dirty = true;
-        }
-        removed
+            .is_some()
     }
 
     /// Returns a metadata snapshot for the timer named `name`, or `None` if not found.
@@ -208,12 +187,9 @@ impl TimerPool
             .collect()
     }
 
-    /// Computes the earliest monotonic deadline among all registered timers.
-    ///
-    /// Clears `dirty` to `false` and returns `None` if the pool is empty.
+    /// Computes the earliest monotonic deadline among all registered timers, or `None` if empty.
     pub fn next_deadline_ms(&mut self) -> Option<u64>
     {
-        self.dirty = false;
         self.timers
             .values()
             .map(|e| e.bt_next)
@@ -281,10 +257,6 @@ impl TimerPool
                     .is_some();
                 continue;
             };
-
-            pool_rc
-                .borrow_mut()
-                .dirty = false;
 
             let call_res = func.call::<()>((name.clone(), data));
 

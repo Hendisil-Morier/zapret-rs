@@ -18,20 +18,8 @@ pub struct PeerCredentials
 /// Predicate determining whether a peer UID is authorized to access `daemon_uid`'s socket.
 pub type PeerUidCheck = fn(peer_uid: u32, daemon_uid: u32) -> bool;
 
-/// Returns the current process effective UID (`geteuid` on Unix, `0` elsewhere).
-#[cfg(unix)]
-pub fn current_euid() -> u32
-{
-    // SAFETY: `geteuid()` takes no arguments and always succeeds.
-    unsafe { libc::geteuid() }
-}
-
-/// Returns `0` on non-Unix platforms lacking POSIX `geteuid`.
-#[cfg(not(unix))]
-pub fn current_euid() -> u32
-{
-    0
-}
+/// Re-exported effective UID helper avoiding duplicate POSIX/fallback definitions.
+pub use crate::runtime::current_uid_or_zero as current_euid;
 
 /// Default authorization check allowing only peers running as the exact daemon UID.
 pub fn same_uid(peer_uid: u32, daemon_uid: u32) -> bool

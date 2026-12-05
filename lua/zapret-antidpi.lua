@@ -78,6 +78,18 @@ local tonumber, tostring, type, pairs, ipairs = tonumber, tostring, type, pairs,
 local bitand, bitor, bitnot, u32add = bitand, bitor, bitnot, u32add
 local str_sub, str_find, str_byte = string.sub, string.find, string.byte
 
+local function seqovl_prefix(desync, tag, seqovl_len)
+	local pat = "\x00"
+	if desync.arg.seqovl_pattern then
+		if desync.arg.optional and not blob_exist(desync, desync.arg.seqovl_pattern) then
+			DLOG(tag..": blob '"..desync.arg.seqovl_pattern.."' not found. using zero pattern")
+		else
+			pat = blob(desync, desync.arg.seqovl_pattern)
+		end
+	end
+	return pattern(pat, 1, seqovl_len)
+end
+
 -- drop packet
 -- standard args : direction, payload
 function drop(ctx, desync)
@@ -512,15 +524,7 @@ function multisplit(ctx, desync)
 					local seqovl=0
 					if i==0 and desync.arg.seqovl and tonumber(desync.arg.seqovl)>0 then
 						seqovl = tonumber(desync.arg.seqovl)
-						local pat="\x00"
-						if desync.arg.seqovl_pattern then
-							if desync.arg.optional and not blob_exist(desync, desync.arg.seqovl_pattern) then
-								DLOG("multisplit: blob '"..desync.arg.seqovl_pattern.."' not found. using zero pattern")
-							else
-								pat = blob(desync,desync.arg.seqovl_pattern)
-							end
-						end
-						part = pattern(pat,1,seqovl)..part
+						part = seqovl_prefix(desync, "multisplit", seqovl)..part
 					end
 					if b_debug then DLOG("multisplit: sending part "..(i+1).." "..(pos_start-1).."-"..(pos_end-1).." len="..#part.." seqovl="..seqovl.." : "..hexdump_dlog(part)) end
 					if not rawsend_payload_segmented(desync,part,pos_start-1-seqovl) then
@@ -570,15 +574,7 @@ function multidisorder_send(desync, data, seqovl, pos)
 				DLOG("multidisorder: seqovl cancelled because seqovl "..(seqovl-1).." is not less than the first split pos "..(pos[1]-1))
 			else
 				ovl = seqovl - 1
-				local pat="\x00"
-				if desync.arg.seqovl_pattern then
-					if desync.arg.optional and not blob_exist(desync, desync.arg.seqovl_pattern) then
-						DLOG("multidisorder: blob '"..desync.arg.seqovl_pattern.."' not found. using zero pattern")
-					else
-						pat = blob(desync,desync.arg.seqovl_pattern)
-					end
-				end
-				part = pattern(pat,1,ovl)..part
+				part = seqovl_prefix(desync, "multidisorder", ovl)..part
 			end
 		end
 		if b_debug then DLOG("multidisorder: sending part "..(i+1).." "..(pos_start-1).."-"..(pos_end-1).." len="..#part.." seqovl="..ovl.." : "..hexdump_dlog(part)) end
@@ -869,15 +865,7 @@ function fakedsplit(ctx, desync)
 					local seqovl=0
 					if desync.arg.seqovl and tonumber(desync.arg.seqovl)>0 then
 						seqovl = tonumber(desync.arg.seqovl)
-						pat="\x00"
-						if desync.arg.seqovl_pattern then
-							if desync.arg.optional and not blob_exist(desync, desync.arg.seqovl_pattern) then
-								DLOG("fakedsplit: blob '"..desync.arg.seqovl_pattern.."' not found. using zero pattern")
-							else
-								pat = blob(desync,desync.arg.seqovl_pattern)
-							end
-						end
-						part = pattern(pat,1,seqovl)..part
+						part = seqovl_prefix(desync, "fakedsplit", seqovl)..part
 					end
 					if b_debug then DLOG("fakedsplit: sending real part 1 : 0-"..(pos-2).." len="..#part.." seqovl="..seqovl.." : "..hexdump_dlog(part)) end
 					if not rawsend_payload_segmented(desync,part,-seqovl, opts_orig) then return VERDICT_PASS end
@@ -979,15 +967,7 @@ function fakeddisorder(ctx, desync)
 								DLOG("fakeddisorder: seqovl cancelled because seqovl "..seqovl.." is not less than the split pos "..(pos-1))
 								seqovl = 0
 							else
-								local pat="\x00"
-								if desync.arg.seqovl_pattern then
-									if desync.arg.optional and not blob_exist(desync, desync.arg.seqovl_pattern) then
-										DLOG("fakeddisorder: blob '"..desync.arg.seqovl_pattern.."' not found. using zero pattern")
-									else
-										pat = blob(desync,desync.arg.seqovl_pattern)
-									end
-								end
-								part = pattern(pat,1,seqovl)..part
+								part = seqovl_prefix(desync, "fakeddisorder", seqovl)..part
 							end
 						else
 							DLOG("fakeddisorder: seqovl cancelled because could not resolve marker '"..desync.arg.seqovl.."'")
@@ -1071,15 +1051,7 @@ function tcpseg(ctx, desync)
 				local seqovl=0
 				if desync.arg.seqovl and tonumber(desync.arg.seqovl)>0 then
 					seqovl = tonumber(desync.arg.seqovl)
-					local pat="\x00"
-					if desync.arg.seqovl_pattern then
-						if desync.arg.optional and not blob_exist(desync, desync.arg.seqovl_pattern) then
-							DLOG("tcpseg: blob '"..desync.arg.seqovl_pattern.."' not found. using zero pattern")
-						else
-							pat = blob(desync,desync.arg.seqovl_pattern)
-						end
-					end
-					part = pattern(pat,1,seqovl)..part
+					part = seqovl_prefix(desync, "tcpseg", seqovl)..part
 				end
 				if b_debug then DLOG("tcpseg: sending "..(pos[1]-1).."-"..(pos[2]-1).." len="..#part.." seqovl="..seqovl.." : "..hexdump_dlog(part)) end
 				rawsend_payload_segmented(desync,part,pos[1]-1-seqovl)
