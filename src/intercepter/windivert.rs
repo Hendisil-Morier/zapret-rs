@@ -25,6 +25,20 @@ const WAIT_TIMEOUT: u32 = 258;
 /// Maximum single-packet capture buffer size matching IPv4/IPv6 jumbo limits.
 const CAPTURE_BUF_LEN: usize = 65_536;
 
+/// Converts a timer deadline into a Win32 `WaitForSingleObject` millisecond timeout,
+/// preserving zero waits cleanly.
+pub fn compute_windivert_wait_ms(timeout: Option<Duration>) -> u32
+{
+    match timeout
+    {
+        None => DEFAULT_WAIT_MS,
+        Some(d) if d.is_zero() => 0,
+        Some(d) => u32::try_from(d.as_millis())
+            .unwrap_or(u32::MAX)
+            .max(1),
+    }
+}
+
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn CreateEventW(attrs: *const core::ffi::c_void, manual: i32, initial: i32, name: *const u16) -> isize;
@@ -239,7 +253,6 @@ impl<'a> OverlappedRecvGuard<'a>
                 Ok(false) =>
                 {
                     self.pending = true;
-                    return Ok(RecvStep::TimedOut);
                 }
                 Err(err) if stop.load(Ordering::Acquire) =>
                 {
@@ -339,11 +352,7 @@ impl PacketIntercepter for WinDivertIntercepter
             {
                 break;
             }
-            let wait_ms = timeout.map_or(DEFAULT_WAIT_MS, |d| {
-                u32::try_from(d.as_millis())
-                    .unwrap_or(u32::MAX)
-                    .max(1)
-            });
+            let wait_ms = compute_windivert_wait_ms(timeout);
             let read_len = match guard.poll_step(wait_ms, stop)?
             {
                 RecvStep::Ready(n) => n,

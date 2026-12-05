@@ -235,17 +235,17 @@ fn run_accept_loop(
                 Err(_) => break,
             };
             #[cfg(unix)]
-            let allowed = match peer_credentials(&stream)
             {
-                Ok(creds) => (config.uid_check)(creds.uid, expected_uid),
-                Err(_) => false,
-            };
-            #[cfg(not(unix))]
-            let allowed = verify_loopback_token(&mut stream, &bound.auth_token);
-            if !allowed
-            {
-                let _ = stream.shutdown(Shutdown::Both);
-                continue;
+                let allowed = match peer_credentials(&stream)
+                {
+                    Ok(creds) => (config.uid_check)(creds.uid, expected_uid),
+                    Err(_) => false,
+                };
+                if !allowed
+                {
+                    let _ = stream.shutdown(Shutdown::Both);
+                    continue;
+                }
             }
             let Ok(mut guard) = client_joins.lock()
             else
@@ -267,7 +267,19 @@ fn run_accept_loop(
             let cfg = config.clone();
             let h = Arc::clone(&hub);
             let st = Arc::clone(&stop);
-            guard.push(thread::spawn(move || serve_client(id, stream, cfg, h, st)));
+            #[cfg(not(unix))]
+            let auth_token = bound
+                .auth_token
+                .clone();
+            guard.push(thread::spawn(move || {
+                #[cfg(not(unix))]
+                if !verify_loopback_token(&mut stream, &auth_token)
+                {
+                    let _ = stream.shutdown(Shutdown::Both);
+                    return;
+                }
+                serve_client(id, stream, cfg, h, st);
+            }));
         }
     }
 

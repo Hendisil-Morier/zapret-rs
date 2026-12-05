@@ -2,6 +2,11 @@
 
 #![cfg(windows)]
 
+/// Standard duration helper verifying zero vs sub-millisecond wait calculations.
+use std::time::Duration;
+
+/// WinDivert wait-timeout calculator under test.
+use zapret_rs::intercepter::windivert::compute_windivert_wait_ms;
 /// WinDivert send-only flag constant and address builder under test.
 use zapret_rs::intercepter::windivert_ffi::{WINDIVERT_FLAG_SEND_ONLY, WinDivertAddress};
 /// Windows `ifout` index parser and `Impostor=1` min-TTL adjustment under test.
@@ -45,7 +50,9 @@ fn bump_impostor_min_ttl_raises_ttl1_and_updates_ipv4_checksum_without_allocatin
         [0x45, 0x00, 0x00, 0x14, 0x00, 0x01, 0x00, 0x00, 0x01, 0x06, 0x00, 0x00, 10, 0, 0, 1, 10, 0, 0, 2];
     let csum = |hdr: &[u8]| -> u16 {
         let mut sum: u32 = 0;
-        for chunk in hdr.chunks_exact(2)
+        for chunk in hdr
+            .as_chunks::<2>()
+            .0
         {
             sum += u32::from(u16::from_be_bytes([chunk[0], chunk[1]]));
         }
@@ -66,4 +73,13 @@ fn bump_impostor_min_ttl_raises_ttl1_and_updates_ipv4_checksum_without_allocatin
 
     // Higher TTL leaves packet borrowed untouched.
     assert!(matches!(bump_impostor_min_ttl(&bumped), Cow::Borrowed(_)));
+}
+
+#[test]
+fn compute_windivert_wait_ms_preserves_zero_and_rounds_sub_ms_up()
+{
+    assert_eq!(compute_windivert_wait_ms(Some(Duration::ZERO)), 0);
+    assert_eq!(compute_windivert_wait_ms(Some(Duration::from_micros(250))), 1);
+    assert_eq!(compute_windivert_wait_ms(Some(Duration::from_millis(12))), 12);
+    assert_eq!(compute_windivert_wait_ms(None), 50);
 }
