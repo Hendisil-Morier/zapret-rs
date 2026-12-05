@@ -9,7 +9,10 @@ use crate::tools::{IpFamily, ProbeProtocol, ScanReport};
 /// Top-level navigation tabs and shared scroll helpers, re-exported for existing paths.
 pub use crate::tui::tabs::{ActiveTab, adjust_log_scroll_key, adjust_pane_scroll_key};
 /// Shared inline text buffer outcome, editor, list windowing, and cursor stepping helpers.
-pub(crate) use crate::tui::tabs::{TextInputOutcome, handle_inline_text_key, step_selection, visible_window};
+pub(crate) use crate::tui::tabs::{
+    TextInputOutcome, apply_cursor_edit_key, format_inline_cursor_value, handle_inline_text_key_with_cursor,
+    pane_max_scroll, step_selection, step_u16_scroll, visible_window, wrapped_visual_lines,
+};
 
 /// Interactive form rows on the Strategy Finder tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

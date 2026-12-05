@@ -242,7 +242,7 @@ pub(crate) fn hint_live_note(state: &AppState, id: HintId) -> Option<String>
             {
                 "Status: bundled or auto-detected Lua".to_owned()
             }
-            else if std::path::Path::new(path).is_dir()
+            else if crate::tools::expand_tilde(path).is_dir()
             {
                 format!("Status: directory exists ({path})")
             }

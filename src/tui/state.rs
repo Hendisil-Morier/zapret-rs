@@ -1,5 +1,7 @@
 //! Mutable `zapret-rs` TUI application state and pure keyboard/event state transitions.
 
+/// Interior-mutable scroll bound cache for the `?` keybindings popup.
+use std::cell::Cell;
 /// Bounded ring buffers for live scan and daemon log panels.
 use std::collections::VecDeque;
 /// Path handling for config files, Lua directories, control sockets, and executable paths.
@@ -39,7 +41,9 @@ use crate::tui::tab_states::{ConfigTabState, FinderState, RunState, StatusTabSta
 /// Configurable color theme palette.
 use crate::tui::theme_config::Theme;
 /// Shared TUI enums and worker event types.
-use crate::tui::types::{ActiveTab, AppAction, FinderField, PanelFocusState, PostCapsAction};
+use crate::tui::types::{
+    ActiveTab, AppAction, FinderField, PanelFocusState, PostCapsAction, step_u16_scroll,
+};
 
 /// Maximum number of log lines retained in each scrollable log panel.
 const MAX_LOG_LINES: usize = 200;
@@ -55,6 +59,10 @@ pub struct AppState
     pub modal: Option<AuthModal>,
     /// `true` while the centered `?` keybindings popup is open.
     pub help_open: bool,
+    /// Vertical line scroll offset inside the centered `?` keybindings popup.
+    pub help_scroll: u16,
+    /// Cached maximum vertical scroll offset for the `?` keybindings popup from the last draw.
+    pub(crate) help_max_scroll: Cell<u16>,
     /// Action automatically resumed once capability grant triggers a seamless restart.
     pub pending_caps_action: Option<PostCapsAction>,
     /// Per-tab focused panel and scroll offsets switched via `Tab` / `Shift+Tab`.
@@ -139,6 +147,8 @@ impl AppState
             status_banner: format!("Ready. Press '{help_key}' for keybindings."),
             modal: None,
             help_open: false,
+            help_scroll: 0,
+            help_max_scroll: Cell::new(0),
             pending_caps_action: None,
             focus: PanelFocusState::default(),
             theme: resolved.theme,
@@ -282,9 +292,56 @@ impl AppState
         }
     }
 
+    /// Steps `help_scroll` by signed `delta`, clamped when `help_max_scroll` was rendered.
+    pub(crate) fn step_help_scroll(&mut self, delta: isize)
+    {
+        step_u16_scroll(
+            &mut self.help_scroll,
+            self.help_max_scroll
+                .get(),
+            delta,
+        );
+    }
+
+    /// Handles navigation scroll and dismissal keys while the `?` keybinds popup is open.
+    fn handle_help_modal_key(&mut self, key: KeyEvent) -> AppAction
+    {
+        if let Some(delta) = self
+            .keybinds
+            .nav
+            .vertical_delta(key, 5)
+        {
+            self.step_help_scroll(delta);
+            return AppAction::None;
+        }
+        if matches!(key.code, KeyCode::Esc | KeyCode::Enter)
+            || self
+                .keybinds
+                .global
+                .help
+                .contains(key)
+            || self
+                .keybinds
+                .global
+                .quit
+                .contains(key)
+        {
+            self.help_open = false;
+            self.help_scroll = 0;
+            self.reset_hint();
+        }
+        AppAction::None
+    }
+
     /// Processes a terminal key press and returns any side-effect [`AppAction`] for the runner.
     pub fn handle_key(&mut self, key: KeyEvent) -> AppAction
     {
+        if self
+            .settings
+            .capturing_rebind
+        {
+            return self.handle_settings_key(key);
+        }
         if let Some(clip_act) = self.handle_clipboard_shortcut(key)
         {
             return clip_act;
@@ -356,22 +413,7 @@ impl AppState
         }
         if self.help_open
         {
-            if matches!(key.code, KeyCode::Esc | KeyCode::Enter)
-                || self
-                    .keybinds
-                    .global
-                    .help
-                    .contains(key)
-                || self
-                    .keybinds
-                    .global
-                    .quit
-                    .contains(key)
-            {
-                self.help_open = false;
-                self.reset_hint();
-            }
-            return AppAction::None;
+            return self.handle_help_modal_key(key);
         }
         if self
             .finder

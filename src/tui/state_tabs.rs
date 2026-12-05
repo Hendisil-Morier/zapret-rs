@@ -22,6 +22,7 @@ use crate::tui::state::AppState;
 /// Tab focus enums, scroll helpers, action results, and daemon run lifecycle states.
 use crate::tui::types::{
     AppAction, ConfigFocus, RunFocus, RunStatus, adjust_log_scroll_key, adjust_pane_scroll_key,
+    pane_max_scroll,
 };
 
 impl AppState
@@ -158,24 +159,38 @@ impl AppState
             .keybinds
             .nav
             .clone();
-        let scroll = match self
+        let (tw, th, nw, nh) = self
+            .config
+            .config_view_dims
+            .get();
+        let (max_scroll, scroll) = match self
             .focus
             .config
         {
-            ConfigFocus::Toml =>
-            {
+            ConfigFocus::Toml => (
+                pane_max_scroll(
+                    &self
+                        .config
+                        .active_toml,
+                    tw,
+                    th,
+                ),
                 &mut self
                     .config
-                    .toml_scroll
-            }
+                    .toml_scroll,
+            ),
             ConfigFocus::Nft =>
             {
-                &mut self
-                    .focus
-                    .nft_scroll
+                let (_, script) = self.filter_preview();
+                (
+                    pane_max_scroll(&script, nw, nh),
+                    &mut self
+                        .focus
+                        .nft_scroll,
+                )
             }
         };
-        if adjust_pane_scroll_key(scroll, key, &nav)
+        if adjust_pane_scroll_key(scroll, max_scroll, key, &nav)
         {
             return AppAction::None;
         }
@@ -212,61 +227,76 @@ impl AppState
     /// Re-reads `hostlist_auto` paths, learned domains, and `hostlist_exclude` blacklist entries.
     pub fn refresh_autohostlist(&mut self)
     {
-        self.config
-            .autohostlist_paths
-            .clear();
-        self.config
-            .autohostlist_entries
-            .clear();
-        self.config
-            .exclude_entries
-            .clear();
-        if self
-            .config
-            .active_toml
-            .trim()
-            .is_empty()
-        {
-            self.hostlist
-                .clamp_selection(&self.config);
-            return;
-        }
+        let _ = self.refresh_autohostlist_if_changed();
+    }
+
+    /// Re-reads Tab 6 hostlists and returns `true` only when paths or domain entries actually changed.
+    pub fn refresh_autohostlist_if_changed(&mut self) -> bool
+    {
+        let prev_paths = std::mem::take(
+            &mut self
+                .config
+                .autohostlist_paths,
+        );
+        let prev_auto = std::mem::take(
+            &mut self
+                .config
+                .autohostlist_entries,
+        );
+        let prev_excl = std::mem::take(
+            &mut self
+                .config
+                .exclude_entries,
+        );
         let cfg_path = expand_tilde(
             &self
                 .finder
                 .output_path,
         );
-        let Ok(cfg) = AppConfig::from_toml_str(
-            &self
-                .config
-                .active_toml,
-            cfg_path.parent(),
-        )
-        else
+        if !self
+            .config
+            .active_toml
+            .trim()
+            .is_empty()
+            && let Ok(cfg) = AppConfig::from_toml_str(
+                &self
+                    .config
+                    .active_toml,
+                cfg_path.parent(),
+            )
         {
-            self.hostlist
-                .clamp_selection(&self.config);
-            return;
-        };
-        let seen_paths = configured_autohostlist_paths(&cfg);
-        let mut domains = BTreeSet::new();
-        for path in &seen_paths
-        {
-            for line in read_hostlist_lines(path)
+            let seen_paths = configured_autohostlist_paths(&cfg);
+            let mut domains = BTreeSet::new();
+            for path in &seen_paths
             {
-                domains.insert(line);
+                for line in read_hostlist_lines(path)
+                {
+                    domains.insert(line);
+                }
             }
+            self.config
+                .autohostlist_paths = seen_paths;
+            self.config
+                .autohostlist_entries = domains
+                .into_iter()
+                .collect();
+            self.config
+                .exclude_entries = extract_exclude_domains(&cfg);
         }
-        self.config
-            .autohostlist_paths = seen_paths;
-        self.config
-            .autohostlist_entries = domains
-            .into_iter()
-            .collect();
-        self.config
-            .exclude_entries = extract_exclude_domains(&cfg);
         self.hostlist
             .clamp_selection(&self.config);
+        prev_paths
+            != self
+                .config
+                .autohostlist_paths
+            || prev_auto
+                != self
+                    .config
+                    .autohostlist_entries
+            || prev_excl
+                != self
+                    .config
+                    .exclude_entries
     }
 
     /// Handles start, cancel, navigation, and clear keys on Tab 4 (Speed Test).
@@ -357,44 +387,6 @@ impl AppState
         AppAction::None
     }
 
-    /// Re-runs all Tab 5 operational health checks and clamps the selected row index.
-    pub fn refresh_status_checks(&mut self)
-    {
-        let (checks, new_cache) = crate::tui::status_check::collect_component_statuses_with_cache(self);
-        self.status
-            .checks = checks;
-        if self
-            .status
-            .probe_cache
-            .is_none()
-            && let Some(cache) = new_cache
-        {
-            self.status
-                .probe_cache = Some(cache);
-        }
-        if !self
-            .status
-            .checks
-            .is_empty()
-        {
-            self.status
-                .selected = self
-                .status
-                .selected
-                .min(
-                    self.status
-                        .checks
-                        .len()
-                        - 1,
-                );
-        }
-        else
-        {
-            self.status
-                .selected = 0;
-        }
-    }
-
     /// Updates `active_toml` and refreshes `parsed_profiles` and `toml_error` validation state.
     pub fn set_active_toml(&mut self, toml: String)
     {
@@ -442,137 +434,5 @@ impl AppState
         self.config
             .toml_scroll = 0;
         self.refresh_autohostlist();
-    }
-
-    /// Handles navigation and action keys on Tab 5 (`Status`).
-    pub(crate) fn handle_status_key(&mut self, key: KeyEvent) -> AppAction
-    {
-        let len = self
-            .status
-            .checks
-            .len();
-        let nav = &self
-            .keybinds
-            .nav;
-        let st = &self
-            .keybinds
-            .status;
-        if len > 0
-            && nav
-                .up
-                .contains(key)
-        {
-            self.status
-                .selected = self
-                .status
-                .selected
-                .saturating_sub(1);
-            self.status
-                .hscroll = 0;
-        }
-        else if len > 0
-            && nav
-                .down
-                .contains(key)
-        {
-            self.status
-                .selected = (self
-                .status
-                .selected
-                + 1)
-            .min(len - 1);
-            self.status
-                .hscroll = 0;
-        }
-        else if nav
-            .left
-            .contains(key)
-        {
-            self.status
-                .hscroll = self
-                .status
-                .hscroll
-                .saturating_sub(4);
-        }
-        else if nav
-            .right
-            .contains(key)
-        {
-            self.status
-                .hscroll = self
-                .status
-                .hscroll
-                .saturating_add(4);
-        }
-        else if nav
-            .home
-            .contains(key)
-        {
-            self.status
-                .selected = 0;
-            self.status
-                .hscroll = 0;
-        }
-        else if st
-            .refresh
-            .contains(key)
-        {
-            self.status
-                .probe_cache = None;
-            if self
-                .status
-                .bg_probe_available
-            {
-                self.status
-                    .refresh_pending = true;
-            }
-            self.refresh_status_checks();
-            self.status_banner = "Refreshed operational component checks.".to_owned();
-        }
-        else if st
-            .export_debug
-            .contains(key)
-        {
-            self.status_banner = match crate::tui::debug_report::export_debug_report(self)
-            {
-                Ok(path) => format!("Exported debug report to {}", path.display()),
-                Err(err) => format!("Debug export failed: {err}"),
-            };
-        }
-        else if st
-            .next_dns
-            .contains(key)
-        {
-            self.status
-                .dns_preset = self
-                .status
-                .dns_preset
-                .next();
-            let apply_key = self
-                .keybinds
-                .status
-                .apply_dns
-                .primary_label();
-            self.refresh_status_checks();
-            self.status_banner = format!(
-                "DNS preset: {} (press '{}' to apply)",
-                self.status
-                    .dns_preset
-                    .label(),
-                apply_key
-            );
-        }
-        else if st
-            .apply_dns
-            .contains(key)
-        {
-            self.modal = Some(AuthModal::confirm(
-                ModalPurpose::ConfirmApplyDns,
-                self.status
-                    .dns_preset
-                    .command_preview(),
-            ));
-        }
-        AppAction::None
     }
 }

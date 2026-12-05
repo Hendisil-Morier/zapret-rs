@@ -1,5 +1,7 @@
 //! Live packet inspector ring-buffer state and verdict filter helpers for Tab 2.
 
+/// Interior-mutable scroll bound cache for the centered packet detail popup.
+use std::cell::Cell;
 /// Bounded ring buffer holding recently captured packets for Tab 2 inspection.
 use std::collections::VecDeque;
 
@@ -11,7 +13,9 @@ use crate::telemetry::{PacketRecord, PacketVerdict};
 /// Configurable inspector and navigation keymaps (`[keybinds.inspector]` and `[keybinds.nav]`).
 use crate::tui::keybind_schema::Keybinds;
 /// Shared inline text editing and clamped cursor-stepping helpers.
-use crate::tui::types::{TextInputOutcome, handle_inline_text_key, step_selection};
+use crate::tui::types::{
+    TextInputOutcome, handle_inline_text_key_with_cursor, step_selection, step_u16_scroll,
+};
 
 /// Maximum recent packets retained in memory for live TUI inspection.
 const MAX_INSPECT_PACKETS: usize = 300;
@@ -83,6 +87,8 @@ pub struct PacketInspectorState
     pub filter: VerdictFilter,
     /// Active text/attribute filter query (`/` search bar) applied on top of [`Self::filter`].
     pub filter_query: String,
+    /// Byte cursor inside [`Self::filter_query`] while editing.
+    pub filter_cursor: usize,
     /// When `true`, keystrokes edit [`Self::filter_query`] instead of triggering table/global keys.
     pub filter_editing: bool,
     /// When `true`, incoming packets are ignored so the current table stays frozen.
@@ -91,6 +97,10 @@ pub struct PacketInspectorState
     pub selected: usize,
     /// When `true`, renders the centered detail popup for the selected packet.
     pub detail_open: bool,
+    /// Vertical line scroll offset inside the centered packet detail payload preview.
+    pub detail_scroll: u16,
+    /// Cached maximum vertical scroll offset for the packet detail payload preview.
+    pub(crate) detail_max_scroll: Cell<u16>,
 }
 
 impl Default for PacketInspectorState
@@ -104,10 +114,13 @@ impl Default for PacketInspectorState
             reasm_packets: VecDeque::new(),
             filter: VerdictFilter::All,
             filter_query: String::new(),
+            filter_cursor: 0,
             filter_editing: false,
             paused: false,
             selected: 0,
             detail_open: false,
+            detail_scroll: 0,
+            detail_max_scroll: Cell::new(0),
         }
     }
 }
@@ -175,7 +188,19 @@ impl PacketInspectorState
             .clear();
         self.selected = 0;
         self.detail_open = false;
+        self.detail_scroll = 0;
         self.filter_editing = false;
+    }
+
+    /// Steps `detail_scroll` by signed `delta`, clamped when `detail_max_scroll` was rendered.
+    pub(crate) fn step_detail_scroll(&mut self, delta: isize)
+    {
+        step_u16_scroll(
+            &mut self.detail_scroll,
+            self.detail_max_scroll
+                .get(),
+            delta,
+        );
     }
 
     /// Returns filtered packet references in newest-first order using the dedicated ring buffers.
@@ -218,13 +243,25 @@ impl PacketInspectorState
                 .contains(key)
             {
                 self.detail_open = false;
+                self.detail_scroll = 0;
                 return Some("Closed packet detail.".to_owned());
+            }
+            if let Some(delta) = nav.vertical_delta(key, 5)
+            {
+                self.step_detail_scroll(delta);
             }
             return Some(String::new());
         }
         if self.filter_editing
         {
-            let msg = match handle_inline_text_key(&mut self.filter_query, key)
+            let prev_len = self
+                .filter_query
+                .len();
+            let msg = match handle_inline_text_key_with_cursor(
+                &mut self.filter_query,
+                &mut self.filter_cursor,
+                key,
+            )
             {
                 TextInputOutcome::Cancelled =>
                 {
@@ -249,7 +286,13 @@ impl PacketInspectorState
                 }
                 TextInputOutcome::Edited =>
                 {
-                    self.selected = 0;
+                    if self
+                        .filter_query
+                        .len()
+                        != prev_len
+                    {
+                        self.selected = 0;
+                    }
                     String::new()
                 }
                 TextInputOutcome::Ignored => String::new(),
@@ -292,6 +335,9 @@ impl PacketInspectorState
             .contains(key)
         {
             self.filter_editing = true;
+            self.filter_cursor = self
+                .filter_query
+                .len();
             return Some(
                 "Filter (proto: dir: port: verdict: profile: host: !neg): Enter apply, Esc clear".to_owned(),
             );
@@ -314,6 +360,7 @@ impl PacketInspectorState
                 .is_some()
             {
                 self.detail_open = true;
+                self.detail_scroll = 0;
                 let close_lbl = insp
                     .close_detail
                     .joined_label();

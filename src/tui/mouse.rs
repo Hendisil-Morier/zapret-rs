@@ -212,6 +212,7 @@ fn handle_footer_click(state: &mut AppState, col: u16, footer_area: Rect) -> App
     if (help_start..help_end).contains(&rel)
     {
         state.help_open = true;
+        state.help_scroll = 0;
         state.reset_hint();
         return AppAction::None;
     }
@@ -273,22 +274,9 @@ pub(crate) fn select_list_row(
     Some((row, already))
 }
 
-/// Applies `steps` vertical wheel steps to a top-anchored scroll offset bounded by rendered `total_lines`.
-pub(crate) fn scroll_clamped_lines(
-    scroll: &mut u16,
-    view_rect: Rect,
-    total_lines: usize,
-    dir: isize,
-    steps: u16,
-)
+/// Applies `steps` vertical wheel steps to a top-anchored scroll offset bounded by `max_scroll`.
+pub(crate) fn scroll_clamped_max(scroll: &mut u16, max_scroll: u16, dir: isize, steps: u16)
 {
-    let view_h = usize::from(
-        view_rect
-            .height
-            .saturating_sub(2),
-    )
-    .max(1);
-    let max_scroll = u16::try_from(total_lines.saturating_sub(view_h)).unwrap_or(u16::MAX);
     let next = if dir < 0 { scroll.saturating_sub(steps) } else { scroll.saturating_add(steps) };
     *scroll = next.min(max_scroll);
 }

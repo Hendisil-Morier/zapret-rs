@@ -13,7 +13,7 @@ use crate::config::DesyncAction;
 /// Completed Strategy Finder target result type rendered inside the modal.
 use crate::tools::TargetScanResult;
 /// Shared panel border helpers and centered detail modal shell helper.
-use crate::tui::theme::{panel_block, render_detail_modal_shell};
+use crate::tui::theme::{panel_block, render_detail_modal_shell, render_detail_scroll_footer};
 /// Configurable TUI color palette.
 use crate::tui::theme_config::Theme;
 
@@ -201,13 +201,5 @@ pub(crate) fn draw_finder_result_detail_modal(
         .scroll((scroll_y, 0));
     frame.render_widget(strategies_box, rows[1]);
 
-    frame.render_widget(
-        Paragraph::new(Span::styled(
-            "[Esc / d / Enter] Close   [Up / Down] Scroll",
-            Style::default()
-                .fg(theme.warn_bright)
-                .add_modifier(Modifier::BOLD),
-        )),
-        rows[2],
-    );
+    render_detail_scroll_footer(frame, rows[2], theme);
 }

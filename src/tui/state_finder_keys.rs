@@ -9,7 +9,8 @@ use crate::tools::ScanLevel;
 use crate::tui::state::AppState;
 /// Navigation, form descriptors, action results, and scroll/selection helpers.
 use crate::tui::types::{
-    ActiveTab, AppAction, FinderField, FinderFocus, FinderStatus, adjust_log_scroll_key, step_selection,
+    ActiveTab, AppAction, FinderField, FinderFocus, FinderStatus, adjust_log_scroll_key,
+    apply_cursor_edit_key, step_selection,
 };
 
 impl AppState
@@ -85,7 +86,6 @@ impl AppState
                         || nav
                             .end
                             .contains(key))
-                    && !matches!(key.code, KeyCode::Char('h' | 'l'))
                 {
                     let cap = self
                         .focused_text_buf_len()
@@ -243,7 +243,7 @@ impl AppState
             self.reset_hint();
             return AppAction::None;
         }
-        let pos = self
+        let mut cursor = self
             .finder
             .text_cursor;
         let Some(buf) = self.focused_text_buf_mut()
@@ -254,51 +254,7 @@ impl AppState
             self.reset_hint();
             return AppAction::None;
         };
-        let next_cursor = match code
-        {
-            KeyCode::Backspace if pos > 0 =>
-            {
-                let prev = buf[..pos]
-                    .char_indices()
-                    .next_back()
-                    .map(|(i, _)| i)
-                    .unwrap_or(0);
-                buf.remove(prev);
-                Some(prev)
-            }
-            KeyCode::Delete if pos < buf.len() =>
-            {
-                buf.remove(pos);
-                None
-            }
-            KeyCode::Left if pos > 0 => Some(
-                buf[..pos]
-                    .char_indices()
-                    .next_back()
-                    .map(|(i, _)| i)
-                    .unwrap_or(0),
-            ),
-            KeyCode::Right if pos < buf.len() => Some(
-                buf[pos..]
-                    .char_indices()
-                    .nth(1)
-                    .map(|(i, _)| pos + i)
-                    .unwrap_or(buf.len()),
-            ),
-            KeyCode::Home => Some(0),
-            KeyCode::End => Some(buf.len()),
-            KeyCode::Char(c)
-                if !c.is_control()
-                    && !key
-                        .modifiers
-                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
-            {
-                buf.insert(pos, c);
-                Some(pos + c.len_utf8())
-            }
-            _ => None,
-        };
-        if let Some(cursor) = next_cursor
+        if apply_cursor_edit_key(buf, &mut cursor, key)
         {
             self.finder
                 .text_cursor = cursor;

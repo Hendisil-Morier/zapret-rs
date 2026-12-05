@@ -77,6 +77,10 @@ pub fn draw_status_tab(frame: &mut Frame, area: Rect, state: &AppState)
     let summary_width = rows[0]
         .width
         .saturating_sub(32) as usize;
+    state
+        .status
+        .summary_width
+        .set(u16::try_from(summary_width).unwrap_or(u16::MAX));
     let capacity = usize::from(
         rows[0]
             .height

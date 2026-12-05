@@ -50,6 +50,9 @@ fn build_hostlist_header(state: &AppState, auto_count: usize, black_count: usize
             &state
                 .hostlist
                 .filter,
+            state
+                .hostlist
+                .filter_cursor,
             "   (Enter keeps filter, Esc clears)",
             t,
         );
@@ -155,18 +158,25 @@ pub(crate) fn draw_hostlist_tab(frame: &mut Frame, area: Rect, state: &AppState)
     };
     let auto_empty = if !auto_on
     {
-        "Auto Hostlist is off (set Tab 1 Domain Scope to Auto Hostlist)"
+        "Auto Hostlist is off (set Tab 1 Domain Scope to Auto Hostlist)".to_owned()
     }
     else if state
         .config
         .autohostlist_entries
         .is_empty()
     {
-        "No learned domains yet — press 'a' to add or wait for live failures"
+        format!(
+            "No learned domains yet — press '{}' to add or wait for live failures",
+            state
+                .keybinds
+                .hostlist
+                .add_auto
+                .primary_label()
+        )
     }
     else
     {
-        "No Auto Hostlist entries match filter"
+        "No Auto Hostlist entries match filter".to_owned()
     };
     draw_domain_column(
         frame,
@@ -181,7 +191,7 @@ pub(crate) fn draw_hostlist_tab(frame: &mut Frame, area: Rect, state: &AppState)
                 .hostlist
                 .focus
                 == HostlistFocus::AutoHostlist,
-            empty_msg: auto_empty,
+            empty_msg: &auto_empty,
             accent: t.ok_bright,
         },
         state,

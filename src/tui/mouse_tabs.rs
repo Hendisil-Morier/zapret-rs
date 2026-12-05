@@ -5,14 +5,16 @@ use ratatui::layout::{Constraint, Direction, Layout, Position, Rect};
 
 /// Shared hit-testing, row selection, and wheel-scrolling helpers from the top-level mouse module.
 use crate::tui::mouse::{
-    click_windowed_row, hit_substring, scroll_clamped_lines, scroll_log_n, select_list_row,
+    click_windowed_row, hit_substring, scroll_clamped_max, scroll_log_n, select_list_row,
 };
-/// Shared Tab 2 vertical pane splitter aligned with `draw_run_tab`.
-use crate::tui::render_run::split_run_tab_rows;
+/// Shared Tab 2 vertical pane splitter and Web UI wrapped-row lookup aligned with `draw_run_tab`.
+use crate::tui::render_run::{run_web_ui_row_at, split_run_tab_rows};
 /// Application state mutated on click or wheel scroll.
 use crate::tui::state::AppState;
 /// Navigation, action, focus, selection, and window helpers reused by mouse handlers.
-use crate::tui::types::{AppAction, ConfigFocus, FinderField, FinderFocus, RunFocus, step_selection};
+use crate::tui::types::{
+    AppAction, ConfigFocus, FinderField, FinderFocus, RunFocus, pane_max_scroll, step_selection,
+};
 
 /// Handles left clicks and wheel scrolling across Tab 1 (`Setup`, `Results`, and `Live Scan Log`).
 pub(super) fn handle_finder_mouse(
@@ -184,48 +186,37 @@ pub(super) fn handle_run_mouse(
 
     if is_left
         && rows[0].contains(pos)
-        && pos.y == rows[0].y + 5
         && let Some((url, _)) = &state.web_status
+        && let Some(row_text) = run_web_ui_row_at(state, rows[0], pos.y)
     {
         let rel = usize::from(
             pos.x
                 .saturating_sub(rows[0].x + 1),
         );
-        let url_end = 16 + url.len();
-        if rel >= 16 && rel < url_end
+        if hit_substring(rel, 0, &row_text, url)
         {
             return AppAction::OpenWebUi;
         }
-        if let Some((_, passcode)) = &state.web_status
+        let g = &state
+            .keybinds
+            .global;
+        let open_chip = format!(
+            "[{}] Open",
+            g.open_web_ui
+                .primary_label()
+        );
+        let stop_chip = format!(
+            "[{}] Stop",
+            g.web_ui
+                .primary_label()
+        );
+        if hit_substring(rel, 0, &row_text, &open_chip)
         {
-            let g = &state
-                .keybinds
-                .global;
-            let open_chip = format!(
-                "[{}] Open",
-                g.open_web_ui
-                    .primary_label()
-            );
-            let copy_chip = format!(
-                "[{}] Copy",
-                g.copy_web_passcode
-                    .primary_label()
-            );
-            let stop_chip = format!(
-                "[{}] Stop",
-                g.web_ui
-                    .primary_label()
-            );
-            let line =
-                format!("Web UI        : {url}  passcode: {passcode}  {open_chip}  {copy_chip}  {stop_chip}");
-            if hit_substring(rel, 0, &line, &open_chip)
-            {
-                return AppAction::OpenWebUi;
-            }
-            if hit_substring(rel, 0, &line, &stop_chip)
-            {
-                return AppAction::StopWebUi;
-            }
+            return AppAction::OpenWebUi;
+        }
+        if hit_substring(rel, 0, &row_text, &stop_chip)
+        {
+            return AppAction::StopWebUi;
         }
         return AppAction::CopyWebPasscode;
     }
@@ -266,6 +257,9 @@ pub(super) fn handle_run_mouse(
             state
                 .inspector
                 .detail_open = true;
+            state
+                .inspector
+                .detail_scroll = 0;
             state.status_banner = "Viewing packet detail (click or Esc to close).".to_owned();
         }
     }
@@ -311,28 +305,34 @@ pub(super) fn handle_config_mouse(
             .config = ConfigFocus::Toml;
         if let Some(dir) = scroll_dir
         {
-            let total_lines = if state
-                .config
-                .active_toml
-                .is_empty()
-            {
-                2
-            }
-            else
-            {
-                state
+            let max_scroll = pane_max_scroll(
+                if state
                     .config
                     .active_toml
-                    .lines()
-                    .count()
-                    .max(1)
-            };
-            scroll_clamped_lines(
+                    .is_empty()
+                {
+                    "# No active\n# placeholder"
+                }
+                else
+                {
+                    &state
+                        .config
+                        .active_toml
+                },
+                cols[0]
+                    .width
+                    .saturating_sub(2)
+                    .max(1),
+                cols[0]
+                    .height
+                    .saturating_sub(2)
+                    .max(1),
+            );
+            scroll_clamped_max(
                 &mut state
                     .config
                     .toml_scroll,
-                cols[0],
-                total_lines,
+                max_scroll,
                 dir,
                 3,
             );
@@ -346,27 +346,22 @@ pub(super) fn handle_config_mouse(
         if let Some(dir) = scroll_dir
         {
             let (_, script) = state.filter_preview();
-            let inner_w = usize::from(
+            let max_scroll = pane_max_scroll(
+                &script,
                 cols[1]
                     .width
-                    .saturating_sub(2),
-            )
-            .max(1);
-            let visual_lines: usize = script
-                .lines()
-                .map(|l| {
-                    l.chars()
-                        .count()
-                        .max(1)
-                        .div_ceil(inner_w)
-                })
-                .sum();
-            scroll_clamped_lines(
+                    .saturating_sub(2)
+                    .max(1),
+                cols[1]
+                    .height
+                    .saturating_sub(2)
+                    .max(1),
+            );
+            scroll_clamped_max(
                 &mut state
                     .focus
                     .nft_scroll,
-                cols[1],
-                visual_lines,
+                max_scroll,
                 dir,
                 3,
             );

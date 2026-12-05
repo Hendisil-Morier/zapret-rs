@@ -12,11 +12,11 @@ use ratatui::{
 /// Application state inspected to determine the active tab and daemon lifecycle status.
 use crate::tui::state::AppState;
 /// Shared keycap styling helper, centered modal rect, and bordered panel builders.
-use crate::tui::theme::{clamped_centered_rect, panel_block, styled_key_hints_owned};
+use crate::tui::theme::{clamped_centered_rect, lines_plain_text, panel_block, styled_key_hints_owned};
 /// Configurable TUI color palette.
 use crate::tui::theme_config::Theme;
-/// Active tab and daemon lifecycle status used to select the correct binding section.
-use crate::tui::types::{ActiveTab, RunStatus};
+/// Active tab, daemon lifecycle status, and wrapped text line counter.
+use crate::tui::types::{ActiveTab, RunStatus, wrapped_visual_lines};
 
 /// Pushes a styled section heading and one or more hint rows into `lines`.
 ///
@@ -437,7 +437,7 @@ pub(crate) fn keybinds_modal_layout(area: Rect, state: &AppState) -> (Rect, [Rec
         .keybinds
         .global;
     let close_hint = format!(
-        "[{}/Esc/Enter/{}] Close",
+        "[{}/Esc/Enter/{}] Close   [Up/Down] Scroll",
         g.help
             .primary_label(),
         g.quit
@@ -459,9 +459,8 @@ pub fn draw_keybinds_modal(frame: &mut Frame, state: &AppState)
         .tab
         .spec()
         .full_title;
-    // `panel_block` takes `&'static str`; leak the formatted title for the lifetime of this frame.
     let title = format!(" Keybindings \u{2014} {tab_label} [?] ");
-    let outer = panel_block(Box::leak(title.into_boxed_str()), t.accent_bright, t.warn_bright);
+    let outer = panel_block(title, t.accent_bright, t.warn_bright);
     frame.render_widget(outer, popup);
 
     let mut lines = Vec::new();
@@ -493,6 +492,21 @@ pub fn draw_keybinds_modal(frame: &mut Frame, state: &AppState)
         push_other_tab_keybinds(&mut lines, state, &v_nav, &page_nav);
     }
 
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), chunks[0]);
+    let body_text = lines_plain_text(&lines);
+    let visual = wrapped_visual_lines(&body_text, usize::from(chunks[0].width).max(1));
+    let max_scroll =
+        u16::try_from(visual.saturating_sub(usize::from(chunks[0].height).max(1))).unwrap_or(u16::MAX);
+    state
+        .help_max_scroll
+        .set(max_scroll);
+    let scroll_y = state
+        .help_scroll
+        .min(max_scroll);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: true })
+            .scroll((scroll_y, 0)),
+        chunks[0],
+    );
     frame.render_widget(Paragraph::new(Line::from(styled_key_hints_owned(&close_hint, t))), chunks[1]);
 }

@@ -96,7 +96,9 @@ pub mod state_finder;
 pub(crate) mod state_finder_keys;
 /// Global hotkeys shared by every tab (help, quit, tab switching, panel focus, themes).
 pub mod state_global;
-/// Tab 2 (Run) and Tab 3 (Config) keyboard handlers for [`AppState`].
+/// Tab 5 (`Status`) health-check refresh and keyboard navigation handlers for [`AppState`].
+pub(crate) mod state_status;
+/// Tab 2 (Run), Tab 3 (Config), and Tab 4 (Speed) keyboard handlers for [`AppState`].
 pub mod state_tabs;
 /// Tab 5 operational health checks for privileges, driver, Lua, `curl`, config, and IPC.
 pub mod status_check;

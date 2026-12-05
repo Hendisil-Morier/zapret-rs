@@ -6,11 +6,13 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear},
+    widgets::{Block, Borders, Clear, Paragraph},
 };
 
 /// Active configurable color palette slots.
 use crate::tui::theme_config::Theme;
+/// Shared inline cursor formatting helper.
+use crate::tui::types::format_inline_cursor_value;
 
 /// Computes a centered [`Rect`] of size `(width, height)` inside `area`.
 pub fn centered_rect(area: Rect, width: u16, height: u16) -> Rect
@@ -50,16 +52,50 @@ pub fn clamped_centered_rect(area: Rect, max_w: u16, min_w: u16, max_h: u16, min
     centered_rect(area, w, h)
 }
 
+/// Splits a centered detail modal `popup` into `[meta, body, hint]` with explicit `meta_height`.
+pub(crate) fn detail_modal_rows(popup: Rect, meta_height: u16) -> [Rect; 3]
+{
+    let inner = panel_block("", Color::Reset, Color::Reset).inner(popup);
+    let max_meta = inner
+        .height
+        .saturating_sub(5)
+        .max(1);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(meta_height.clamp(1, max_meta)),
+            Constraint::Min(4),
+            Constraint::Length(1),
+        ])
+        .split(inner);
+    [rows[0], rows[1], rows[2]]
+}
+
 /// Computes the centered outer `popup` rect and 3 inner rows (`meta`, `body`, `hint`) for detail modals.
 pub(crate) fn detail_modal_layout(area: Rect) -> (Rect, [Rect; 3])
 {
     let popup = clamped_centered_rect(area, 82, 40, 20, 12);
-    let inner = panel_block("", Color::Reset, Color::Reset).inner(popup);
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(6), Constraint::Min(4), Constraint::Length(1)])
-        .split(inner);
-    (popup, [rows[0], rows[1], rows[2]])
+    let rows = detail_modal_rows(popup, 6);
+    (popup, rows)
+}
+
+/// Renders a centered 3-row detail modal frame (`meta` / `body` / `hint`) with optional `meta_height`.
+pub(crate) fn render_detail_modal_shell_sized(
+    frame: &mut Frame,
+    title: String,
+    accent: Color,
+    meta_height: u16,
+) -> [Rect; 3]
+{
+    let popup = clamped_centered_rect(frame.area(), 82, 40, 20, 12);
+    frame.render_widget(Clear, popup);
+    let outer = panel_block(title, accent, accent).border_style(
+        Style::default()
+            .fg(accent)
+            .add_modifier(Modifier::BOLD),
+    );
+    frame.render_widget(outer, popup);
+    detail_modal_rows(popup, meta_height)
 }
 
 /// Renders a centered 3-row detail modal frame (`meta` / `body` / `hint`) and returns `([rows], key_style)`.
@@ -70,14 +106,7 @@ pub(crate) fn render_detail_modal_shell(
     theme: &Theme,
 ) -> ([Rect; 3], Style)
 {
-    let (popup, rows) = detail_modal_layout(frame.area());
-    frame.render_widget(Clear, popup);
-    let outer = panel_block(title, accent, accent).border_style(
-        Style::default()
-            .fg(accent)
-            .add_modifier(Modifier::BOLD),
-    );
-    frame.render_widget(outer, popup);
+    let rows = render_detail_modal_shell_sized(frame, title, accent, 6);
     let key_st = Style::default()
         .fg(theme.info)
         .add_modifier(Modifier::BOLD);
@@ -98,10 +127,11 @@ pub(crate) fn split_banner_and_two_columns(area: Rect, left_pct: u16, right_pct:
     (rows[0], [cols[0], cols[1]])
 }
 
-/// Formats an active inline edit banner line (`<label><value>_   <hint>`) with shared accent/cursor styles.
+/// Formats an active inline edit banner line (`<label><value-with-cursor>   <hint>`) with shared styles.
 pub(crate) fn format_inline_cursor_line<'a>(
     label: &'a str,
     value: &'a str,
+    cursor: usize,
     hint: &'a str,
     t: &Theme,
 ) -> Line<'a>
@@ -114,13 +144,45 @@ pub(crate) fn format_inline_cursor_line<'a>(
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
-            format!("{value}_"),
+            format_inline_cursor_value(value, cursor),
             Style::default()
                 .fg(t.text)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(hint, Style::default().fg(t.muted)),
     ])
+}
+
+/// Joins all span contents of `lines` with newlines into a plain string for wrap calculation.
+pub(crate) fn lines_plain_text(lines: &[Line<'_>]) -> String
+{
+    lines
+        .iter()
+        .map(|l| {
+            l.spans
+                .iter()
+                .map(|s| {
+                    s.content
+                        .as_ref()
+                })
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Renders the shared bottom action hint for scrollable detail modals.
+pub(crate) fn render_detail_scroll_footer(frame: &mut Frame, area: Rect, theme: &Theme)
+{
+    frame.render_widget(
+        Paragraph::new(Span::styled(
+            "[Esc / d / Enter] Close   [Up / Down] Scroll",
+            Style::default()
+                .fg(theme.warn_bright)
+                .add_modifier(Modifier::BOLD),
+        )),
+        area,
+    );
 }
 
 /// Builds a bordered [`Block`] with colored border lines and a bold colored title.

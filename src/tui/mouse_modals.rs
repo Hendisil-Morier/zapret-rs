@@ -156,12 +156,17 @@ pub(super) fn handle_modal_mouse(
     }
     if state.help_open
     {
-        if is_left
+        if let Some(dir) = scroll_dir
+        {
+            state.step_help_scroll(dir);
+        }
+        else if is_left
         {
             let (popup, chunks, _) = keybinds_modal_layout(area, state);
             if !popup.contains(pos) || (pos.y == chunks[1].y && chunks[1].contains(pos))
             {
                 state.help_open = false;
+                state.help_scroll = 0;
                 state.reset_hint();
             }
         }
@@ -172,11 +177,20 @@ pub(super) fn handle_modal_mouse(
             .inspector
             .detail_open
     {
-        if is_left && detail_modal_should_close(pos, area)
+        if let Some(dir) = scroll_dir
+        {
+            state
+                .inspector
+                .step_detail_scroll(dir);
+        }
+        else if is_left && detail_modal_should_close(pos, area)
         {
             state
                 .inspector
                 .detail_open = false;
+            state
+                .inspector
+                .detail_scroll = 0;
             state.status_banner = "Closed packet detail.".to_owned();
         }
         return Some(AppAction::None);

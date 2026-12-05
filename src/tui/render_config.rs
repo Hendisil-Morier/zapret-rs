@@ -24,11 +24,37 @@ pub(crate) fn draw_config_tab(frame: &mut Frame, area: Rect, state: &AppState)
         .direction(Direction::Horizontal)
         .constraints([Constraint::Percentage(58), Constraint::Percentage(42)])
         .split(area);
+    state
+        .config
+        .config_view_dims
+        .set((
+            cols[0]
+                .width
+                .saturating_sub(2)
+                .max(1),
+            cols[0]
+                .height
+                .saturating_sub(2)
+                .max(1),
+            cols[1]
+                .width
+                .saturating_sub(2)
+                .max(1),
+            cols[1]
+                .height
+                .saturating_sub(2)
+                .max(1),
+        ));
 
     let toml_focused = state
         .focus
         .config
         == ConfigFocus::Toml;
+    let reload_lbl = state
+        .keybinds
+        .config
+        .reload
+        .primary_label();
     let (toml_lines, toml_title, border_color, title_color) = if state
         .config
         .active_toml
@@ -38,7 +64,7 @@ pub(crate) fn draw_config_tab(frame: &mut Frame, area: Rect, state: &AppState)
             vec![
                 Line::from(Span::styled("# No active nfqws2.toml yet.", Style::default().fg(t.muted))),
                 Line::from(Span::styled(
-                    "# Run a scan on Tab 1 or press 'l' to load from Config Path.",
+                    format!("# Run a scan on Tab 1 or press '{reload_lbl}' to load from Config Path."),
                     Style::default().fg(t.muted),
                 )),
             ],
@@ -107,6 +133,7 @@ pub(crate) fn draw_config_tab(frame: &mut Frame, area: Rect, state: &AppState)
                 .toml_scroll,
             0,
         ))
+        .wrap(Wrap { trim: false })
         .block(panel_block(&toml_title, border_color, title_color));
     frame.render_widget(toml_pane, cols[0]);
 

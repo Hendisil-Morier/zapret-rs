@@ -159,6 +159,7 @@ impl AuthModal
             }
             KeyCode::Char(c)
                 if self.needs_password
+                    && !c.is_control()
                     && !key
                         .modifiers
                         .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
@@ -344,26 +345,30 @@ pub(crate) fn draw_popup_chrome(
     inner
 }
 
-/// Renders a single-line cursor input box (`<value>_`) with a titled border inside `area`.
+/// Renders a single-line cursor input box with a titled border inside `area`.
 pub(crate) fn draw_cursor_input_box(
     frame: &mut Frame,
     area: Rect,
     title: &str,
     border_col: Color,
     value: &str,
+    cursor: usize,
     t: &Theme,
 )
 {
-    let widget = Paragraph::new(Line::from(vec![
-        Span::styled(value, Style::default().fg(t.text)),
-        Span::styled(
-            "_",
-            Style::default()
-                .fg(t.warn_bright)
-                .add_modifier(Modifier::BOLD),
-        ),
-    ]))
-    .block(
+    let pos = cursor.min(value.len());
+    let (before, after) = value.split_at(pos);
+    let marker = if pos == value.len() { "_" } else { "|" };
+    let cursor_style = Style::default()
+        .fg(t.warn_bright)
+        .add_modifier(Modifier::BOLD);
+    let mut spans =
+        vec![Span::styled(before, Style::default().fg(t.text)), Span::styled(marker, cursor_style)];
+    if !after.is_empty()
+    {
+        spans.push(Span::styled(after, Style::default().fg(t.text)));
+    }
+    let widget = Paragraph::new(Line::from(spans)).block(
         Block::default()
             .borders(Borders::ALL)
             .border_style(Style::default().fg(border_col))
@@ -422,7 +427,7 @@ fn draw_auth_modal_middle(frame: &mut Frame, area: Rect, modal: &AuthModal, is_c
     else if modal.needs_password
     {
         let masked = "*".repeat(modal.password_len());
-        draw_cursor_input_box(frame, area, " sudo password ", t.warn, &masked, t);
+        draw_cursor_input_box(frame, area, " sudo password ", t.warn, &masked, masked.len(), t);
     }
     else
     {

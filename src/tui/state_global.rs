@@ -34,6 +34,7 @@ impl AppState
                 .contains(key)
         {
             self.help_open = true;
+            self.help_scroll = 0;
             self.reset_hint();
             return Some(AppAction::None);
         }

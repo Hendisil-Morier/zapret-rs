@@ -363,6 +363,14 @@ pub fn has_paste_target(state: &AppState) -> bool
                 .is_text())
 }
 
+/// Inserts `clean` into `buf` at byte `cursor` and advances `cursor` cleanly.
+fn insert_at_cursor(buf: &mut String, cursor: &mut usize, clean: &str)
+{
+    let pos = (*cursor).min(buf.len());
+    buf.insert_str(pos, clean);
+    *cursor = pos + clean.len();
+}
+
 /// Inserts sanitized `clean` text into the currently focused Tab 1 text buffer at its cursor.
 fn paste_into_finder(state: &mut AppState, clean: &str) -> bool
 {
@@ -378,9 +386,9 @@ fn paste_into_finder(state: &mut AppState, clean: &str) -> bool
         {
             return false;
         };
-        let pos = if editing { cur_pos.min(buf.len()) } else { buf.len() };
-        buf.insert_str(pos, clean);
-        pos + clean.len()
+        let mut cursor = if editing { cur_pos } else { buf.len() };
+        insert_at_cursor(buf, &mut cursor, clean);
+        cursor
     };
     state
         .finder
@@ -418,9 +426,7 @@ pub fn apply_paste_to_state(state: &mut AppState, raw: &str) -> bool
     {
         if prompt.kind != PromptKind::LaunchWebUi
         {
-            prompt
-                .input
-                .push_str(&clean);
+            insert_at_cursor(&mut prompt.input, &mut prompt.cursor, &clean);
             prompt.error = None;
             return true;
         }
@@ -430,10 +436,15 @@ pub fn apply_paste_to_state(state: &mut AppState, raw: &str) -> bool
         .inspector
         .filter_editing
     {
-        state
-            .inspector
-            .filter_query
-            .push_str(&clean);
+        insert_at_cursor(
+            &mut state
+                .inspector
+                .filter_query,
+            &mut state
+                .inspector
+                .filter_cursor,
+            &clean,
+        );
         state
             .inspector
             .selected = 0;
@@ -443,10 +454,15 @@ pub fn apply_paste_to_state(state: &mut AppState, raw: &str) -> bool
         .hostlist
         .filter_editing
     {
-        state
-            .hostlist
-            .filter
-            .push_str(&clean);
+        insert_at_cursor(
+            &mut state
+                .hostlist
+                .filter,
+            &mut state
+                .hostlist
+                .filter_cursor,
+            &clean,
+        );
         state
             .hostlist
             .clamp_selection(&state.config);
@@ -456,10 +472,15 @@ pub fn apply_paste_to_state(state: &mut AppState, raw: &str) -> bool
         .settings
         .editing_option
     {
-        state
-            .settings
-            .edit_buf
-            .push_str(&clean);
+        insert_at_cursor(
+            &mut state
+                .settings
+                .edit_buf,
+            &mut state
+                .settings
+                .edit_cursor,
+            &clean,
+        );
         return true;
     }
     if state

@@ -33,14 +33,15 @@ pub(crate) enum Tab2Session
 
 /// Drains up to `limit` packet records from `desync_rx` and `pkt_rx` into `state.inspector`.
 ///
-/// Both channels are drained to ensure neither blocks on a full ring when only one source is active.
+/// Returns the number of drained packet records so frame-loop pacing detects live changes.
 fn drain_packet_pair(
     state: &mut AppState,
     desync_rx: &Receiver<PacketRecord>,
     pkt_rx: &Receiver<PacketRecord>,
     limit: usize,
-)
+) -> usize
 {
+    let mut drained = 0usize;
     for rx in [desync_rx, pkt_rx]
     {
         for _ in 0..limit
@@ -53,16 +54,18 @@ fn drain_packet_pair(
             state
                 .inspector
                 .push(rec);
+            drained += 1;
         }
     }
+    drained
 }
 
 impl Tab2Session
 {
     /// Drains up to 256 pending packet records into `state.inspector` without blocking.
     ///
-    /// Called on every render tick to keep the inspector panel live regardless of session variant.
-    pub(crate) fn drain_packets(&self, state: &mut AppState)
+    /// Returns the number of drained records so idle sessions avoid redundant redraws.
+    pub(crate) fn drain_packets(&self, state: &mut AppState) -> usize
     {
         let (desync_rx, pkt_rx) = match self
         {
@@ -80,7 +83,7 @@ impl Tab2Session
             }
             Self::Remote(r) => (&r.desync_rx, &r.pkt_rx),
         };
-        drain_packet_pair(state, desync_rx, pkt_rx, 256);
+        drain_packet_pair(state, desync_rx, pkt_rx, 256)
     }
 }
 
@@ -151,14 +154,14 @@ pub(crate) fn execute_remote_stop(state: &mut AppState, session_tab2: &mut Optio
 
 /// Drains remote reader notifications, handles disconnect, and refreshes socket presence when idle.
 ///
-/// When the session is `None` and no scan is active, probes the control socket every 8 ticks
-/// (~800 ms) so the UI reflects a newly started daemon without requiring a manual keypress.
+/// Returns `true` whenever packet counters, captured inspector packets, remote metadata/logs, or socket
+/// detection changed so callers only redraw on real state updates.
 pub(crate) fn poll_tab2_session(
     state: &mut AppState,
     session_tab2: &mut Option<Tab2Session>,
     probe_tick: &mut u8,
     scan_active: bool,
-)
+) -> bool
 {
     let Some(sess) = session_tab2.as_mut()
     else
@@ -168,12 +171,22 @@ pub(crate) fn poll_tab2_session(
             *probe_tick = probe_tick.wrapping_add(1);
             if (*probe_tick).is_multiple_of(8)
             {
-                refresh_idle_socket(state, session_tab2);
+                return refresh_idle_socket(state, session_tab2);
             }
         }
-        return;
+        return false;
     };
-    sess.drain_packets(state);
+    let prev_counters = state.visible_counters();
+    let prev_logs = state
+        .run
+        .logs
+        .len();
+    let prev_sock = state
+        .run
+        .detected_socket
+        .is_some();
+    let drained = sess.drain_packets(state);
+    let mut remote_changed = false;
     let mut disconnected: Option<(bool, Option<String>)> = None;
     if let Tab2Session::Remote(remote) = sess
     {
@@ -181,6 +194,7 @@ pub(crate) fn poll_tab2_session(
             .ev_rx
             .try_recv()
         {
+            remote_changed = true;
             match ev
             {
                 RemoteEvent::StatusUpdated(st) =>
@@ -243,14 +257,27 @@ pub(crate) fn poll_tab2_session(
                 format!("Control connection lost: {msg}"),
             );
         }
+        return true;
     }
+    drained > 0
+        || remote_changed
+        || prev_counters != state.visible_counters()
+        || prev_logs
+            != state
+                .run
+                .logs
+                .len()
+        || prev_sock
+            != state
+                .run
+                .detected_socket
+                .is_some()
 }
 
 /// Periodically checks control socket presence while Tab 2 is idle and re-attaches when enabled.
 ///
-/// If the previously detected socket path has vanished from disk, it is cleared from `state`.
-/// If a new socket appears and `auto_reattach` is set, `attach_to_socket` is called immediately.
-fn refresh_idle_socket(state: &mut AppState, session_tab2: &mut Option<Tab2Session>)
+/// Returns `true` when socket visibility, banner text, or attached session state changed.
+fn refresh_idle_socket(state: &mut AppState, session_tab2: &mut Option<Tab2Session>) -> bool
 {
     if let Some(existing) = state
         .run
@@ -262,14 +289,16 @@ fn refresh_idle_socket(state: &mut AppState, session_tab2: &mut Option<Tab2Sessi
             state
                 .run
                 .detected_socket = None;
+            return true;
         }
-        else if state
+        if state
             .run
             .auto_reattach
         {
             attach_to_socket(state, session_tab2, existing);
+            return true;
         }
-        return;
+        return false;
     }
     if let Some(found) = detect_control_socket(
         state
@@ -292,9 +321,17 @@ fn refresh_idle_socket(state: &mut AppState, session_tab2: &mut Option<Tab2Sessi
             .status
             == RunStatus::Stopped
         {
-            state.status_banner = format!("Daemon socket ready at {}; press 'r' to attach.", found.display());
+            let attach_lbl = state
+                .keybinds
+                .run
+                .start_stop
+                .primary_label();
+            state.status_banner =
+                format!("Daemon socket ready at {}; press '{attach_lbl}' to attach.", found.display());
         }
+        return true;
     }
+    false
 }
 
 /// Pushes Tab 3's validated `active_toml` to an attached daemon via `reload_config`.

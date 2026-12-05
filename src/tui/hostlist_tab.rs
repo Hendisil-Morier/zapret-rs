@@ -18,7 +18,7 @@ use crate::tui::state::AppState;
 /// Shared Tab 3 TOML/domain state and persistent config commit helper.
 use crate::tui::tab_states::ConfigTabState;
 /// Shared side-effect action, inline text editing, and cursor stepping helpers.
-use crate::tui::types::{AppAction, TextInputOutcome, handle_inline_text_key, step_selection};
+use crate::tui::types::{AppAction, TextInputOutcome, handle_inline_text_key_with_cursor, step_selection};
 /// Shared TOML update/persist helper returning reload commands for `runner.rs`.
 use crate::tui::web_actions::commit_updated_toml;
 
@@ -45,6 +45,8 @@ pub struct HostlistTabState
     pub blacklist_sel: usize,
     /// Case-insensitive substring filter applied across both lists (`/`).
     pub filter: String,
+    /// Byte cursor inside [`Self::filter`] while editing.
+    pub filter_cursor: usize,
     /// `true` while typing into the `/` filter box.
     pub filter_editing: bool,
 }
@@ -160,10 +162,13 @@ impl AppState
     /// Applies key presses while the incremental `/` search input is focused on Tab 6.
     fn handle_hostlist_filter_key(&mut self, key: KeyEvent)
     {
-        match handle_inline_text_key(
+        match handle_inline_text_key_with_cursor(
             &mut self
                 .hostlist
                 .filter,
+            &mut self
+                .hostlist
+                .filter_cursor,
             key,
         )
         {
@@ -199,6 +204,11 @@ impl AppState
         {
             self.hostlist
                 .filter_editing = true;
+            self.hostlist
+                .filter_cursor = self
+                .hostlist
+                .filter
+                .len();
         }
         else if !self
             .hostlist
@@ -211,6 +221,8 @@ impl AppState
             self.hostlist
                 .filter
                 .clear();
+            self.hostlist
+                .filter_cursor = 0;
             self.hostlist
                 .clamp_selection(&self.config);
         }

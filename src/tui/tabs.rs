@@ -209,8 +209,16 @@ pub fn adjust_log_scroll_key(scroll: &mut u16, total_len: usize, key: KeyEvent, 
     true
 }
 
-/// Adjusts a top-anchored preview scroll offset (`0` = top) using configurable [`NavKeybinds`].
-pub fn adjust_pane_scroll_key(scroll: &mut u16, key: KeyEvent, nav: &NavKeybinds) -> bool
+/// Adjusts a top-anchored scroll offset `scroll` by signed `delta`, clamping to `max` when `max > 0`.
+pub(crate) fn step_u16_scroll(scroll: &mut u16, max: u16, delta: isize)
+{
+    let step = i16::try_from(delta).unwrap_or(if delta < 0 { i16::MIN } else { i16::MAX });
+    let next = scroll.saturating_add_signed(step);
+    *scroll = if max > 0 { next.min(max) } else { next };
+}
+
+/// Adjusts a top-anchored preview scroll offset (`0` = top) bounded by `max_scroll`.
+pub fn adjust_pane_scroll_key(scroll: &mut u16, max_scroll: u16, key: KeyEvent, nav: &NavKeybinds) -> bool
 {
     if nav
         .up
@@ -222,7 +230,9 @@ pub fn adjust_pane_scroll_key(scroll: &mut u16, key: KeyEvent, nav: &NavKeybinds
         .down
         .contains(key)
     {
-        *scroll = scroll.saturating_add(1);
+        *scroll = scroll
+            .saturating_add(1)
+            .min(max_scroll);
     }
     else if nav
         .page_up
@@ -234,7 +244,9 @@ pub fn adjust_pane_scroll_key(scroll: &mut u16, key: KeyEvent, nav: &NavKeybinds
         .page_down
         .contains(key)
     {
-        *scroll = scroll.saturating_add(10);
+        *scroll = scroll
+            .saturating_add(10)
+            .min(max_scroll);
     }
     else if nav
         .home
@@ -242,11 +254,52 @@ pub fn adjust_pane_scroll_key(scroll: &mut u16, key: KeyEvent, nav: &NavKeybinds
     {
         *scroll = 0;
     }
+    else if nav
+        .end
+        .contains(key)
+    {
+        *scroll = max_scroll;
+    }
     else
     {
         return false;
     }
     true
+}
+
+/// Counts wrapped display rows for `text` inside `inner_w` columns (`>= 1`).
+pub(crate) fn wrapped_visual_lines(text: &str, inner_w: usize) -> usize
+{
+    let w = inner_w.max(1);
+    if text.is_empty()
+    {
+        return 1;
+    }
+    text.lines()
+        .map(|l| {
+            l.chars()
+                .count()
+                .max(1)
+                .div_ceil(w)
+        })
+        .sum::<usize>()
+        .max(1)
+}
+
+/// Computes the maximum top scroll offset for `text` inside `(inner_w, inner_h)` (falling back to line count before first draw).
+pub(crate) fn pane_max_scroll(text: &str, inner_w: u16, inner_h: u16) -> u16
+{
+    if inner_w == 0 || inner_h == 0
+    {
+        return u16::try_from(
+            text.lines()
+                .count()
+                .saturating_sub(1),
+        )
+        .unwrap_or(u16::MAX);
+    }
+    let total = wrapped_visual_lines(text, usize::from(inner_w));
+    u16::try_from(total.saturating_sub(usize::from(inner_h))).unwrap_or(u16::MAX)
 }
 
 /// Computes the inclusive-start/exclusive-end visible slice keeping `selected` inside `capacity` rows.
@@ -290,31 +343,84 @@ pub(crate) enum TextInputOutcome
     Ignored,
 }
 
-/// Applies `Esc`, `Enter`, `Backspace`, and non-control `Char` edits uniformly to `buf`.
-pub(crate) fn handle_inline_text_key(buf: &mut String, key: KeyEvent) -> TextInputOutcome
+/// Inserts, deletes, or moves `cursor` within `buf` for cursor-aware inline editing; returns `true` if handled.
+pub(crate) fn apply_cursor_edit_key(buf: &mut String, cursor: &mut usize, key: KeyEvent) -> bool
 {
-    match key.code
+    let pos = (*cursor).min(buf.len());
+    let next = match key.code
     {
-        KeyCode::Esc =>
+        KeyCode::Backspace if pos > 0 =>
         {
-            buf.clear();
-            TextInputOutcome::Cancelled
+            let prev = buf[..pos]
+                .char_indices()
+                .next_back()
+                .map_or(0, |(i, _)| i);
+            buf.remove(prev);
+            Some(prev)
         }
-        KeyCode::Enter => TextInputOutcome::Submitted,
-        KeyCode::Backspace =>
+        KeyCode::Delete if pos < buf.len() =>
         {
-            buf.pop();
-            TextInputOutcome::Edited
+            buf.remove(pos);
+            Some(pos)
         }
+        KeyCode::Left if pos > 0 => Some(
+            buf[..pos]
+                .char_indices()
+                .next_back()
+                .map_or(0, |(i, _)| i),
+        ),
+        KeyCode::Right if pos < buf.len() => Some(
+            buf[pos..]
+                .char_indices()
+                .nth(1)
+                .map_or(buf.len(), |(i, _)| pos + i),
+        ),
+        KeyCode::Home => Some(0),
+        KeyCode::End => Some(buf.len()),
         KeyCode::Char(c)
             if !c.is_control()
                 && !key
                     .modifiers
                     .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
         {
-            buf.push(c);
-            TextInputOutcome::Edited
+            buf.insert(pos, c);
+            Some(pos + c.len_utf8())
         }
+        _ => None,
+    };
+    let Some(updated) = next
+    else
+    {
+        return false;
+    };
+    *cursor = updated;
+    true
+}
+
+/// Formats `buf` with an inline cursor marker (`_` at end, `|` inside the buffer).
+pub(crate) fn format_inline_cursor_value(buf: &str, cursor: usize) -> String
+{
+    let pos = cursor.min(buf.len());
+    if pos == buf.len() { format!("{buf}_") } else { format!("{}|{}", &buf[..pos], &buf[pos..]) }
+}
+
+/// Applies cursor-aware inline editing (`Esc`, `Enter`, arrows, `Home`/`End`, `Backspace`/`Delete`, `Char`).
+pub(crate) fn handle_inline_text_key_with_cursor(
+    buf: &mut String,
+    cursor: &mut usize,
+    key: KeyEvent,
+) -> TextInputOutcome
+{
+    match key.code
+    {
+        KeyCode::Esc =>
+        {
+            buf.clear();
+            *cursor = 0;
+            TextInputOutcome::Cancelled
+        }
+        KeyCode::Enter => TextInputOutcome::Submitted,
+        _ if apply_cursor_edit_key(buf, cursor, key) => TextInputOutcome::Edited,
         _ => TextInputOutcome::Ignored,
     }
 }

@@ -12,7 +12,7 @@ use ratatui::{
 /// Contextual TUI hint overlay renderer shared across all tabs.
 use crate::tui::hints_ui::draw_hint_popup;
 /// Live packet detail modal overlay renderer.
-use crate::tui::inspect_ui::draw_packet_detail_modal;
+use crate::tui::inspect_ui::draw_packet_detail_modal_scrolled;
 /// Tab 3 Config & Diagnostics rendering helper.
 use crate::tui::render_config::draw_config_tab;
 /// Tab 1 Strategy Finder panel rendering helper.
@@ -72,7 +72,19 @@ pub fn draw_app(frame: &mut Frame, state: &AppState)
             .inspector
             .selected_record()
     {
-        draw_packet_detail_modal(frame, rec, &state.theme);
+        draw_packet_detail_modal_scrolled(
+            frame,
+            rec,
+            state
+                .inspector
+                .detail_scroll,
+            Some(
+                &state
+                    .inspector
+                    .detail_max_scroll,
+            ),
+            &state.theme,
+        );
     }
     if state.tab == ActiveTab::Finder
         && state

@@ -84,7 +84,7 @@ pub(crate) fn tick_tui_workers(state: &mut AppState, rt: &mut TuiSessionHandles)
         .status_probe
         .poll(state);
     poll_active_scan(state, &mut rt.active_scan, &mut rt.session);
-    poll_tab2_session(
+    let tab2_changed = poll_tab2_session(
         state,
         &mut rt.tab2_session,
         &mut rt.probe_tick,
@@ -102,14 +102,14 @@ pub(crate) fn tick_tui_workers(state: &mut AppState, rt: &mut TuiSessionHandles)
             .autolist_tick
             .is_multiple_of(16)
         {
-            state.refresh_autohostlist();
-            autolist_changed = true;
+            autolist_changed = state.refresh_autohostlist_if_changed();
         }
     }
     poll_daemon_cycle(&mut rt.cycle, state, &mut rt.tab2_session);
     poll_speed_test(&mut rt.speed_job, state, &mut rt.tab2_session);
     state.poll_hint(Instant::now());
     status_updated
+        || tab2_changed
         || autolist_changed
         || prev_hint
             != (
@@ -136,9 +136,6 @@ pub(crate) fn has_active_background_work(state: &AppState, rt: &TuiSessionHandle
             .pending_scan
             .is_some()
         || rt
-            .tab2_session
-            .is_some()
-        || rt
             .cycle
             .is_some()
         || rt
@@ -147,7 +144,6 @@ pub(crate) fn has_active_background_work(state: &AppState, rt: &TuiSessionHandle
         || rt
             .status_probe
             .is_running()
-        || state.tab == ActiveTab::Hostlist
         || state
             .hints
             .has_pending_dwell()

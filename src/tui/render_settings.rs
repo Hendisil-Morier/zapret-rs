@@ -17,8 +17,8 @@ use crate::tui::settings_tab::{KEYBIND_ENTRIES, SettingRow, SettingsFocus};
 use crate::tui::state::AppState;
 /// Shared bordered panel, banner splitter, and inline cursor banner helpers.
 use crate::tui::theme::{format_inline_cursor_line, panel_block, split_banner_and_two_columns};
-/// Shared visible-window slice helper aligned with mouse hit-testing.
-use crate::tui::types::visible_window;
+/// Shared visible-window slice helper aligned with mouse hit-testing and cursor formatter.
+use crate::tui::types::{format_inline_cursor_value, visible_window};
 
 /// Renders Tab 7: top settings status strip, left `Options` pane, and right `Keybindings` table.
 pub(crate) fn draw_settings_tab(frame: &mut Frame, area: Rect, state: &AppState)
@@ -62,6 +62,9 @@ pub(crate) fn draw_settings_tab(frame: &mut Frame, area: Rect, state: &AppState)
             &state
                 .settings
                 .edit_buf,
+            state
+                .settings
+                .edit_cursor,
             "   (Enter applies, Esc cancels)",
             t,
         )
@@ -236,11 +239,13 @@ fn option_label_and_value(state: &AppState, row: SettingRow, selected: bool) -> 
         };
         return (
             name,
-            format!(
-                "{}_",
+            format_inline_cursor_value(
+                &state
+                    .settings
+                    .edit_buf,
                 state
                     .settings
-                    .edit_buf
+                    .edit_cursor,
             ),
         );
     }

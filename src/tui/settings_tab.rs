@@ -12,7 +12,7 @@ use crate::tui::keybind_spec::{KeyBind, KeyList};
 /// Top-level mutable TUI state updated by Tab 7 interactions.
 use crate::tui::state::AppState;
 /// Side-effect actions, inline text editing, and clamped cursor-stepping helpers for Tab 7.
-use crate::tui::types::{AppAction, TextInputOutcome, handle_inline_text_key, step_selection};
+use crate::tui::types::{AppAction, TextInputOutcome, handle_inline_text_key_with_cursor, step_selection};
 
 /// Focused column on Tab 7 (`Settings`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -135,6 +135,8 @@ pub struct SettingsTabState
     pub editing_option: bool,
     /// Draft buffer edited while `editing_option` is `true`.
     pub edit_buf: String,
+    /// Byte cursor inside `edit_buf` while `editing_option` is `true`.
+    pub edit_cursor: usize,
     /// Waiting for the next raw [`KeyEvent`] to bind to `KEYBIND_ENTRIES[keybind_sel]`.
     pub capturing_rebind: bool,
     /// `true` when memory holds unsaved changes compared to `config.toml` on disk.
@@ -162,6 +164,13 @@ impl SettingsTabState
             SettingsFocus::Keybinds => (KEYBIND_ENTRIES.len(), &mut self.keybind_sel),
         };
         *target = step_selection(*target, len, delta);
+    }
+    /// Enters inline option path editing initialized to `value` with cursor at the end.
+    pub(crate) fn begin_option_edit(&mut self, value: String)
+    {
+        self.edit_cursor = value.len();
+        self.edit_buf = value;
+        self.editing_option = true;
     }
 }
 
@@ -193,10 +202,15 @@ impl AppState
             .settings
             .capturing_rebind
         {
-            if key.code == KeyCode::Esc
+            let cancel_esc = key.code == KeyCode::Esc
                 && !key
                     .modifiers
-                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+            let cancel_ctrl_c = matches!(key.code, KeyCode::Char('c' | 'C'))
+                && key
+                    .modifiers
+                    .contains(KeyModifiers::CONTROL);
+            if cancel_esc || cancel_ctrl_c
             {
                 self.settings
                     .capturing_rebind = false;
@@ -230,10 +244,13 @@ impl AppState
             .settings
             .editing_option
         {
-            match handle_inline_text_key(
+            match handle_inline_text_key_with_cursor(
                 &mut self
                     .settings
                     .edit_buf,
+                &mut self
+                    .settings
+                    .edit_cursor,
                 key,
             )
             {
@@ -356,28 +373,25 @@ impl AppState
             }
             Some(SettingRow::Nfqws2Config) =>
             {
-                self.settings
-                    .edit_buf = self
+                let v = self
                     .finder
                     .output_path
                     .clone();
                 self.settings
-                    .editing_option = true;
+                    .begin_option_edit(v);
             }
             Some(SettingRow::LuaDir) =>
             {
-                self.settings
-                    .edit_buf = self
+                let v = self
                     .finder
                     .lua_dir_input
                     .clone();
                 self.settings
-                    .editing_option = true;
+                    .begin_option_edit(v);
             }
             Some(SettingRow::ControlSocket) =>
             {
-                self.settings
-                    .edit_buf = self
+                let v = self
                     .run
                     .control_socket_override
                     .as_ref()
@@ -386,7 +400,7 @@ impl AppState
                             .to_string()
                     });
                 self.settings
-                    .editing_option = true;
+                    .begin_option_edit(v);
             }
             Some(SettingRow::HintsMode) => self.cycle_hints_mode_setting(),
             Some(SettingRow::ResetHints) => self.reset_dismissed_hints_setting(),

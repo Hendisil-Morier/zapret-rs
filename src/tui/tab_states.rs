@@ -1,5 +1,7 @@
 //! Domain-scoped TUI tab state structs decomposed out of [`crate::tui::AppState`].
 
+/// Interior-mutable viewport dimension cache shared between renderers and keyboard scroll handlers.
+use std::cell::Cell;
 /// Bounded log buffer container matching `MAX_LOG_LINES`.
 use std::collections::VecDeque;
 /// Path buffers for config hostlists and daemon control sockets.
@@ -229,6 +231,8 @@ pub struct ConfigTabState
     pub toml_error: Option<String>,
     /// Vertical scroll offset inside Tab 3's TOML preview pane.
     pub toml_scroll: u16,
+    /// Cached inner `(toml_w, toml_h, nft_w, nft_h)` pane dimensions from the last Tab 3 draw.
+    pub(crate) config_view_dims: Cell<(u16, u16, u16, u16)>,
     /// Stashed `(previous_toml, scan_toml)` awaiting user merge confirmation after a scan.
     pub pending_merge: Option<(String, String)>,
     /// Unique resolved `hostlist_auto` file paths referenced by `active_toml`.
@@ -249,6 +253,8 @@ pub struct StatusTabState
     pub selected: usize,
     /// Horizontal scroll offset for the selected Tab 5 `Summary` cell.
     pub hscroll: usize,
+    /// Cached visible width of the Tab 5 `Summary` column from the last draw.
+    pub(crate) summary_width: Cell<u16>,
     /// Selected OS DNS/DoH preset cycled on Tab 5 (`n`) and applied on confirm (`a`).
     pub dns_preset: DnsPreset,
     /// Effective UID captured at startup for diagnostics.
@@ -285,6 +291,7 @@ impl Default for StatusTabState
             checks: Vec::new(),
             selected: 0,
             hscroll: 0,
+            summary_width: Cell::new(0),
             dns_preset: DnsPreset::Cloudflare,
             uid,
             has_net_caps,

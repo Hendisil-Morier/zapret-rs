@@ -62,6 +62,16 @@ pub fn collect_component_statuses_with_cache(
     state: &AppState,
 ) -> (Vec<ComponentCheck>, Option<StatusProbeCache>)
 {
+    let next_dns_lbl = state
+        .keybinds
+        .status
+        .next_dns
+        .primary_label();
+    let apply_dns_lbl = state
+        .keybinds
+        .status
+        .apply_dns
+        .primary_label();
     let mut produced = None;
     let (driver, curl, dns) = if let Some(cache) = &state
         .status
@@ -74,11 +84,13 @@ pub fn collect_component_statuses_with_cache(
             cache
                 .curl
                 .clone(),
-            build_dns_resolver_check(
+            build_dns_resolver_check_with_keys(
                 &cache.dns,
                 state
                     .status
                     .dns_preset,
+                &next_dns_lbl,
+                &apply_dns_lbl,
             ),
         )
     }
@@ -111,11 +123,13 @@ pub fn collect_component_statuses_with_cache(
         let c = fresh
             .curl
             .clone();
-        let dns_row = build_dns_resolver_check(
+        let dns_row = build_dns_resolver_check_with_keys(
             &fresh.dns,
             state
                 .status
                 .dns_preset,
+            &next_dns_lbl,
+            &apply_dns_lbl,
         );
         produced = Some(fresh);
         (d, c, dns_row)
@@ -154,27 +168,61 @@ pub fn collect_component_statuses(state: &AppState) -> Vec<ComponentCheck>
 /// Checks whether the embedded HTTP/SSE mobile/browser Web UI is running inside the TUI.
 fn check_web_ui(state: &AppState) -> ComponentCheck
 {
-    match &state.web_status {
-        Some((url, passcode)) => {
-            let auth_desc = if passcode.starts_with("none") { "no passcode (localhost)" } else { "passcode active (hidden)" };
+    let copy_lbl = state
+        .keybinds
+        .global
+        .copy_web_passcode
+        .primary_label();
+    let web_lbl = state
+        .keybinds
+        .global
+        .web_ui
+        .primary_label();
+    match &state.web_status
+    {
+        Some((url, passcode)) =>
+        {
+            let auth_desc = if passcode.starts_with("none")
+            {
+                "no passcode (localhost)"
+            }
+            else
+            {
+                "passcode active (hidden)"
+            };
             ComponentCheck {
                 name: "Web UI",
                 health: ComponentHealth::Ok,
                 summary: format!("Listening at {url} ({auth_desc})"),
-                detail: format!("Embedded mobile/browser Web UI is active at {url} ({auth_desc}). Press 'y' to copy passcode or 'W' to stop it."),
+                detail: format!(
+                    "Embedded mobile/browser Web UI is active at {url} ({auth_desc}). Press '{copy_lbl}' to copy passcode or '{web_lbl}' to stop it."
+                ),
             }
         }
         None => ComponentCheck {
             name: "Web UI",
             health: ComponentHealth::Warn,
-            summary: "Stopped (press 'W' to start)".to_owned(),
-            detail: "Embedded Web UI is not running. Press 'W' anywhere to expose LAN (0.0.0.0:8787) or localhost (127.0.0.1:8787).".to_owned(),
+            summary: format!("Stopped (press '{web_lbl}' to start)"),
+            detail: format!(
+                "Embedded Web UI is not running. Press '{web_lbl}' anywhere to expose LAN (0.0.0.0:8787) or localhost (127.0.0.1:8787)."
+            ),
         },
     }
 }
 
 /// Formats the `"DNS Resolver"` [`ComponentCheck`] row from `st` and the currently selected `preset`.
 pub fn build_dns_resolver_check(st: &DnsStatus, preset_val: DnsPreset) -> ComponentCheck
+{
+    build_dns_resolver_check_with_keys(st, preset_val, "n", "a")
+}
+
+/// Formats the `"DNS Resolver"` [`ComponentCheck`] row with dynamic keybind labels.
+fn build_dns_resolver_check_with_keys(
+    st: &DnsStatus,
+    preset_val: DnsPreset,
+    next_lbl: &str,
+    apply_lbl: &str,
+) -> ComponentCheck
 {
     let preset = preset_val.label();
     if st
@@ -186,7 +234,7 @@ pub fn build_dns_resolver_check(st: &DnsStatus, preset_val: DnsPreset) -> Compon
             health: ComponentHealth::Warn,
             summary: format!("No DNS detected on {} (preset: {preset})", st.interface),
             detail: format!(
-                "Could not detect configured DNS servers on {}. Press 'n' to cycle presets and 'a' to apply {preset}.",
+                "Could not detect configured DNS servers on {}. Press '{next_lbl}' to cycle presets and '{apply_lbl}' to apply {preset}.",
                 st.interface
             ),
         };
@@ -203,7 +251,7 @@ pub fn build_dns_resolver_check(st: &DnsStatus, preset_val: DnsPreset) -> Compon
         health: ComponentHealth::Ok,
         summary: format!("{list} on {}{enc_suffix}", st.interface),
         detail: format!(
-            "Active DNS on {}: {list}{enc_suffix}. Selected preset: {preset} (press 'n' to cycle, 'a' to apply).",
+            "Active DNS on {}: {list}{enc_suffix}. Selected preset: {preset} (press '{next_lbl}' to cycle, '{apply_lbl}' to apply).",
             st.interface
         ),
     }
@@ -212,6 +260,11 @@ pub fn build_dns_resolver_check(st: &DnsStatus, preset_val: DnsPreset) -> Compon
 /// Checks OS packet-capture privileges (`Administrator` on Windows, `CAP_NET_ADMIN` / `uid` on Linux).
 fn check_privileges(state: &AppState) -> ComponentCheck
 {
+    let caps_lbl = state
+        .keybinds
+        .global
+        .caps_modal
+        .primary_label();
     #[cfg(windows)]
     {
         if state
@@ -231,8 +284,9 @@ fn check_privileges(state: &AppState) -> ComponentCheck
                 name: "Privileges",
                 health: ComponentHealth::Err,
                 summary: "Standard user (not elevated)".to_owned(),
-                detail: "WinDivert requires Administrator privileges. Press 'g' to elevate via UAC, or register 'zapret-rs install --task' / '--service' for zero-UAC runs."
-                    .to_owned(),
+                detail: format!(
+                    "WinDivert requires Administrator privileges. Press '{caps_lbl}' to elevate via UAC, or register 'zapret-rs install --task' / '--service' for zero-UAC runs."
+                ),
             }
         }
     }
@@ -266,7 +320,7 @@ fn check_privileges(state: &AppState) -> ComponentCheck
                         .uid
                 ),
                 detail: format!(
-                    "Missing CAP_NET_ADMIN/CAP_NET_RAW. Press 'g' to grant via: sudo setcap cap_net_admin,cap_net_raw+ep {}",
+                    "Missing CAP_NET_ADMIN/CAP_NET_RAW. Press '{caps_lbl}' to grant via: sudo setcap cap_net_admin,cap_net_raw+ep {}",
                     state
                         .status
                         .exe_path
@@ -342,6 +396,11 @@ fn check_config(state: &AppState) -> ComponentCheck
         .trim()
         .is_empty()
     {
+        let reload_lbl = state
+            .keybinds
+            .config
+            .reload
+            .primary_label();
         return ComponentCheck {
             name: "Config",
             health: ComponentHealth::Warn,
@@ -351,8 +410,9 @@ fn check_config(state: &AppState) -> ComponentCheck
                     .finder
                     .output_path
             ),
-            detail: "No nfqws2.toml loaded yet. Run Strategy Finder or press 'l' on Tab 3 to load a file."
-                .to_owned(),
+            detail: format!(
+                "No nfqws2.toml loaded yet. Run Strategy Finder or press '{reload_lbl}' on Tab 3 to load a file."
+            ),
         };
     }
     if let Some(err) = &state

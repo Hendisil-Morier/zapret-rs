@@ -175,10 +175,21 @@ fn run_controller_lines(state: &AppState) -> Vec<Line<'static>>
                 .run
                 .detected_socket
             {
-                Some(sock) => (
-                    format!("STOPPED (daemon socket found at {}; press 'r' to attach)", sock.display()),
-                    t.warn_bright,
-                ),
+                Some(sock) =>
+                {
+                    let attach_lbl = state
+                        .keybinds
+                        .run
+                        .start_stop
+                        .primary_label();
+                    (
+                        format!(
+                            "STOPPED (daemon socket found at {}; press '{attach_lbl}' to attach)",
+                            sock.display()
+                        ),
+                        t.warn_bright,
+                    )
+                }
                 None => ("STOPPED".to_owned(), t.warn_bright),
             },
             RunStatus::Error(e) => (format!("ERROR: {e}"), t.err_bright),
@@ -241,6 +252,104 @@ fn run_controller_lines(state: &AppState) -> Vec<Line<'static>>
     lines
 }
 
+/// Appends `word` onto `cur`/`rows`, splitting words wider than `w` across rows.
+fn push_wrapped_word(rows: &mut Vec<String>, cur: &mut String, cur_len: &mut usize, word: &str, w: usize)
+{
+    let wlen = word
+        .chars()
+        .count();
+    if wlen <= w
+    {
+        cur.push_str(word);
+        *cur_len += wlen;
+        return;
+    }
+    for ch in word.chars()
+    {
+        if *cur_len >= w
+        {
+            rows.push(std::mem::take(cur));
+            *cur_len = 0;
+        }
+        cur.push(ch);
+        *cur_len += 1;
+    }
+}
+
+/// Splits `line` into the exact trimmed display rows produced by `Paragraph::wrap(Wrap { trim: true })`.
+fn wrap_line_rows(line: &Line<'_>, inner_w: usize) -> Vec<String>
+{
+    let w = inner_w.max(1);
+    let raw: String = line
+        .spans
+        .iter()
+        .map(|s| {
+            s.content
+                .as_ref()
+        })
+        .collect();
+    let mut rows: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut cur_len = 0usize;
+    let mut pending_ws = 0usize;
+    let mut chars = raw
+        .char_indices()
+        .peekable();
+    while let Some(&(start, ch)) = chars.peek()
+    {
+        if ch.is_whitespace()
+        {
+            while chars
+                .peek()
+                .is_some_and(|&(_, c)| c.is_whitespace())
+            {
+                chars.next();
+                pending_ws += 1;
+            }
+            continue;
+        }
+        let mut end = start + ch.len_utf8();
+        chars.next();
+        while let Some(&(idx, c)) = chars.peek()
+        {
+            if c.is_whitespace()
+            {
+                break;
+            }
+            end = idx + c.len_utf8();
+            chars.next();
+        }
+        let word = &raw[start..end];
+        let wlen = word
+            .chars()
+            .count();
+        if cur_len > 0 && cur_len + pending_ws + wlen <= w
+        {
+            for _ in 0..pending_ws
+            {
+                cur.push(' ');
+            }
+            cur.push_str(word);
+            cur_len += pending_ws + wlen;
+        }
+        else
+        {
+            if cur_len > 0
+            {
+                rows.push(std::mem::take(&mut cur));
+                cur_len = 0;
+            }
+            push_wrapped_word(&mut rows, &mut cur, &mut cur_len, word, w);
+        }
+        pending_ws = 0;
+    }
+    if cur_len > 0 || rows.is_empty()
+    {
+        rows.push(cur);
+    }
+    rows
+}
+
 /// Computes exact Tab 2 controller card height shared by renderer and mouse hit-testing.
 pub(crate) fn run_controller_height(state: &AppState, width: u16) -> u16
 {
@@ -248,15 +357,37 @@ pub(crate) fn run_controller_height(state: &AppState, width: u16) -> u16
     let inner_w = usize::from(width.saturating_sub(2)).max(1);
     let ctrl_wrapped: usize = ctrl_lines
         .iter()
-        .map(|l| {
-            l.width()
-                .max(1)
-                .div_ceil(inner_w)
-        })
+        .map(|l| wrap_line_rows(l, inner_w).len())
         .sum();
     u16::try_from(ctrl_wrapped + 2)
-        .unwrap_or(8)
-        .clamp(6, 9)
+        .unwrap_or(12)
+        .clamp(6, 12)
+}
+
+/// Returns the rendered Web UI status row text at terminal row `pos_y` inside `card_area`, if hit.
+pub(crate) fn run_web_ui_row_at(state: &AppState, card_area: Rect, pos_y: u16) -> Option<String>
+{
+    if pos_y <= card_area.y || pos_y + 1 >= card_area.bottom()
+    {
+        return None;
+    }
+    let ctrl_lines = run_controller_lines(state);
+    let inner_w = usize::from(
+        card_area
+            .width
+            .saturating_sub(2),
+    )
+    .max(1);
+    let (web_line, prefix_lines) = ctrl_lines.split_last()?;
+    let prefix_rows: usize = prefix_lines
+        .iter()
+        .map(|l| wrap_line_rows(l, inner_w).len())
+        .sum();
+    let rel_row = usize::from(pos_y - (card_area.y + 1));
+    let web_idx = rel_row.checked_sub(prefix_rows)?;
+    wrap_line_rows(web_line, inner_w)
+        .into_iter()
+        .nth(web_idx)
 }
 
 /// Splits Tab 2 vertical body geometry into `[controller, gauge, inspector, log]`.

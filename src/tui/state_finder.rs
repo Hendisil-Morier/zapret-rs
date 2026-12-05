@@ -195,7 +195,19 @@ impl AppState
                 };
                 self.status_banner = if n_cover > 0
                 {
-                    format!("Found {n_cover} profile(s). Press 's' to save or 'a' to open Run tab.")
+                    let save_lbl = self
+                        .keybinds
+                        .finder
+                        .save_toml
+                        .primary_label();
+                    let run_lbl = self
+                        .keybinds
+                        .finder
+                        .open_run_tab
+                        .primary_label();
+                    format!(
+                        "Found {n_cover} profile(s). Press '{save_lbl}' to save or '{run_lbl}' to open Run tab."
+                    )
                 }
                 else
                 {

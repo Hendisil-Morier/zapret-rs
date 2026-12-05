@@ -18,7 +18,7 @@ use crate::tui::theme::{clamped_centered_rect, styled_key_hints};
 /// Active configurable TUI color palette.
 use crate::tui::theme_config::Theme;
 /// Shared inline text buffer editor and outcome signal.
-use crate::tui::types::{TextInputOutcome, handle_inline_text_key};
+use crate::tui::types::{TextInputOutcome, handle_inline_text_key_with_cursor};
 
 /// Target operation performed when [`PromptModal`] submits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +44,7 @@ pub enum PromptKeyResult
     Submit,
 }
 
-/// Centered plain-text input modal for Tab 3 domain list management.
+/// Centered plain-text input modal for Tab 6 domain list and Web UI management.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PromptModal
 {
@@ -52,6 +52,8 @@ pub struct PromptModal
     pub kind: PromptKind,
     /// Plain-text user input buffer (domain hostname).
     pub input: String,
+    /// Byte cursor inside `input`.
+    pub cursor: usize,
     /// Optional inline validation error displayed below the input field.
     pub error: Option<String>,
 }
@@ -61,7 +63,7 @@ impl PromptModal
     /// Opens a fresh prompt modal for `kind`.
     pub fn open(kind: PromptKind) -> Self
     {
-        Self { kind, input: String::new(), error: None }
+        Self { kind, input: String::new(), cursor: 0, error: None }
     }
 
     /// Consumes and clears keyboard events when this modal is active.
@@ -92,7 +94,7 @@ impl PromptModal
                 _ => PromptKeyResult::KeepOpen,
             };
         }
-        match handle_inline_text_key(&mut self.input, key)
+        match handle_inline_text_key_with_cursor(&mut self.input, &mut self.cursor, key)
         {
             TextInputOutcome::Cancelled => PromptKeyResult::Close,
             TextInputOutcome::Submitted => PromptKeyResult::Submit,
@@ -196,6 +198,7 @@ pub fn draw_prompt_modal(frame: &mut Frame, modal: &PromptModal, t: &Theme)
             modal
                 .input
                 .as_str(),
+            modal.cursor,
             t,
         );
     }

@@ -1,5 +1,7 @@
 //! `ratatui` widgets and hex dump renderer for Tab 2's live Packet Inspector.
 
+/// Interior-mutable scroll bound cache updated when rendering scrollable payload dumps.
+use std::cell::Cell;
 /// Hex dump formatting into single-allocation strings.
 use std::fmt::Write as _;
 
@@ -9,7 +11,7 @@ use ratatui::{
     layout::{Constraint, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Cell, Paragraph, Row, Table, Wrap},
+    widgets::{Block, Borders, Cell as TableCell, Paragraph, Row, Table, Wrap},
 };
 
 /// Shared packet record and outcome verdict rendered in the inspector.
@@ -17,11 +19,14 @@ use crate::telemetry::{PacketRecord, PacketVerdict};
 /// Live inspector state rendered here.
 use crate::tui::inspect::PacketInspectorState;
 /// Shared theme panel border and centered detail modal shell helpers.
-use crate::tui::theme::{panel_block, render_detail_modal_shell};
+use crate::tui::theme::{
+    clamped_centered_rect, lines_plain_text, panel_block, render_detail_modal_shell_sized,
+    render_detail_scroll_footer,
+};
 /// Configurable TUI color palette.
 use crate::tui::theme_config::Theme;
-/// Shared visible-window slice helper aligned with mouse hit-testing.
-use crate::tui::types::visible_window;
+/// Shared visible-window slice helper aligned with mouse hit-testing and inline cursor formatter.
+use crate::tui::types::{format_inline_cursor_value, visible_window, wrapped_visual_lines};
 
 /// Maps a [`PacketVerdict`] to its terminal badge color from `theme`.
 const fn verdict_color(verdict: PacketVerdict, theme: &Theme) -> Color
@@ -125,12 +130,12 @@ fn build_inspector_row<'a>(rec: &'a PacketRecord, selected: bool, theme: &Theme)
     ]);
     let body_col = if selected { theme.text } else { theme.subtle };
     Row::new([
-        Cell::from(
+        TableCell::from(
             rec.seq
                 .to_string(),
         )
         .style(Style::default().fg(dim)),
-        Cell::from(
+        TableCell::from(
             rec.direction
                 .as_str(),
         )
@@ -139,14 +144,14 @@ fn build_inspector_row<'a>(rec: &'a PacketRecord, selected: bool, theme: &Theme)
                 .fg(dir_col)
                 .add_modifier(Modifier::BOLD),
         ),
-        Cell::from(
+        TableCell::from(
             rec.proto
                 .as_str(),
         )
         .style(Style::default().fg(proto_col)),
-        Cell::from(flow),
-        Cell::from(format!("{}B", rec.payload_len)).style(Style::default().fg(body_col)),
-        Cell::from(
+        TableCell::from(flow),
+        TableCell::from(format!("{}B", rec.payload_len)).style(Style::default().fg(body_col)),
+        TableCell::from(
             rec.verdict
                 .label(),
         )
@@ -155,7 +160,7 @@ fn build_inspector_row<'a>(rec: &'a PacketRecord, selected: bool, theme: &Theme)
                 .fg(verdict_color(rec.verdict, theme))
                 .add_modifier(Modifier::BOLD),
         ),
-        Cell::from(
+        TableCell::from(
             rec.info
                 .as_str(),
         )
@@ -212,10 +217,19 @@ fn build_inspector_title<'a>(
             .filter_query
             .is_empty()
     {
-        let cursor = if inspector.filter_editing { "_" } else { "" };
+        let display = if inspector.filter_editing
+        {
+            format_inline_cursor_value(&inspector.filter_query, inspector.filter_cursor)
+        }
+        else
+        {
+            inspector
+                .filter_query
+                .clone()
+        };
         title_spans.push(Span::styled(" | /: ", Style::default().fg(theme.subtle)));
         title_spans.push(Span::styled(
-            format!("{}{cursor}", inspector.filter_query),
+            display,
             Style::default()
                 .fg(theme.warn_bright)
                 .add_modifier(Modifier::BOLD),
@@ -342,6 +356,18 @@ fn hex_dump_lines(bytes: &[u8], theme: &Theme) -> Vec<Line<'static>>
 /// Renders a centered floating detail modal showing headers and hex/ASCII dump for `rec`.
 pub fn draw_packet_detail_modal(frame: &mut Frame, rec: &PacketRecord, theme: &Theme)
 {
+    draw_packet_detail_modal_scrolled(frame, rec, 0, None, theme);
+}
+
+/// Renders a centered floating detail modal with vertical scrolling over the payload dump.
+pub(crate) fn draw_packet_detail_modal_scrolled(
+    frame: &mut Frame,
+    rec: &PacketRecord,
+    scroll: u16,
+    max_scroll_cache: Option<&Cell<u16>>,
+    theme: &Theme,
+)
+{
     let v_col = verdict_color(rec.verdict, theme);
     let title = format!(
         " Packet #{} Detail [{}] ",
@@ -349,7 +375,9 @@ pub fn draw_packet_detail_modal(frame: &mut Frame, rec: &PacketRecord, theme: &T
         rec.verdict
             .label()
     );
-    let (rows, key_st) = render_detail_modal_shell(frame, title, v_col, theme);
+    let key_st = Style::default()
+        .fg(theme.info)
+        .add_modifier(Modifier::BOLD);
     let prof_span = match &rec.profile
     {
         Some(name) => Span::styled(
@@ -400,22 +428,38 @@ pub fn draw_packet_detail_modal(frame: &mut Frame, rec: &PacketRecord, theme: &T
             Span::styled(tcp.as_str(), Style::default().fg(theme.ok_bright)),
         ]));
     }
+    let inner_w = usize::from(
+        clamped_centered_rect(frame.area(), 82, 40, 20, 12)
+            .width
+            .saturating_sub(2),
+    )
+    .max(1);
+    let meta_text = lines_plain_text(&meta);
+    let meta_h = u16::try_from(wrapped_visual_lines(&meta_text, inner_w)).unwrap_or(8);
+    let rows = render_detail_modal_shell_sized(frame, title, v_col, meta_h);
     frame.render_widget(Paragraph::new(meta).wrap(Wrap { trim: true }), rows[0]);
 
-    let dump = Paragraph::new(hex_dump_lines(&rec.payload_preview, theme)).block(panel_block(
-        " Payload Preview (first 128B) ",
-        theme.frame,
-        theme.accent_bright,
-    ));
+    let dump_lines = hex_dump_lines(&rec.payload_preview, theme);
+    let dump_view_h = usize::from(
+        rows[1]
+            .height
+            .saturating_sub(2),
+    )
+    .max(1);
+    let max_scroll = u16::try_from(
+        dump_lines
+            .len()
+            .saturating_sub(dump_view_h),
+    )
+    .unwrap_or(u16::MAX);
+    if let Some(cache) = max_scroll_cache
+    {
+        cache.set(max_scroll);
+    }
+    let dump = Paragraph::new(dump_lines)
+        .scroll((scroll.min(max_scroll), 0))
+        .block(panel_block(" Payload Preview (first 128B) ", theme.frame, theme.accent_bright));
     frame.render_widget(dump, rows[1]);
 
-    frame.render_widget(
-        Paragraph::new(Span::styled(
-            "[Esc / d / Enter] Close",
-            Style::default()
-                .fg(theme.warn_bright)
-                .add_modifier(Modifier::BOLD),
-        )),
-        rows[2],
-    );
+    render_detail_scroll_footer(frame, rows[2], theme);
 }
