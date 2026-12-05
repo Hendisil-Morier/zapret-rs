@@ -5,16 +5,19 @@
 use std::io::{BufRead, BufReader, Read, Write};
 /// Loopback HTTP client sockets.
 use std::net::{SocketAddr, TcpStream};
+/// Raw mock Unix domain control socket listener verifying handshake and reconnect timing.
+use std::os::unix::net::UnixListener;
 /// Shared telemetry hub and graceful test thread shutdown flags.
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 /// Command handler thread spawning and timeouts.
 use std::thread;
 use std::time::{Duration, Instant};
 
 /// Control server and telemetry hub under test.
 use zapret_rs::control::{
-    ControlCommand, ControlServer, ControlServerConfig, DaemonStatusMeta, TelemetryHub,
+    CONTROL_PROTOCOL_VERSION, ControlCommand, ControlServer, ControlServerConfig, CountersSnapshot,
+    DaemonStatus, DaemonStatusMeta, LineReader, Request, Response, TelemetryHub, write_message,
 };
 /// Packet outcome types forwarded across SSE.
 use zapret_rs::desync::PacketOutcome;
@@ -242,5 +245,232 @@ fn web_bridge_streams_status_sse_and_executes_daemon_actions()
     web.shutdown();
     ctl_srv.shutdown();
     let _ = cmd_thread.join();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Verifies `WebIpcBridge` consumes `subscribe` ACK before exposing `writer` and matches `Ack.op`.
+#[test]
+fn web_bridge_consumes_subscribe_ack_before_command_and_ignores_mismatched_ack()
+{
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("zapret_web_ack_{}_{nanos}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let sock = dir.join("control.sock");
+    let listener = UnixListener::bind(&sock).expect("bind unix sock");
+    listener
+        .set_nonblocking(true)
+        .expect("nonblocking");
+
+    let stop_srv = Arc::new(AtomicBool::new(false));
+    let saw_subscribe = Arc::new(AtomicBool::new(false));
+    let send_sub_ack = Arc::new(AtomicBool::new(false));
+    let stop_bg = Arc::clone(&stop_srv);
+    let sub_seen_bg = Arc::clone(&saw_subscribe);
+    let ack_gate_bg = Arc::clone(&send_sub_ack);
+
+    let srv_thread = thread::spawn(move || {
+        while !stop_bg.load(Ordering::Acquire)
+        {
+            let Ok((mut stream, _)) = listener.accept()
+            else
+            {
+                thread::sleep(Duration::from_millis(10));
+                continue;
+            };
+            let _ = stream.set_nonblocking(false);
+            let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+            let reader_raw = stream
+                .try_clone()
+                .expect("clone");
+            let mut reader = LineReader::new(BufReader::new(reader_raw));
+            let Ok(Some(Request::Hello { .. })) = reader.read_message::<Request>()
+            else
+            {
+                // Ignore empty probe connection from `is_live_control_socket`.
+                continue;
+            };
+            let _ = write_message(
+                &mut stream,
+                &Response::HelloOk {
+                    version: CONTROL_PROTOCOL_VERSION,
+                    daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
+                },
+            );
+            let Ok(Some(Request::Status)) = reader.read_message::<Request>()
+            else
+            {
+                continue;
+            };
+            let status = DaemonStatus {
+                version: env!("CARGO_PKG_VERSION").to_owned(),
+                pid: 1,
+                qnum: 200,
+                fwmark: 0x4000_0000,
+                intercept: true,
+                profile_names: Vec::new(),
+                config_path: None,
+                pass_sample_rate: 20,
+                counters: CountersSnapshot::default(),
+            };
+            let _ = write_message(&mut stream, &Response::Status(status.clone()));
+            let Ok(Some(Request::Subscribe { .. })) = reader.read_message::<Request>()
+            else
+            {
+                continue;
+            };
+            sub_seen_bg.store(true, Ordering::Release);
+            while !stop_bg.load(Ordering::Acquire) && !ack_gate_bg.load(Ordering::Acquire)
+            {
+                thread::sleep(Duration::from_millis(10));
+            }
+            if stop_bg.load(Ordering::Acquire)
+            {
+                break;
+            }
+            let _ = write_message(&mut stream, &Response::Ack { op: "subscribe".to_owned(), message: None });
+
+            while !stop_bg.load(Ordering::Acquire)
+            {
+                match reader.read_message::<Request>()
+                {
+                    Ok(Some(Request::ReloadLists)) =>
+                    {
+                        let _ = write_message(
+                            &mut stream,
+                            &Response::Ack {
+                                op: "unsubscribe".to_owned(),
+                                message: Some("noise".to_owned()),
+                            },
+                        );
+                        let _ = write_message(
+                            &mut stream,
+                            &Response::Ack {
+                                op: "reload_lists".to_owned(),
+                                message: Some("matched-ok".to_owned()),
+                            },
+                        );
+                    }
+                    Ok(Some(Request::Status)) =>
+                    {
+                        let _ = write_message(&mut stream, &Response::Status(status.clone()));
+                    }
+                    Ok(Some(_)) =>
+                    {}
+                    Ok(None) => break,
+                    Err(_) =>
+                    {}
+                }
+            }
+        }
+    });
+
+    let bind: SocketAddr = "127.0.0.1:0"
+        .parse()
+        .expect("loopback");
+    let (auth, _) = WebAuth::new(bind, Some("ack-token".to_owned()), false).expect("auth");
+    let mut web =
+        start_web_server(WebConfig { bind, auth, control_socket: Some(sock), config: None, lua_dir: None })
+            .expect("start web");
+    let addr = web.addr();
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !saw_subscribe.load(Ordering::Acquire)
+    {
+        assert!(Instant::now() < deadline, "mock daemon never received subscribe");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let (st_pre, resp_pre) = raw_http(
+        addr,
+        "GET /api/status HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer ack-token\r\n\r\n",
+    );
+    assert_eq!(st_pre, 200);
+    assert!(
+        resp_pre.contains("\"connected\":false"),
+        "must stay disconnected before subscribe ACK: {resp_pre}"
+    );
+
+    send_sub_ack.store(true, Ordering::Release);
+    loop
+    {
+        let (st, resp) = raw_http(
+            addr,
+            "GET /api/status HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer ack-token\r\n\r\n",
+        );
+        assert_eq!(st, 200);
+        if resp.contains("\"connected\":true")
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "bridge did not transition to connected after subscribe ACK");
+        thread::sleep(Duration::from_millis(15));
+    }
+
+    let (st_rel, out_rel) = raw_http(
+        addr,
+        "POST /api/daemon/reload-lists HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer ack-token\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}",
+    );
+    assert_eq!(st_rel, 200);
+    assert!(out_rel.contains("matched-ok"), "expected reload_lists ACK, got: {out_rel}");
+
+    stop_srv.store(true, Ordering::Release);
+    web.shutdown();
+    let _ = srv_thread.join();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Verifies `run_ipc_loop` pauses `RECONNECT_SLEEP` instead of spinning when `connect_and_stream` fails.
+#[test]
+fn web_bridge_sleeps_between_failed_reconnects()
+{
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("zapret_web_spin_{}_{nanos}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let sock = dir.join("control.sock");
+    let listener = UnixListener::bind(&sock).expect("bind unix sock");
+    listener
+        .set_nonblocking(true)
+        .expect("nonblocking");
+
+    let stop_srv = Arc::new(AtomicBool::new(false));
+    let accepts = Arc::new(AtomicUsize::new(0));
+    let stop_bg = Arc::clone(&stop_srv);
+    let accepts_bg = Arc::clone(&accepts);
+
+    let srv_thread = thread::spawn(move || {
+        while !stop_bg.load(Ordering::Acquire)
+        {
+            if let Ok((stream, _)) = listener.accept()
+            {
+                accepts_bg.fetch_add(1, Ordering::AcqRel);
+                drop(stream);
+            }
+            else
+            {
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+    });
+
+    let bind: SocketAddr = "127.0.0.1:0"
+        .parse()
+        .expect("loopback");
+    let (auth, _) = WebAuth::new(bind, Some("spin-token".to_owned()), false).expect("auth");
+    let mut web =
+        start_web_server(WebConfig { bind, auth, control_socket: Some(sock), config: None, lua_dir: None })
+            .expect("start web");
+
+    thread::sleep(Duration::from_millis(350));
+    let total_accepts = accepts.load(Ordering::Acquire);
+    assert!(total_accepts <= 10, "expected throttled reconnects (~250ms sleep), saw {total_accepts}");
+
+    stop_srv.store(true, Ordering::Release);
+    web.shutdown();
+    let _ = srv_thread.join();
     let _ = std::fs::remove_dir_all(&dir);
 }

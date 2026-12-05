@@ -67,6 +67,9 @@ impl Default for WebStatusSnapshot
     }
 }
 
+/// Expected `Ack.op` name paired with its one-shot reply channel.
+type PendingCommand = (&'static str, SyncSender<Result<Option<String>, String>>);
+
 /// Shared mutable bridge state protected separately from synchronous command serialization.
 #[derive(Default)]
 struct BridgeShared
@@ -77,8 +80,8 @@ struct BridgeShared
     packet_ring: VecDeque<PacketRecord>,
     /// Active outbound control stream writer when connected.
     writer: Option<Arc<Mutex<ControlStream>>>,
-    /// Pending synchronous command reply channel satisfied by the background reader thread.
-    pending_cmd: Option<SyncSender<Result<Option<String>, String>>>,
+    /// Pending synchronous command name and reply sender satisfied by the reader thread.
+    pending_cmd: Option<PendingCommand>,
     /// Connected SSE subscriber queues receiving preformatted `event: ...\ndata: ...\n\n` frames.
     sse_clients: Vec<SyncSender<String>>,
 }
@@ -233,7 +236,7 @@ impl WebIpcBridge
                 return Err("daemon control socket is not connected".to_owned());
             };
             let (tx, rx) = mpsc::sync_channel(1);
-            guard.pending_cmd = Some(tx);
+            guard.pending_cmd = Some((request_op(req), tx));
             (writer, rx)
         };
 
@@ -309,6 +312,21 @@ impl Drop for WebIpcBridge
     }
 }
 
+/// Returns the snake-case control protocol operation name expected in a matching `Response::Ack`.
+const fn request_op(req: &Request) -> &'static str
+{
+    match req
+    {
+        Request::Hello { .. } => "hello",
+        Request::Status => "status",
+        Request::Subscribe { .. } => "subscribe",
+        Request::Unsubscribe => "unsubscribe",
+        Request::ReloadLists => "reload_lists",
+        Request::ReloadConfig { .. } => "reload_config",
+        Request::Stop => "stop",
+    }
+}
+
 /// Connects to `sock`, completes `hello`/`status`/`subscribe`, and relays updates until EOF or `stop`.
 fn connect_and_stream(sock: &Path, shared: &Arc<Mutex<BridgeShared>>, stop: &AtomicBool)
 -> Result<(), String>
@@ -346,6 +364,15 @@ fn connect_and_stream(sock: &Path, shared: &Arc<Mutex<BridgeShared>>, stop: &Ato
 
     write_message(&mut stream, &Request::Subscribe { pass_sample_rate: Some(20) })
         .map_err(|err| format!("subscribe failed: {err}"))?;
+    match reader
+        .read_message::<Response>()
+        .map_err(|err| format!("subscribe read failed: {err}"))?
+    {
+        Some(Response::Ack { ref op, .. }) if op == "subscribe" =>
+        {}
+        Some(Response::Error { message, .. }) => return Err(message),
+        other => return Err(format!("unexpected subscribe reply: {other:?}")),
+    }
     let _ = reader
         .get_ref()
         .get_ref()
@@ -428,9 +455,13 @@ fn handle_daemon_message(msg: Response, shared: &Arc<Mutex<BridgeShared>>, write
         }
         Response::Ack { op, message } =>
         {
-            if let Some(tx) = guard
+            if guard
                 .pending_cmd
-                .take()
+                .as_ref()
+                .is_some_and(|(expected, _)| *expected == op)
+                && let Some((_, tx)) = guard
+                    .pending_cmd
+                    .take()
             {
                 let _ = tx.send(Ok(message.clone()));
             }
@@ -446,7 +477,7 @@ fn handle_daemon_message(msg: Response, shared: &Arc<Mutex<BridgeShared>>, write
         }
         Response::Error { message, .. } =>
         {
-            if let Some(tx) = guard
+            if let Some((_, tx)) = guard
                 .pending_cmd
                 .take()
             {
@@ -481,7 +512,7 @@ fn mark_disconnected(shared: &Arc<Mutex<BridgeShared>>, err_msg: Option<String>)
             .error
             != err_msg;
     guard.writer = None;
-    if let Some(tx) = guard
+    if let Some((_, tx)) = guard
         .pending_cmd
         .take()
     {
@@ -516,6 +547,10 @@ fn run_ipc_loop(configured: Option<PathBuf>, shared: &Arc<Mutex<BridgeShared>>, 
             {
                 let err_msg = connect_and_stream(&sock, shared, stop).err();
                 mark_disconnected(shared, err_msg);
+                if !stop.load(Ordering::Acquire)
+                {
+                    thread::sleep(RECONNECT_SLEEP);
+                }
             }
             None =>
             {
