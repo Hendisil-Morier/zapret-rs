@@ -34,6 +34,8 @@ pub mod hostlist_tab;
 pub mod inspect;
 /// Live packet inspector `ratatui` table, detail popup, and hex dump renderer.
 pub mod inspect_ui;
+/// Host install/uninstall target selection, CLI argument builders, and elevation helpers.
+pub mod install_actions;
 /// Complete remappable keymap schema (`[keybinds.*]`) spanning global chrome and every tab.
 pub mod keybind_schema;
 /// Keybinding primitive parser, matcher, and TOML single/array codec.

@@ -22,6 +22,10 @@ use crate::tools::{
 };
 /// Persistent Tab 1 scan preferences stored in centralized `config.toml`.
 use crate::tui::app_config::FinderPrefs;
+/// Install/uninstall target presets and installed-executable path detection.
+use crate::tui::install_actions::{
+    HostInstallMode, HostUninstallMode, running_from_installed_bin_current_host,
+};
 /// Attached remote daemon metadata stored on Tab 2.
 use crate::tui::remote::RemoteDaemonMeta;
 /// Diagnostic component check row struct rendered on Tab 5 (`Status`).
@@ -261,6 +265,10 @@ pub struct StatusTabState
     pub exe_path: String,
     /// Cached results of slow external status probes (`Packet Driver`, `Probe (curl)`, OS DNS).
     pub probe_cache: Option<StatusProbeCache>,
+    /// Selected host install profile cycled inside Tab 5's Install modal (`Tab`).
+    pub install_mode: HostInstallMode,
+    /// Selected host uninstall scope cycled inside Tab 5's Uninstall modal (`Tab`).
+    pub uninstall_mode: HostUninstallMode,
     /// `true` while an asynchronous background status probe is queued or running.
     pub refresh_pending: bool,
     /// Enabled by the live TUI runner so `'r'` / DNS apply refresh asynchronously instead of blocking.
@@ -293,6 +301,8 @@ impl Default for StatusTabState
             has_net_caps,
             exe_path,
             probe_cache: None,
+            install_mode: HostInstallMode::default_for_host(),
+            uninstall_mode: HostUninstallMode::default_for_host(running_from_installed_bin_current_host()),
             refresh_pending: false,
             bg_probe_available: false,
         }

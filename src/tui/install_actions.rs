@@ -1,0 +1,302 @@
+//! Host install/uninstall target selection, CLI argument construction, and command previews.
+
+/// Executable and target install-root path inspection for self-lock detection.
+use std::path::{Path, PathBuf};
+
+/// Operator home directory resolution shared with [`crate::tools::installer`].
+use crate::tools::strat::interactive::resolve_user_home;
+
+/// Target host installation profile selectable inside Tab 5's Install modal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostInstallMode
+{
+    /// Unprivileged user-prefix install under `~/.local` with `--symlinks --no-caps`.
+    UserLocal,
+    /// System-wide Linux install under `/usr/local` with `setcap cap_net_admin,cap_net_raw+ep`.
+    SystemWithCaps,
+    /// System-wide Linux install under `/usr/local` plus `/etc/systemd/system/zapret-rs.service`.
+    SystemdService,
+    /// Windows install plus elevated Scheduled Task (`--task`) for zero-UAC daily runs.
+    WindowsTask,
+    /// Windows install plus Scheduled Task triggered at user logon (`--task --autostart`).
+    WindowsTaskAutostart,
+    /// Windows install plus `LocalSystem` Win32 SCM Service (`--service`).
+    WindowsService,
+    /// Windows install plus automatic-start Win32 SCM Service (`--service --autostart`).
+    WindowsServiceAutostart,
+}
+
+impl Default for HostInstallMode
+{
+    /// Selects the host-appropriate default installation profile.
+    fn default() -> Self
+    {
+        Self::default_for_host()
+    }
+}
+
+/// Shared cyclic selector advancing `current` to the following item in `items`.
+fn cycle_in<T: Copy + PartialEq>(current: T, items: &[T]) -> T
+{
+    let Some(idx) = items
+        .iter()
+        .position(|&candidate| candidate == current)
+    else
+    {
+        return items[0];
+    };
+    items[(idx + 1) % items.len()]
+}
+
+impl HostInstallMode
+{
+    /// Ordered Linux install modes cycled by `Tab` in the Install modal.
+    pub const LINUX_MODES: &[Self] = &[Self::UserLocal, Self::SystemWithCaps, Self::SystemdService];
+    /// Ordered Windows install modes cycled by `Tab` in the Install modal.
+    pub const WINDOWS_MODES: &[Self] =
+        &[Self::WindowsTask, Self::WindowsTaskAutostart, Self::WindowsService, Self::WindowsServiceAutostart];
+
+    /// Returns the ordered list of modes supported on the compiling target OS.
+    pub const fn all_for_host() -> &'static [Self]
+    {
+        if cfg!(windows) { Self::WINDOWS_MODES } else { Self::LINUX_MODES }
+    }
+
+    /// Returns the default install profile for the compiling target OS.
+    pub const fn default_for_host() -> Self
+    {
+        if cfg!(windows) { Self::WindowsTask } else { Self::UserLocal }
+    }
+
+    /// Advances to the next mode in `modes` (wrapping cleanly back to the first).
+    pub fn next_in(self, modes: &[Self]) -> Self
+    {
+        cycle_in(self, modes)
+    }
+
+    /// Advances to the next install profile supported on the compiling host.
+    pub fn next_for_host(self) -> Self
+    {
+        self.next_in(Self::all_for_host())
+    }
+
+    /// Short human-readable label displayed inside the Install modal.
+    pub const fn label(self) -> &'static str
+    {
+        match self
+        {
+            Self::UserLocal => "User (~/.local, no caps/sudo)",
+            Self::SystemWithCaps => "System (/usr/local + setcap)",
+            Self::SystemdService => "System + systemd unit (/usr/local)",
+            Self::WindowsTask => "Scheduled Task (zero-UAC manual runs)",
+            Self::WindowsTaskAutostart => "Scheduled Task + logon autostart",
+            Self::WindowsService => "Windows Service (LocalSystem)",
+            Self::WindowsServiceAutostart => "Windows Service + boot autostart",
+        }
+    }
+
+    /// Returns `true` when executing this install profile requires `sudo` or Windows UAC.
+    pub const fn needs_elevation(self) -> bool
+    {
+        !matches!(self, Self::UserLocal)
+    }
+
+    /// Builds exact `zapret-rs` subcommand arguments (`["install", ...]`) for this profile.
+    pub fn build_args(self) -> Vec<&'static str>
+    {
+        match self
+        {
+            Self::UserLocal => vec!["install", "--symlinks", "--no-caps"],
+            Self::SystemWithCaps => vec!["install", "--prefix", "/usr/local", "--symlinks"],
+            Self::SystemdService => vec!["install", "--prefix", "/usr/local", "--symlinks", "--systemd"],
+            Self::WindowsTask => vec!["install", "--task"],
+            Self::WindowsTaskAutostart => vec!["install", "--task", "--autostart"],
+            Self::WindowsService => vec!["install", "--service"],
+            Self::WindowsServiceAutostart => vec!["install", "--service", "--autostart"],
+        }
+    }
+
+    /// Formats the complete shell-style preview shown inside `AuthModal`.
+    pub fn command_preview(self) -> String
+    {
+        format!(
+            "[{}] zapret-rs {}",
+            self.label(),
+            self.build_args()
+                .join(" ")
+        )
+    }
+}
+
+/// Target host uninstallation scope selectable inside Tab 5's Uninstall modal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostUninstallMode
+{
+    /// Removes user-local `~/.local` binary, symlinks, and bundled Lua without elevation.
+    UserLocal,
+    /// Removes `/usr/local` install artifacts and stops/removes `zapret-rs.service` via `sudo`.
+    SystemSystemd,
+    /// Removes Windows Service, Scheduled Task, WinDivert drivers, and Lua while keeping the active `.exe`.
+    RunnerOnlyKeepExe,
+    /// Removes service/task, drivers, Lua, and target binary (using post-exit cleanup if self-locked on Windows).
+    FullUninstall,
+}
+
+impl Default for HostUninstallMode
+{
+    /// Selects the host-appropriate default uninstallation scope.
+    fn default() -> Self
+    {
+        Self::default_for_host(false)
+    }
+}
+
+impl HostUninstallMode
+{
+    /// Ordered Linux uninstall scopes cycled by `Tab` in the Uninstall modal.
+    pub const LINUX_MODES: &[Self] = &[Self::UserLocal, Self::SystemSystemd];
+    /// Ordered Windows uninstall scopes cycled by `Tab` in the Uninstall modal.
+    pub const WINDOWS_MODES: &[Self] = &[Self::RunnerOnlyKeepExe, Self::FullUninstall];
+
+    /// Returns the ordered uninstall scopes supported on the compiling host.
+    pub const fn all_for_host() -> &'static [Self]
+    {
+        if cfg!(windows) { Self::WINDOWS_MODES } else { Self::LINUX_MODES }
+    }
+
+    /// Selects default uninstall mode based on host OS and whether an installed Windows `.exe` is running.
+    pub const fn default_for_host(running_installed: bool) -> Self
+    {
+        if cfg!(windows)
+        {
+            if running_installed { Self::RunnerOnlyKeepExe } else { Self::FullUninstall }
+        }
+        else
+        {
+            Self::UserLocal
+        }
+    }
+
+    /// Advances to the next uninstall scope in `modes`.
+    pub fn next_in(self, modes: &[Self]) -> Self
+    {
+        cycle_in(self, modes)
+    }
+
+    /// Advances to the next uninstall scope supported on the compiling host.
+    pub fn next_for_host(self) -> Self
+    {
+        self.next_in(Self::all_for_host())
+    }
+
+    /// Short human-readable label displayed inside the Uninstall modal.
+    pub const fn label(self) -> &'static str
+    {
+        match self
+        {
+            Self::UserLocal => "User (~/.local artifacts)",
+            Self::SystemSystemd => "System + systemd (/usr/local)",
+            Self::RunnerOnlyKeepExe => "Service/Task + Drivers + Lua (keep active .exe)",
+            Self::FullUninstall => "Full Uninstall (service/task + drivers + .exe)",
+        }
+    }
+
+    /// Returns `true` when executing this uninstall scope requires `sudo` or Windows UAC.
+    pub const fn needs_elevation(self) -> bool
+    {
+        !matches!(self, Self::UserLocal)
+    }
+
+    /// Builds exact `zapret-rs` subcommand arguments for this uninstall scope (`is_windows` parameterized for tests).
+    pub fn build_args_for(self, is_windows: bool) -> Vec<&'static str>
+    {
+        match self
+        {
+            Self::UserLocal => vec!["uninstall"],
+            Self::SystemSystemd => vec!["uninstall", "--prefix", "/usr/local", "--systemd"],
+            Self::RunnerOnlyKeepExe => vec!["uninstall", "--task", "--service", "--keep-bin"],
+            Self::FullUninstall =>
+            {
+                if is_windows { vec!["uninstall", "--task", "--service"] } else { vec!["uninstall"] }
+            }
+        }
+    }
+
+    /// Builds exact `zapret-rs` subcommand arguments for the compiling host OS.
+    pub fn build_args(self) -> Vec<&'static str>
+    {
+        self.build_args_for(cfg!(windows))
+    }
+
+    /// Formats the complete command preview shown inside the Uninstall modal.
+    pub fn command_preview_for(self, is_windows: bool, self_locked: bool) -> String
+    {
+        let args = self
+            .build_args_for(is_windows)
+            .join(" ");
+        if is_windows && self_locked && self == Self::FullUninstall
+        {
+            format!("[{}] zapret-rs {args} (+ post-exit .exe cleanup)", self.label())
+        }
+        else
+        {
+            format!("[{}] zapret-rs {args}", self.label())
+        }
+    }
+
+    /// Formats the command preview for the compiling host OS.
+    pub fn command_preview(self, self_locked: bool) -> String
+    {
+        self.command_preview_for(cfg!(windows), self_locked)
+    }
+}
+
+/// Checks if two paths refer to the same file via canonicalization, falling back to normalized comparison.
+fn same_binary_path(lhs: &Path, rhs: &Path, case_insensitive: bool) -> bool
+{
+    if let (Ok(a), Ok(b)) = (std::fs::canonicalize(lhs), std::fs::canonicalize(rhs))
+    {
+        return a == b;
+    }
+    if case_insensitive
+    {
+        let a = lhs
+            .to_string_lossy()
+            .replace('\\', "/");
+        let b = rhs
+            .to_string_lossy()
+            .replace('\\', "/");
+        return a.eq_ignore_ascii_case(&b);
+    }
+    lhs == rhs
+}
+
+/// Returns `true` when `exe` points to a standard installed binary location (`~/.local/bin` or `/usr/local/bin`).
+pub fn is_running_from_installed_bin(exe: &Path, is_windows: bool, user_home: Option<&Path>) -> bool
+{
+    let bin_name = if is_windows { "zapret-rs.exe" } else { "zapret-rs" };
+    if let Some(home) = user_home
+    {
+        let user_bin: PathBuf = home
+            .join(".local")
+            .join("bin")
+            .join(bin_name);
+        if same_binary_path(exe, &user_bin, is_windows)
+        {
+            return true;
+        }
+    }
+    !is_windows && same_binary_path(exe, Path::new("/usr/local/bin/zapret-rs"), false)
+}
+
+/// Detects whether the current running process was launched from the user/system install target path.
+pub fn running_from_installed_bin_current_host() -> bool
+{
+    let Ok(exe) = std::env::current_exe()
+    else
+    {
+        return false;
+    };
+    let home = resolve_user_home();
+    is_running_from_installed_bin(&exe, cfg!(windows), home.as_deref())
+}

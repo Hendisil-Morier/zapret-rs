@@ -322,7 +322,7 @@ fn push_other_tab_keybinds(lines: &mut Vec<Line<'static>>, state: &AppState, v_n
         {
             let s = &k.status;
             let row = format!(
-                "[{}] Refresh  [{}] DNS Preset  [{}] Apply DNS  [{}] Debug Report  [{}/{}/{}/{}]",
+                "[{}] Refresh  [{}] DNS Preset  [{}] Apply DNS  [{}] Debug Report  [{}] Install  [{}] Uninstall  [{}/{}/{}/{}]",
                 s.refresh
                     .joined_label(),
                 s.next_dns
@@ -330,6 +330,10 @@ fn push_other_tab_keybinds(lines: &mut Vec<Line<'static>>, state: &AppState, v_n
                 s.apply_dns
                     .primary_label(),
                 s.export_debug
+                    .primary_label(),
+                s.install
+                    .primary_label(),
+                s.uninstall
                     .primary_label(),
                 nav.up
                     .primary_label(),
