@@ -535,13 +535,13 @@ pub(crate) fn submit_auth_modal(
                     ModalPurpose::InstallHost => modal_needs_password(
                         state
                             .status
-                            .install_mode
+                            .install_opts
                             .needs_elevation(),
                     ),
                     ModalPurpose::UninstallHost => modal_needs_password(
                         state
                             .status
-                            .uninstall_mode
+                            .uninstall_opts
                             .needs_elevation(),
                     ),
                     _ => !cfg!(windows),

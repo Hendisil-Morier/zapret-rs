@@ -373,11 +373,6 @@ impl AppState
                     AppAction::RunSpeedTest
                 }
                 ModalKeyResult::Submit => AppAction::SubmitModal,
-                ModalKeyResult::CycleMode =>
-                {
-                    self.cycle_host_modal_mode(purpose);
-                    AppAction::None
-                }
                 ModalKeyResult::MoveOption(delta) =>
                 {
                     self.step_host_modal_option(purpose, delta);

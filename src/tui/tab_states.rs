@@ -22,10 +22,8 @@ use crate::tools::{
 };
 /// Persistent Tab 1 scan preferences stored in centralized `config.toml`.
 use crate::tui::app_config::FinderPrefs;
-/// Install/uninstall target presets and installed-executable path detection.
-use crate::tui::install_actions::{
-    HostInstallMode, HostUninstallMode, running_from_installed_bin_current_host,
-};
+/// Installed-executable path detection helper for Tab 5 host uninstall defaults.
+use crate::tui::install_actions::running_from_installed_bin_current_host;
 /// Composable Install/Uninstall checkbox option models stored on Tab 5 state.
 use crate::tui::install_options::{HostInstallOptions, HostUninstallOptions};
 /// Attached remote daemon metadata stored on Tab 2.
@@ -267,10 +265,6 @@ pub struct StatusTabState
     pub exe_path: String,
     /// Cached results of slow external status probes (`Packet Driver`, `Probe (curl)`, OS DNS).
     pub probe_cache: Option<StatusProbeCache>,
-    /// Selected host install profile cycled inside Tab 5's Install modal (`Tab`).
-    pub install_mode: HostInstallMode,
-    /// Selected host uninstall scope cycled inside Tab 5's Uninstall modal (`Tab`).
-    pub uninstall_mode: HostUninstallMode,
     /// Composable Tab 5 Install modal checkbox/radio option state.
     pub install_opts: HostInstallOptions,
     /// Composable Tab 5 Uninstall modal checkbox/radio option state.
@@ -307,8 +301,6 @@ impl Default for StatusTabState
             has_net_caps,
             exe_path,
             probe_cache: None,
-            install_mode: HostInstallMode::default_for_host(),
-            uninstall_mode: HostUninstallMode::default_for_host(running_from_installed_bin_current_host()),
             install_opts: HostInstallOptions::default(),
             uninstall_opts: HostUninstallOptions::default_for_host(running_from_installed_bin_current_host()),
             refresh_pending: false,

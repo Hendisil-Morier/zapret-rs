@@ -59,8 +59,6 @@ pub enum ModalKeyResult
     Close,
     /// User pressed `Enter` to execute the privileged operation.
     Submit,
-    /// User pressed `Tab` (or clicked `[Tab]`) to cycle target install/uninstall mode.
-    CycleMode,
     /// Move cursor up/down across checklist rows inside Install/Uninstall modals.
     MoveOption(isize),
     /// Toggle or select the currently highlighted checklist option row.
@@ -199,12 +197,6 @@ impl AuthModal
                 || !self.checklist_focus);
         match key.code
         {
-            KeyCode::Tab
-                if matches!(self.purpose, ModalPurpose::InstallHost | ModalPurpose::UninstallHost) =>
-            {
-                self.error = None;
-                ModalKeyResult::CycleMode
-            }
             KeyCode::Char('k' | 'K')
                 if !self.needs_password && self.purpose == ModalPurpose::ConfirmMergeConfig =>
             {
