@@ -94,17 +94,8 @@ impl HostInstallOptions
         }
         else
         {
-            vec![
-                InstallOptionRow {
-                    is_radio: true,
-                    checked: !self.system_prefix,
-                    label: "User prefix (~/.local)",
-                },
-                InstallOptionRow {
-                    is_radio: true,
-                    checked: self.system_prefix,
-                    label: "System prefix (/usr/local)",
-                },
+            let mut list = linux_prefix_rows(self.system_prefix);
+            list.extend([
                 InstallOptionRow {
                     is_radio: false,
                     checked: self.symlinks,
@@ -120,7 +111,8 @@ impl HostInstallOptions
                     checked: self.systemd,
                     label: "Systemd unit (--systemd)",
                 },
-            ]
+            ]);
+            list
         }
     }
 
@@ -133,18 +125,13 @@ impl HostInstallOptions
     /// Steps [`Self::selected_row`] cyclically by `delta`.
     pub fn step_cursor(&mut self, delta: isize)
     {
-        let len = self
-            .rows()
-            .len();
-        step_cursor_in(&mut self.selected_row, len, delta);
+        step_cursor_in(&mut self.selected_row, if cfg!(windows) { 4 } else { 5 }, delta);
     }
 
     /// Clamps `row_override` (or uses [`Self::selected_row`]) and toggles that install option.
     pub fn toggle_at(&mut self, row_override: Option<usize>, is_windows: bool)
     {
-        let len = self
-            .rows_for(is_windows)
-            .len();
+        let len = if is_windows { 4 } else { 5 };
         let idx = clamp_toggle_index(&mut self.selected_row, row_override, len);
         self.toggle_row_for(idx, is_windows);
     }
@@ -372,23 +359,13 @@ impl HostUninstallOptions
         }
         else
         {
-            vec![
-                InstallOptionRow {
-                    is_radio: true,
-                    checked: !self.system_prefix,
-                    label: "User prefix (~/.local)",
-                },
-                InstallOptionRow {
-                    is_radio: true,
-                    checked: self.system_prefix,
-                    label: "System prefix (/usr/local)",
-                },
-                InstallOptionRow {
-                    is_radio: false,
-                    checked: self.systemd,
-                    label: "Remove systemd unit (--systemd)",
-                },
-            ]
+            let mut list = linux_prefix_rows(self.system_prefix);
+            list.push(InstallOptionRow {
+                is_radio: false,
+                checked: self.systemd,
+                label: "Remove systemd unit (--systemd)",
+            });
+            list
         }
     }
 
@@ -401,19 +378,13 @@ impl HostUninstallOptions
     /// Steps [`Self::selected_row`] cyclically by `delta`.
     pub fn step_cursor(&mut self, delta: isize)
     {
-        let len = self
-            .rows()
-            .len();
-        step_cursor_in(&mut self.selected_row, len, delta);
+        step_cursor_in(&mut self.selected_row, 3, delta);
     }
 
-    /// Clamps `row_override` (or uses [`Self::selected_row`]) and toggles that install option.
+    /// Clamps `row_override` (or uses [`Self::selected_row`]) and toggles that uninstall option.
     pub fn toggle_at(&mut self, row_override: Option<usize>, is_windows: bool)
     {
-        let len = self
-            .rows_for(is_windows)
-            .len();
-        let idx = clamp_toggle_index(&mut self.selected_row, row_override, len);
+        let idx = clamp_toggle_index(&mut self.selected_row, row_override, 3);
         self.toggle_row_for(idx, is_windows);
     }
 
@@ -540,6 +511,15 @@ impl HostUninstallOptions
             "User (~/.local)"
         }
     }
+}
+
+/// Builds the shared Linux target-prefix radio rows (`~/.local` vs `/usr/local`).
+fn linux_prefix_rows(system_prefix: bool) -> Vec<InstallOptionRow>
+{
+    vec![
+        InstallOptionRow { is_radio: true, checked: !system_prefix, label: "User prefix (~/.local)" },
+        InstallOptionRow { is_radio: true, checked: system_prefix, label: "System prefix (/usr/local)" },
+    ]
 }
 
 /// Advances `selected` cyclically within `0..len` by `delta`.

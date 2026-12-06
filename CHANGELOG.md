@@ -4,6 +4,12 @@ All notable changes to `zapret-rs` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **Tab 5 (`Status`) Interactive Install & Uninstall Checklists (`src/tui/install_options.rs`, `src/tui/install_modal_ui.rs`, `src/tui/install_actions.rs`):** Replaced preset `Tab` cycling (`HostInstallMode` / `HostUninstallMode`) inside Tab 5's `InstallHost` and `UninstallHost` `AuthModal` overlays with composable `(o)`/`( )` radio selectors and `[x]`/`[ ]` checkboxes (`HostInstallOptions` / `HostUninstallOptions`) mapped 1:1 to CLI flags (`--prefix /usr/local`, `--symlinks`, `--no-caps`, `--systemd`, `--task`, `--service`, `--autostart`, `--keep-bin`) with dependency enforcement, `Up`/`Down`/`Space`/row-click toggling, dynamic command preview & elevation checks, and `Tab`/click focus switching between the checklist and `sudo password` input.
+
 ## [2.7.0] - 2026-12-06
 
 ### Added

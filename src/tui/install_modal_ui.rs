@@ -8,13 +8,13 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph, Wrap},
+    widgets::{Block, Borders, Paragraph},
 };
 
-/// Modal metadata, popup frame chrome, bordered notice box, and masked password input widgets.
+/// Modal metadata, shared header/preview chrome, bordered notice box, and masked password input widgets.
 use crate::tui::modal::{
-    AuthModal, ModalKeyResult, ModalPurpose, auth_modal_metadata, draw_bordered_notice,
-    draw_cursor_input_box, draw_popup_chrome,
+    AuthModal, ModalKeyResult, ModalPurpose, draw_bordered_notice, draw_cursor_input_box,
+    draw_modal_header_and_preview,
 };
 /// Shared centered popup clamping and footer keycap badge formatting helpers.
 use crate::tui::theme::{clamped_centered_rect, styled_key_hints};
@@ -144,27 +144,17 @@ pub(crate) fn draw_install_modal(frame: &mut Frame, modal: &AuthModal, t: &Theme
         modal.purpose,
         modal.needs_password,
     );
-    let (title, summary, border_col, _) = auth_modal_metadata(modal.purpose, t);
-    draw_popup_chrome(frame, popup, title, border_col, t);
-
-    frame.render_widget(
-        Paragraph::new(Span::styled(summary, Style::default().fg(t.text))).wrap(Wrap { trim: true }),
-        rows[0],
+    draw_modal_header_and_preview(
+        frame,
+        [popup, rows[0], rows[2]],
+        modal.purpose,
+        "Command: ",
+        modal
+            .command_preview
+            .as_str(),
+        t,
     );
     draw_option_checklist(frame, rows[1], modal, t);
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled("Command: ", Style::default().fg(t.subtle)),
-            Span::styled(
-                modal
-                    .command_preview
-                    .as_str(),
-                Style::default().fg(t.accent_bright),
-            ),
-        ]))
-        .wrap(Wrap { trim: true }),
-        rows[2],
-    );
 
     if modal.needs_password
     {

@@ -579,6 +579,33 @@ pub(crate) fn auth_modal_layout(area: Rect, purpose: ModalPurpose) -> (Rect, [Re
     (popup, [rows[0], rows[1], rows[2], rows[3], rows[4]], is_confirm, action_hint)
 }
 
+/// Renders popup chrome, header summary, and highlighted command/action preview line.
+pub(crate) fn draw_modal_header_and_preview(
+    frame: &mut Frame,
+    areas: [Rect; 3],
+    purpose: ModalPurpose,
+    preview_label: &str,
+    command_preview: &str,
+    t: &Theme,
+)
+{
+    let [popup, summary_area, preview_area] = areas;
+    let (title, summary, border_col, _) = auth_modal_metadata(purpose, t);
+    draw_popup_chrome(frame, popup, title, border_col, t);
+    frame.render_widget(
+        Paragraph::new(Span::styled(summary, Style::default().fg(t.text))).wrap(Wrap { trim: true }),
+        summary_area,
+    );
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled(preview_label, Style::default().fg(t.subtle)),
+            Span::styled(command_preview, Style::default().fg(t.accent_bright)),
+        ]))
+        .wrap(Wrap { trim: true }),
+        preview_area,
+    );
+}
+
 /// Renders `modal` as a centered floating overlay on top of the active TUI screen using `t`.
 pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, t: &Theme)
 {
@@ -591,26 +618,16 @@ pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, t: &Theme)
         return;
     }
     let (popup, rows, is_confirm, action_hint) = auth_modal_layout(frame.area(), modal.purpose);
-    let (title, summary, border_col, _) = auth_modal_metadata(modal.purpose, t);
-    draw_popup_chrome(frame, popup, title, border_col, t);
-
-    frame.render_widget(
-        Paragraph::new(Span::styled(summary, Style::default().fg(t.text))).wrap(Wrap { trim: true }),
-        rows[0],
-    );
     let preview_label = if is_confirm { "Action : " } else { "Command: " };
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(preview_label, Style::default().fg(t.subtle)),
-            Span::styled(
-                modal
-                    .command_preview
-                    .as_str(),
-                Style::default().fg(t.accent_bright),
-            ),
-        ]))
-        .wrap(Wrap { trim: true }),
-        rows[1],
+    draw_modal_header_and_preview(
+        frame,
+        [popup, rows[0], rows[1]],
+        modal.purpose,
+        preview_label,
+        modal
+            .command_preview
+            .as_str(),
+        t,
     );
 
     draw_auth_modal_middle(frame, rows[2], modal, is_confirm, t);
