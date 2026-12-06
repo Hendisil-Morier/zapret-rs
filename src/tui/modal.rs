@@ -41,6 +41,10 @@ pub enum ModalPurpose
     ConfirmMergeConfig,
     /// Confirm changing OS DNS servers / encrypted DNS (DoH/DoT) to the selected preset.
     ConfirmApplyDns,
+    /// Configure and run `zapret-rs install` for the selected user/system target mode.
+    InstallHost,
+    /// Confirm and run `zapret-rs uninstall` for the selected cleanup scope.
+    UninstallHost,
 }
 
 /// Outcome produced by [`AuthModal::handle_key`].
@@ -53,6 +57,8 @@ pub enum ModalKeyResult
     Close,
     /// User pressed `Enter` to execute the privileged operation.
     Submit,
+    /// User pressed `Tab` (or clicked `[Tab]`) to cycle target install/uninstall mode.
+    CycleMode,
     /// User chose `k` on [`ModalPurpose::ConfirmMergeConfig`] to keep the existing config untouched.
     KeepExisting,
 }
@@ -145,6 +151,12 @@ impl AuthModal
                 ModalKeyResult::Close
             }
             KeyCode::Enter => ModalKeyResult::Submit,
+            KeyCode::Tab
+                if matches!(self.purpose, ModalPurpose::InstallHost | ModalPurpose::UninstallHost) =>
+            {
+                self.error = None;
+                ModalKeyResult::CycleMode
+            }
             KeyCode::Char('k' | 'K')
                 if !self.needs_password && self.purpose == ModalPurpose::ConfirmMergeConfig =>
             {
@@ -290,16 +302,32 @@ fn auth_modal_metadata(purpose: ModalPurpose, t: &Theme)
             " Apply OS DNS Preset? ",
             "Update system DNS servers (and DoH/DoT encryption where supported) on active network adapters?",
         ),
+        ModalPurpose::InstallHost if cfg!(windows) => (
+            " Install zapret-rs on Windows ",
+            "Install binary, bundled Lua, WinDivert, and Scheduled Task or Service.",
+        ),
+        ModalPurpose::InstallHost => (
+            " Install zapret-rs on Host ",
+            "Install binary, symlinks, bundled Lua scripts, and optional capabilities or systemd.",
+        ),
+        ModalPurpose::UninstallHost if cfg!(windows) => (
+            " Uninstall zapret-rs from Windows ",
+            "Remove background Task/Service, WinDivert artifacts, and bundled Lua.",
+        ),
+        ModalPurpose::UninstallHost => (
+            " Uninstall zapret-rs from Host ",
+            "Remove installed binary, symlinks, bundled Lua scripts, and systemd unit.",
+        ),
     };
     let border_col = match purpose
     {
-        ModalPurpose::ConfirmStopDaemon => t.err,
+        ModalPurpose::ConfirmStopDaemon | ModalPurpose::UninstallHost => t.err,
         ModalPurpose::SudoForScan
         | ModalPurpose::SudoForDaemon
         | ModalPurpose::ConfirmSpeedTest
         | ModalPurpose::ConfirmMergeConfig
         | ModalPurpose::ConfirmApplyDns => t.warn,
-        ModalPurpose::GrantCaps => t.accent_bright,
+        ModalPurpose::GrantCaps | ModalPurpose::InstallHost => t.accent_bright,
     };
     let action_hint = match purpose
     {
@@ -313,6 +341,8 @@ fn auth_modal_metadata(purpose: ModalPurpose, t: &Theme)
         ModalPurpose::ConfirmSpeedTest => "[Enter] Run Speed Test   [Esc] Cancel",
         ModalPurpose::ConfirmMergeConfig => "[Enter] Merge Profiles   [k] Keep Existing   [Esc] Replace Only",
         ModalPurpose::ConfirmApplyDns => "[Enter] Apply DNS   [Esc] Cancel",
+        ModalPurpose::InstallHost => "[Tab] Mode   [Enter] Install   [Esc] Cancel",
+        ModalPurpose::UninstallHost => "[Tab] Scope   [Enter] Uninstall   [Esc] Cancel",
     };
     (title, summary, border_col, action_hint)
 }
@@ -424,10 +454,39 @@ fn draw_auth_modal_middle(frame: &mut Frame, area: Rect, modal: &AuthModal, is_c
             t.ok,
         );
     }
+    else if cfg!(windows)
+        && matches!(modal.purpose, ModalPurpose::InstallHost | ModalPurpose::UninstallHost)
+    {
+        let msg = if modal.purpose == ModalPurpose::UninstallHost
+            && modal
+                .command_preview
+                .contains("keep active .exe")
+        {
+            " Removes Task/Service, WinDivert, and Lua via UAC while keeping active .exe."
+        }
+        else
+        {
+            " Runs installer with Administrator privileges via UAC prompt."
+        };
+        draw_bordered_notice(frame, area, msg, t.ok_bright, t.ok);
+    }
     else if modal.needs_password
     {
         let masked = "*".repeat(modal.password_len());
         draw_cursor_input_box(frame, area, " sudo password ", t.warn, &masked, masked.len(), t);
+    }
+    else if matches!(modal.purpose, ModalPurpose::InstallHost | ModalPurpose::UninstallHost)
+        && modal
+            .command_preview
+            .contains("~/.local")
+    {
+        draw_bordered_notice(
+            frame,
+            area,
+            " Unprivileged user-prefix (~/.local) operation: press Enter to run.",
+            t.ok_bright,
+            t.ok,
+        );
     }
     else
     {

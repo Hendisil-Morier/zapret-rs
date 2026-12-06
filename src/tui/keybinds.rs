@@ -9,6 +9,8 @@ use ratatui::{
     widgets::{Clear, Paragraph, Wrap},
 };
 
+/// Navigation keybinding group formatted into 4-direction help hints.
+use crate::tui::keybind_schema::NavKeybinds;
 /// Application state inspected to determine the active tab and daemon lifecycle status.
 use crate::tui::state::AppState;
 /// Shared keycap styling helper, centered modal rect, and bordered panel builders.
@@ -321,8 +323,8 @@ fn push_other_tab_keybinds(lines: &mut Vec<Line<'static>>, state: &AppState, v_n
         ActiveTab::Status =>
         {
             let s = &k.status;
-            let row = format!(
-                "[{}] Refresh  [{}] DNS Preset  [{}] Apply DNS  [{}] Debug Report  [{}/{}/{}/{}]",
+            let row1 = format!(
+                "[{}] Refresh  [{}] DNS Preset  [{}] Apply DNS  [{}] Debug Report",
                 s.refresh
                     .joined_label(),
                 s.next_dns
@@ -331,19 +333,35 @@ fn push_other_tab_keybinds(lines: &mut Vec<Line<'static>>, state: &AppState, v_n
                     .primary_label(),
                 s.export_debug
                     .primary_label(),
-                nav.up
-                    .primary_label(),
-                nav.down
-                    .primary_label(),
-                nav.left
-                    .primary_label(),
-                nav.right
-                    .primary_label(),
             );
-            push_help_section(lines, "Status", true, &[row], t);
+            let row2 = format!(
+                "[{}] Install  [{}] Uninstall  {}",
+                s.install
+                    .primary_label(),
+                s.uninstall
+                    .primary_label(),
+                four_way_nav(nav),
+            );
+            push_help_section(lines, "Status", true, &[row1, row2], t);
         }
         _ => push_management_tab_keybinds(lines, state, v_nav),
     }
+}
+
+/// Formats `[up/down/left/right]` navigation key labels concisely for help rows.
+fn four_way_nav(nav: &NavKeybinds) -> String
+{
+    format!(
+        "[{}/{}/{}/{}]",
+        nav.up
+            .primary_label(),
+        nav.down
+            .primary_label(),
+        nav.left
+            .primary_label(),
+        nav.right
+            .primary_label(),
+    )
 }
 
 /// Appends keybinding help rows for Hostlist and Settings tabs to `lines`.

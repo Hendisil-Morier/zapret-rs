@@ -116,7 +116,7 @@ pub(crate) const KEYBIND_ENTRIES: &[KeybindEntrySpec] = kb_specs!(
     inspector: [filter_cycle, filter_edit, pause, detail, close_detail],
     config: [edit, push, save, reload],
     speed: [start, cancel, clear],
-    status: [refresh, export_debug, next_dns, apply_dns],
+    status: [refresh, export_debug, next_dns, apply_dns, install, uninstall],
     hostlist: [filter, clear_filter, add_auto, add_blacklist, delete, move_entry, reload],
     settings: [save, reload, edit, rebind, reset],
 );

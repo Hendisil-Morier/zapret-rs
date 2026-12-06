@@ -1,7 +1,7 @@
 //! OS-level DNS and encrypted DNS (DoH on Windows, DoT on Linux) preset management and CLI.
 
-/// CLI argument iteration for `zapret-rs dns`.
-use std::ffi::OsString;
+/// CLI argument and generic program-name slices for `zapret-rs dns` and subprocess capture.
+use std::ffi::{OsStr, OsString};
 /// Filesystem reads for `/proc/net/route` and `/etc/resolv.conf` on Linux.
 #[cfg(target_os = "linux")]
 use std::fs;
@@ -228,16 +228,22 @@ pub fn parse_windows_connected_interfaces(stdout: &str) -> Vec<String>
     out
 }
 
-/// Runs `program` with `args` silently and returns stdout on exit code 0 or stderr/status on failure.
-fn run_cmd_capture(program: &str, args: &[&str]) -> Result<String, String>
+/// Spawns `program` with `args`, null stdin, and captured stdout/stderr pipes.
+pub(crate) fn capture_command_output(program: &OsStr, args: &[&str]) -> Result<std::process::Output, String>
 {
-    let out = Command::new(program)
+    Command::new(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()
-        .map_err(|err| format!("failed to run {program}: {err}"))?;
+        .map_err(|err| format!("failed to run {}: {err}", program.to_string_lossy()))
+}
+
+/// Runs `program` with `args` silently and returns stdout on exit code 0 or stderr/status on failure.
+fn run_cmd_capture(program: &str, args: &[&str]) -> Result<String, String>
+{
+    let out = capture_command_output(OsStr::new(program), args)?;
     if out
         .status
         .success()

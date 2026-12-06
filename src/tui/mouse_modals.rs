@@ -56,6 +56,7 @@ fn dispatch_footer_chips(state: &mut AppState, pos: Position, row: Rect, hint: &
     }
     let rel = usize::from(pos.x - row.x);
     for &(prefix, code) in &[
+        ("[Tab]", KeyCode::Tab),
         ("[Enter]", KeyCode::Enter),
         ("[k]", KeyCode::Char('k')),
         ("[l]", KeyCode::Char('l')),

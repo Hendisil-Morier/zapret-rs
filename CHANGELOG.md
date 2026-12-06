@@ -4,6 +4,12 @@ All notable changes to `zapret-rs` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Tab 5 (`Status`) Interactive Host Install & Uninstall (`src/tui/install_actions.rs`, `src/tools/installer.rs`):** Added `[i] Install` and `[u] Uninstall` keybindings (`StatusKeybinds`) and clickable `Component Details` bottom-border chips backed by `AuthModal` with `Tab` target/scope cycling (`~/.local`, `/usr/local + setcap`, `--systemd` on Linux; `--task`/`--service` with `--autostart`, service/task `--keep-bin` cleanup, and safe detached post-exit `.exe` removal on Windows), stopping active local daemons cleanly prior to teardown.
+
 ## [2.6.3] - 2026-12-05
 
 ### Security

@@ -330,6 +330,10 @@ keybind_section! {
         next_dns: next_dns = ["n"],
         /// Opens confirmation modal to apply the selected DNS preset.
         apply_dns: apply_dns = ["a"],
+        /// Opens host install confirmation modal (`zapret-rs install`).
+        install: install = ["i"],
+        /// Opens host uninstall confirmation modal (`zapret-rs uninstall`).
+        uninstall: uninstall = ["u"],
     }
 }
 

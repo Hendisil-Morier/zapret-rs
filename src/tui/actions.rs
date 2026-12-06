@@ -17,6 +17,8 @@ use crate::tools::{FirewallHandle, STRAT_FINDER_NFT_TABLE, merge_nfqws2_toml};
 use crate::tui::daemon_cycle::{CycleInputs, CyclePhase, CycleStep, next_step};
 /// Detached `systemd` / standalone `nfqws2 --daemon` background launcher.
 use crate::tui::daemon_launch::{DaemonLaunchOutcome, launch_external_daemon};
+/// Tab 5 host install/uninstall execution, modal outcome, and sudo prompt helper.
+use crate::tui::install_actions::{HostModalOutcome, execute_host_modal, modal_needs_password};
 /// Floating authentication modal helpers and silent `sudo` executor.
 use crate::tui::modal::{AuthModal, ModalPurpose, run_sudo_silent, zeroize_string};
 /// Control socket auto-detection used to probe for an existing daemon before local launch.
@@ -363,25 +365,38 @@ fn handle_confirmation_modal(
     }
 }
 
-/// Returns `true` when `setcap` succeeded and the TUI should re-`exec` cleanly with active caps.
+/// Event-loop action requested after [`submit_auth_modal`] completes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ModalSubmitOutcome
+{
+    /// Keep the TUI event loop running normally.
+    Continue,
+    /// Re-execute the TUI binary seamlessly after Linux `setcap` succeeded.
+    #[cfg(not(windows))]
+    ReexecAfterExit,
+    /// Exit cleanly so a detached Windows cleanup helper can delete the unlocked `.exe`.
+    ExitCleanly,
+}
+
+/// Executes the active floating modal (`setcap`, `sudo -v`, install/uninstall, or confirmation).
 pub(crate) fn submit_auth_modal(
     state: &mut AppState,
     active_scan: &mut Option<ActiveScan>,
     session_tab2: &mut Option<Tab2Session>,
-) -> bool
+) -> ModalSubmitOutcome
 {
     let Some(modal) = state
         .modal
         .as_mut()
     else
     {
-        return false;
+        return ModalSubmitOutcome::Continue;
     };
     let purpose = modal.purpose;
 
     if handle_confirmation_modal(purpose, state, session_tab2)
     {
-        return false;
+        return ModalSubmitOutcome::Continue;
     }
 
     let Some(modal) = state
@@ -389,12 +404,12 @@ pub(crate) fn submit_auth_modal(
         .as_mut()
     else
     {
-        return false;
+        return ModalSubmitOutcome::Continue;
     };
     let mut pw_buf = if modal.needs_password { Some(modal.take_password()) } else { None };
     let pw_ref = pw_buf.as_deref();
 
-    let result = match purpose
+    let result: Result<Option<HostModalOutcome>, String> = match purpose
     {
         ModalPurpose::GrantCaps =>
         {
@@ -406,7 +421,7 @@ pub(crate) fn submit_auth_modal(
                 std::env::current_exe()
                     .map_err(|err| format!("cannot locate running executable: {err}"))
                     .and_then(|exe| crate::runtime::spawn_elevated_windows(&exe, args, false, false))
-                    .map(|_| ())
+                    .map(|_| None)
             }
             #[cfg(not(windows))]
             {
@@ -428,16 +443,24 @@ pub(crate) fn submit_auth_modal(
                                 .exe_path,
                         ],
                         pw_ref,
-                    ),
+                    )
+                    .map(|()| None),
                     Err(err) => Err(err),
                 }
             }
         }
-        ModalPurpose::SudoForScan | ModalPurpose::SudoForDaemon => run_sudo_silent(&["-v"], pw_ref),
+        ModalPurpose::SudoForScan | ModalPurpose::SudoForDaemon =>
+        {
+            run_sudo_silent(&["-v"], pw_ref).map(|()| None)
+        }
+        ModalPurpose::InstallHost | ModalPurpose::UninstallHost =>
+        {
+            execute_host_modal(state, purpose, pw_ref).map(Some)
+        }
         ModalPurpose::ConfirmStopDaemon
         | ModalPurpose::ConfirmSpeedTest
         | ModalPurpose::ConfirmMergeConfig
-        | ModalPurpose::ConfirmApplyDns => Ok(()),
+        | ModalPurpose::ConfirmApplyDns => Ok(None),
     };
 
     if let Some(ref mut secret) = pw_buf
@@ -447,7 +470,7 @@ pub(crate) fn submit_auth_modal(
 
     match result
     {
-        Ok(()) =>
+        Ok(host_outcome) =>
         {
             state.modal = None;
             match purpose
@@ -458,7 +481,7 @@ pub(crate) fn submit_auth_modal(
                     {
                         state.pending_caps_action = None;
                         state.status_banner = "Opened elevated zapret-rs window via UAC.".to_owned();
-                        return false;
+                        return ModalSubmitOutcome::Continue;
                     }
                     #[cfg(not(windows))]
                     {
@@ -466,11 +489,34 @@ pub(crate) fn submit_auth_modal(
                             .status
                             .has_net_caps = true;
                         state.status_banner = "Capabilities granted.".to_owned();
-                        return true;
+                        return ModalSubmitOutcome::ReexecAfterExit;
                     }
                 }
                 ModalPurpose::SudoForScan => try_start_scan(state, active_scan),
                 ModalPurpose::SudoForDaemon => try_start_or_attach(state, session_tab2),
+                ModalPurpose::InstallHost | ModalPurpose::UninstallHost =>
+                {
+                    if let Some(outcome) = host_outcome
+                    {
+                        state.status_banner = outcome.banner;
+                        if outcome.exit_for_self_delete
+                        {
+                            return ModalSubmitOutcome::ExitCleanly;
+                        }
+                    }
+                    state
+                        .status
+                        .probe_cache = None;
+                    if state
+                        .status
+                        .bg_probe_available
+                    {
+                        state
+                            .status
+                            .refresh_pending = true;
+                    }
+                    state.refresh_status_checks();
+                }
                 ModalPurpose::ConfirmStopDaemon
                 | ModalPurpose::ConfirmSpeedTest
                 | ModalPurpose::ConfirmMergeConfig
@@ -484,12 +530,27 @@ pub(crate) fn submit_auth_modal(
                 .modal
                 .as_mut()
             {
-                modal.needs_password = !cfg!(windows);
+                modal.needs_password = match purpose
+                {
+                    ModalPurpose::InstallHost => modal_needs_password(
+                        state
+                            .status
+                            .install_mode
+                            .needs_elevation(),
+                    ),
+                    ModalPurpose::UninstallHost => modal_needs_password(
+                        state
+                            .status
+                            .uninstall_mode
+                            .needs_elevation(),
+                    ),
+                    _ => !cfg!(windows),
+                };
                 modal.error = Some(msg);
             }
         }
     }
-    false
+    ModalSubmitOutcome::Continue
 }
 
 /// Drains active scan events and shuts down finished scan guards.

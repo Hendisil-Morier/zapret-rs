@@ -65,14 +65,44 @@ fn build_status_row<'a>(
     .style(row_style)
 }
 
-/// Renders Tab 5: operational component table and selected-row remediation/detail panel.
-pub fn draw_status_tab(frame: &mut Frame, area: Rect, state: &AppState)
+/// Splits Tab 5 vertical body geometry into `[component_table, detail_panel]`.
+pub(crate) fn split_status_tab_rows(area: Rect) -> [Rect; 2]
 {
-    let t = &state.theme;
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Min(8), Constraint::Length(5)])
         .split(area);
+    [rows[0], rows[1]]
+}
+
+/// Formats clickable Tab 5 `[Install]` and `[Uninstall]` action chips using active keybinds.
+pub(crate) fn status_action_chips(state: &AppState) -> (String, String, String)
+{
+    let install_chip = format!(
+        "[{}] Install",
+        state
+            .keybinds
+            .status
+            .install
+            .primary_label()
+    );
+    let uninstall_chip = format!(
+        "[{}] Uninstall",
+        state
+            .keybinds
+            .status
+            .uninstall
+            .primary_label()
+    );
+    let bar = format!(" {install_chip}  {uninstall_chip} ");
+    (bar, install_chip, uninstall_chip)
+}
+
+/// Renders Tab 5: operational component table and selected-row remediation/detail panel.
+pub fn draw_status_tab(frame: &mut Frame, area: Rect, state: &AppState)
+{
+    let t = &state.theme;
+    let rows = split_status_tab_rows(area);
 
     let summary_width = rows[0]
         .width
@@ -156,8 +186,26 @@ pub fn draw_status_tab(frame: &mut Frame, area: Rect, state: &AppState)
     {
         vec![Line::from(Span::styled("No operational checks collected yet.", Style::default().fg(t.subtle)))]
     };
+    let (_, install_chip, uninstall_chip) = status_action_chips(state);
+    let action_title = Line::from(vec![
+        Span::raw(" "),
+        Span::styled(
+            install_chip,
+            Style::default()
+                .fg(t.accent_bright)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw("  "),
+        Span::styled(
+            uninstall_chip,
+            Style::default()
+                .fg(t.warn_bright)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(" "),
+    ]);
     let detail = Paragraph::new(detail_lines)
         .wrap(Wrap { trim: true })
-        .block(panel_block(" Component Details ", t.frame, t.info));
+        .block(panel_block(" Component Details ", t.frame, t.info).title_bottom(action_title));
     frame.render_widget(detail, rows[1]);
 }
