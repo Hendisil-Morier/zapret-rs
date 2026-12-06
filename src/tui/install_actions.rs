@@ -2,14 +2,24 @@
 
 /// Executable and target install-root path inspection for self-lock detection.
 use std::path::{Path, PathBuf};
+/// Direct unprivileged child execution for `zapret-rs install` / `uninstall`.
+use std::process::{Command, Stdio};
 
+/// Effective UID helper reused for Linux root detection.
+use crate::runtime::current_uid_or_zero;
+/// Trusted Windows UAC elevation launcher for `--task`, `--service`, and `WinDivert` cleanup.
+#[cfg(windows)]
+use crate::runtime::spawn_elevated_windows;
 /// Operator home directory resolution shared with [`crate::tools::installer`].
 use crate::tools::strat::interactive::resolve_user_home;
 /// `sudo -n` credential probe reused for Linux privileged install/uninstall modals.
 use crate::tools::sudo_needs_password;
-/// Floating confirmation / password modal opened for Tab 5 Install and Uninstall actions.
+/// Silent `sudo` executor reused for non-Windows privileged install/uninstall modals.
+#[cfg(not(windows))]
+use crate::tui::modal::run_sudo_silent;
+/// Floating confirmation / password modal reused for Tab 5 Install and Uninstall actions.
 use crate::tui::modal::{AuthModal, ModalPurpose};
-/// Mutable top-level TUI state updated when opening host installer modals.
+/// Mutable top-level TUI state updated when opening, cycling, or running host installer modals.
 use crate::tui::state::AppState;
 
 /// Target host installation profile selectable inside Tab 5's Install modal.
@@ -336,5 +346,186 @@ impl AppState
         let preview = mode.command_preview(self_locked);
         let needs_pw = modal_needs_password(mode.needs_elevation());
         self.modal = Some(AuthModal::with_password_prompt(ModalPurpose::UninstallHost, preview, needs_pw));
+    }
+
+    /// Advances the active Install/Uninstall target mode (`Tab`) and refreshes the modal preview cleanly.
+    pub(crate) fn cycle_host_modal_mode(&mut self, purpose: ModalPurpose)
+    {
+        let (preview, needs_pw) = match purpose
+        {
+            ModalPurpose::InstallHost =>
+            {
+                let next = self
+                    .status
+                    .install_mode
+                    .next_for_host();
+                self.status
+                    .install_mode = next;
+                (next.command_preview(), modal_needs_password(next.needs_elevation()))
+            }
+            ModalPurpose::UninstallHost =>
+            {
+                let next = self
+                    .status
+                    .uninstall_mode
+                    .next_for_host();
+                self.status
+                    .uninstall_mode = next;
+                let locked = running_from_installed_bin_current_host();
+                (next.command_preview(locked), modal_needs_password(next.needs_elevation()))
+            }
+            _ => return,
+        };
+        if let Some(modal) = self
+            .modal
+            .as_mut()
+        {
+            modal.command_preview = preview;
+            modal.needs_password = needs_pw;
+            if !needs_pw
+            {
+                let _ = modal.take_password();
+            }
+        }
+    }
+}
+
+/// Validates that `exe` resolves to a regular non-symlink binary path before execution.
+fn validate_regular_exe(exe: &Path) -> Result<PathBuf, String>
+{
+    let meta = std::fs::symlink_metadata(exe)
+        .map_err(|err| format!("cannot inspect executable '{}': {err}", exe.display()))?;
+    if meta
+        .file_type()
+        .is_symlink()
+        || !meta
+            .file_type()
+            .is_file()
+    {
+        return Err(format!("refusing symlink or non-file executable '{}'", exe.display()));
+    }
+    std::fs::canonicalize(exe)
+        .map_err(|err| format!("cannot canonicalize executable '{}': {err}", exe.display()))
+}
+
+/// Executes `exe` directly with `args`, returning the final summary line or the first error line.
+fn run_direct_capture(exe: &Path, args: &[&str]) -> Result<String, String>
+{
+    let output = Command::new(exe)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|err| format!("failed to run {}: {err}", exe.display()))?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if output
+        .status
+        .success()
+    {
+        let summary = stdout
+            .lines()
+            .rev()
+            .find(|line| {
+                !line
+                    .trim()
+                    .is_empty()
+            })
+            .unwrap_or("completed")
+            .trim()
+            .to_owned();
+        return Ok(summary);
+    }
+    let detail = stderr
+        .lines()
+        .chain(stdout.lines())
+        .find(|line| {
+            !line
+                .trim()
+                .is_empty()
+        })
+        .unwrap_or("installer command failed")
+        .trim()
+        .to_owned();
+    Err(detail)
+}
+
+/// Executes `exe` with `args` cleanly using direct spawn, Linux `sudo`, or Windows UAC elevation.
+pub fn run_install_subcommand(
+    exe: &Path,
+    args: &[&str],
+    needs_elevation: bool,
+    already_privileged: bool,
+    password: Option<&str>,
+) -> Result<String, String>
+{
+    let canon_exe = validate_regular_exe(exe)?;
+    if !needs_elevation || already_privileged
+    {
+        return run_direct_capture(&canon_exe, args);
+    }
+    #[cfg(windows)]
+    {
+        let _ = password;
+        match spawn_elevated_windows(&canon_exe, args, true, true)?
+        {
+            Some(0) | None => Ok("elevated operation completed".to_owned()),
+            Some(code) => Err(format!("elevated installer exited with code {code}")),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let exe_str = canon_exe
+            .to_str()
+            .ok_or_else(|| "executable path must be valid UTF-8".to_owned())?;
+        let mut sudo_args = Vec::with_capacity(args.len() + 2);
+        sudo_args.push("--");
+        sudo_args.push(exe_str);
+        sudo_args.extend_from_slice(args);
+        run_sudo_silent(&sudo_args, password)?;
+        Ok("completed via sudo".to_owned())
+    }
+}
+
+/// Runs the active Tab 5 Install or Uninstall modal command using current state configuration.
+pub(crate) fn execute_host_modal(
+    state: &AppState,
+    purpose: ModalPurpose,
+    password: Option<&str>,
+) -> Result<String, String>
+{
+    let exe = std::env::current_exe().map_err(|err| format!("cannot locate running executable: {err}"))?;
+    let already_priv = if cfg!(windows)
+    {
+        state
+            .status
+            .has_net_caps
+    }
+    else
+    {
+        current_uid_or_zero() == 0
+    };
+    match purpose
+    {
+        ModalPurpose::InstallHost =>
+        {
+            let mode = state
+                .status
+                .install_mode;
+            let args = mode.build_args();
+            let detail = run_install_subcommand(&exe, &args, mode.needs_elevation(), already_priv, password)?;
+            Ok(format!("Install complete ({}): {detail}", mode.label()))
+        }
+        ModalPurpose::UninstallHost =>
+        {
+            let mode = state
+                .status
+                .uninstall_mode;
+            let args = mode.build_args();
+            let detail = run_install_subcommand(&exe, &args, mode.needs_elevation(), already_priv, password)?;
+            Ok(format!("Uninstall complete ({}): {detail}", mode.label()))
+        }
+        _ => Err("unsupported modal operation".to_owned()),
     }
 }

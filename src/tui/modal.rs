@@ -57,6 +57,8 @@ pub enum ModalKeyResult
     Close,
     /// User pressed `Enter` to execute the privileged operation.
     Submit,
+    /// User pressed `Tab` (or clicked `[Tab]`) to cycle target install/uninstall mode.
+    CycleMode,
     /// User chose `k` on [`ModalPurpose::ConfirmMergeConfig`] to keep the existing config untouched.
     KeepExisting,
 }
@@ -149,6 +151,12 @@ impl AuthModal
                 ModalKeyResult::Close
             }
             KeyCode::Enter => ModalKeyResult::Submit,
+            KeyCode::Tab
+                if matches!(self.purpose, ModalPurpose::InstallHost | ModalPurpose::UninstallHost) =>
+            {
+                self.error = None;
+                ModalKeyResult::CycleMode
+            }
             KeyCode::Char('k' | 'K')
                 if !self.needs_password && self.purpose == ModalPurpose::ConfirmMergeConfig =>
             {

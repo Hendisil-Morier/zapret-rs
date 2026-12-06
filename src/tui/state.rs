@@ -373,6 +373,11 @@ impl AppState
                     AppAction::RunSpeedTest
                 }
                 ModalKeyResult::Submit => AppAction::SubmitModal,
+                ModalKeyResult::CycleMode =>
+                {
+                    self.cycle_host_modal_mode(purpose);
+                    AppAction::None
+                }
                 ModalKeyResult::KeepExisting =>
                 {
                     self.modal = None;

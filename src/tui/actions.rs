@@ -17,6 +17,8 @@ use crate::tools::{FirewallHandle, STRAT_FINDER_NFT_TABLE, merge_nfqws2_toml};
 use crate::tui::daemon_cycle::{CycleInputs, CyclePhase, CycleStep, next_step};
 /// Detached `systemd` / standalone `nfqws2 --daemon` background launcher.
 use crate::tui::daemon_launch::{DaemonLaunchOutcome, launch_external_daemon};
+/// Tab 5 host install/uninstall execution and sudo prompt helper.
+use crate::tui::install_actions::{execute_host_modal, modal_needs_password};
 /// Floating authentication modal helpers and silent `sudo` executor.
 use crate::tui::modal::{AuthModal, ModalPurpose, run_sudo_silent, zeroize_string};
 /// Control socket auto-detection used to probe for an existing daemon before local launch.
@@ -406,7 +408,7 @@ pub(crate) fn submit_auth_modal(
                 std::env::current_exe()
                     .map_err(|err| format!("cannot locate running executable: {err}"))
                     .and_then(|exe| crate::runtime::spawn_elevated_windows(&exe, args, false, false))
-                    .map(|_| ())
+                    .map(|_| None)
             }
             #[cfg(not(windows))]
             {
@@ -428,18 +430,24 @@ pub(crate) fn submit_auth_modal(
                                 .exe_path,
                         ],
                         pw_ref,
-                    ),
+                    )
+                    .map(|()| None),
                     Err(err) => Err(err),
                 }
             }
         }
-        ModalPurpose::SudoForScan | ModalPurpose::SudoForDaemon => run_sudo_silent(&["-v"], pw_ref),
+        ModalPurpose::SudoForScan | ModalPurpose::SudoForDaemon =>
+        {
+            run_sudo_silent(&["-v"], pw_ref).map(|()| None)
+        }
+        ModalPurpose::InstallHost | ModalPurpose::UninstallHost =>
+        {
+            execute_host_modal(state, purpose, pw_ref).map(Some)
+        }
         ModalPurpose::ConfirmStopDaemon
         | ModalPurpose::ConfirmSpeedTest
         | ModalPurpose::ConfirmMergeConfig
-        | ModalPurpose::ConfirmApplyDns
-        | ModalPurpose::InstallHost
-        | ModalPurpose::UninstallHost => Ok(()),
+        | ModalPurpose::ConfirmApplyDns => Ok(None),
     };
 
     if let Some(ref mut secret) = pw_buf
@@ -449,7 +457,7 @@ pub(crate) fn submit_auth_modal(
 
     match result
     {
-        Ok(()) =>
+        Ok(banner_override) =>
         {
             state.modal = None;
             match purpose
@@ -473,12 +481,29 @@ pub(crate) fn submit_auth_modal(
                 }
                 ModalPurpose::SudoForScan => try_start_scan(state, active_scan),
                 ModalPurpose::SudoForDaemon => try_start_or_attach(state, session_tab2),
+                ModalPurpose::InstallHost | ModalPurpose::UninstallHost =>
+                {
+                    state
+                        .status
+                        .probe_cache = None;
+                    if state
+                        .status
+                        .bg_probe_available
+                    {
+                        state
+                            .status
+                            .refresh_pending = true;
+                    }
+                    state.refresh_status_checks();
+                    if let Some(msg) = banner_override
+                    {
+                        state.status_banner = msg;
+                    }
+                }
                 ModalPurpose::ConfirmStopDaemon
                 | ModalPurpose::ConfirmSpeedTest
                 | ModalPurpose::ConfirmMergeConfig
-                | ModalPurpose::ConfirmApplyDns
-                | ModalPurpose::InstallHost
-                | ModalPurpose::UninstallHost =>
+                | ModalPurpose::ConfirmApplyDns =>
                 {}
             }
         }
@@ -488,7 +513,22 @@ pub(crate) fn submit_auth_modal(
                 .modal
                 .as_mut()
             {
-                modal.needs_password = !cfg!(windows);
+                modal.needs_password = match purpose
+                {
+                    ModalPurpose::InstallHost => modal_needs_password(
+                        state
+                            .status
+                            .install_mode
+                            .needs_elevation(),
+                    ),
+                    ModalPurpose::UninstallHost => modal_needs_password(
+                        state
+                            .status
+                            .uninstall_mode
+                            .needs_elevation(),
+                    ),
+                    _ => !cfg!(windows),
+                };
                 modal.error = Some(msg);
             }
         }

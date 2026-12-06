@@ -7,7 +7,9 @@ use std::path::Path;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
-use zapret_rs::tui::install_actions::{HostInstallMode, HostUninstallMode, is_running_from_installed_bin};
+use zapret_rs::tui::install_actions::{
+    HostInstallMode, HostUninstallMode, is_running_from_installed_bin, run_install_subcommand,
+};
 use zapret_rs::tui::keybind_schema::Keybinds;
 use zapret_rs::tui::mouse::handle_mouse_event;
 use zapret_rs::tui::{ActiveTab, AppState, ModalPurpose, draw_app};
@@ -228,4 +230,112 @@ fn status_tab_keys_and_rendered_chips_open_install_and_uninstall_modals()
             .map(|m| m.purpose),
         Some(ModalPurpose::UninstallHost)
     );
+}
+
+#[test]
+fn modal_tab_key_and_footer_chip_cycle_install_and_uninstall_modes()
+{
+    let mut state = AppState::new(None, None, false);
+    state.handle_key(KeyEvent::new(KeyCode::Char('5'), KeyModifiers::NONE));
+    state.handle_key(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE));
+
+    let first_preview = state
+        .modal
+        .as_ref()
+        .map(|m| {
+            m.command_preview
+                .clone()
+        })
+        .expect("install modal");
+    state.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    let second_preview = state
+        .modal
+        .as_ref()
+        .map(|m| {
+            m.command_preview
+                .clone()
+        })
+        .expect("install modal after Tab");
+    assert_ne!(first_preview, second_preview);
+
+    // Clicking the rendered `[Tab] Mode` chip advances to the third install mode cleanly.
+    let area = Rect::new(0, 0, 120, 32);
+    let mut term = Terminal::new(TestBackend::new(area.width, area.height)).expect("test terminal");
+    term.draw(|f| draw_app(f, &state))
+        .expect("draw install modal");
+    let (tx, ty) = find_text_coords(&term, "[Tab] Mode").expect("rendered [Tab] Mode chip");
+    handle_mouse_event(
+        &mut state,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: tx + 1,
+            row: ty,
+            modifiers: KeyModifiers::NONE,
+        },
+        area,
+    );
+    let third_preview = state
+        .modal
+        .as_ref()
+        .map(|m| {
+            m.command_preview
+                .clone()
+        })
+        .expect("install modal after chip click");
+    assert_ne!(second_preview, third_preview);
+
+    state.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    state.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE));
+    let u0 = state
+        .modal
+        .as_ref()
+        .map(|m| {
+            m.command_preview
+                .clone()
+        })
+        .expect("uninstall modal");
+    state.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    let u1 = state
+        .modal
+        .as_ref()
+        .map(|m| {
+            m.command_preview
+                .clone()
+        })
+        .expect("uninstall modal after Tab");
+    assert_ne!(u0, u1);
+}
+
+#[cfg(unix)]
+#[test]
+fn run_install_subcommand_captures_output_errors_and_rejects_symlinks()
+{
+    use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+    let tmp_dir = std::env::temp_dir().join(format!("zapret_rs_tui_install_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    std::fs::create_dir_all(&tmp_dir).expect("mkdir");
+    let stub = tmp_dir.join("stub-installer.sh");
+    std::fs::write(&stub, "#!/bin/sh\nif [ \"$1\" = \"install\" ]; then\n  echo \"Installed ok: $*\"\n  exit 0\nfi\necho \"simulated failure: $1\" >&2\nexit 2\n")
+        .expect("write stub");
+    let mut perms = std::fs::metadata(&stub)
+        .expect("stat")
+        .permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&stub, perms).expect("chmod");
+
+    let ok = run_install_subcommand(&stub, &["install", "--no-caps"], false, false, None)
+        .expect("install stub success");
+    assert_eq!(ok, "Installed ok: install --no-caps");
+
+    let err = run_install_subcommand(&stub, &["uninstall"], false, false, None)
+        .expect_err("uninstall stub failure");
+    assert_eq!(err, "simulated failure: uninstall");
+
+    let link = tmp_dir.join("stub-link");
+    symlink(&stub, &link).expect("symlink");
+    let sym_err =
+        run_install_subcommand(&link, &["install"], false, false, None).expect_err("symlink rejection");
+    assert!(sym_err.contains("refusing symlink"));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
 }
