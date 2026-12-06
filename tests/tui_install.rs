@@ -12,6 +12,7 @@ use zapret_rs::tui::install_actions::{
     HostInstallMode, HostUninstallMode, build_windows_self_delete_args, is_running_from_installed_bin,
     prepare_host_uninstall, run_install_subcommand,
 };
+use zapret_rs::tui::install_options::{HostInstallOptions, HostUninstallOptions, WinInstallRunner};
 use zapret_rs::tui::keybind_schema::Keybinds;
 use zapret_rs::tui::mouse::handle_mouse_event;
 use zapret_rs::tui::{ActiveTab, AppState, ModalPurpose, draw_app};
@@ -435,4 +436,62 @@ fn build_windows_self_delete_args_quotes_safe_paths_and_rejects_metachars()
     };
     assert!(build_windows_self_delete_args(bad_path).is_err());
     assert!(build_windows_self_delete_args(Path::new("relative/zapret-rs.exe")).is_err());
+}
+
+#[test]
+fn composable_install_options_toggle_enforce_rules_and_build_args()
+{
+    let mut linux =
+        HostInstallOptions { system_prefix: false, symlinks: true, grant_caps: false, ..Default::default() };
+    assert!(!linux.needs_elevation_for(false));
+    assert_eq!(linux.build_args_for(false), vec!["install", "--symlinks", "--no-caps"]);
+
+    // Ticking Network capabilities on User (~/.local) works cleanly without forcing /usr/local.
+    linux.toggle_row_for(3, false);
+    assert!(!linux.system_prefix && linux.grant_caps);
+    assert!(linux.needs_elevation_for(false));
+    assert_eq!(linux.build_args_for(false), vec!["install", "--symlinks"]);
+
+    // Ticking systemd forces /usr/local; selecting User (~/.local) clears systemd automatically.
+    linux.toggle_row_for(4, false);
+    assert!(linux.systemd && linux.system_prefix);
+    assert_eq!(
+        linux.build_args_for(false),
+        vec!["install", "--prefix", "/usr/local", "--symlinks", "--systemd"]
+    );
+    linux.toggle_row_for(0, false);
+    assert!(!linux.system_prefix && !linux.systemd);
+
+    let mut win = HostInstallOptions::default();
+    assert_eq!(win.win_runner, WinInstallRunner::Task);
+    win.toggle_row_for(3, true); // --autostart
+    assert_eq!(win.build_args_for(true), vec!["install", "--task", "--autostart"]);
+    win.toggle_row_for(2, true); // switch radio to Service keeping autostart
+    assert_eq!(win.build_args_for(true), vec!["install", "--service", "--autostart"]);
+    win.toggle_row_for(0, true); // Binary + Lua only clears autostart & drops elevation
+    assert!(!win.needs_elevation_for(true));
+    assert_eq!(win.build_args_for(true), vec!["install"]);
+}
+
+#[test]
+fn composable_uninstall_options_toggle_rules_and_previews()
+{
+    let mut linux = HostUninstallOptions::default_for_host(false);
+    assert!(!linux.needs_elevation_for(false));
+    assert_eq!(linux.build_args_for(false), vec!["uninstall"]);
+    linux.toggle_row_for(2, false); // --systemd implies /usr/local
+    assert!(linux.systemd && linux.system_prefix && linux.needs_elevation_for(false));
+    assert_eq!(linux.build_args_for(false), vec!["uninstall", "--prefix", "/usr/local", "--systemd"]);
+
+    let mut win = HostUninstallOptions { keep_bin: false, ..HostUninstallOptions::default_for_host(false) };
+    assert!(
+        win.command_preview_for(true, true)
+            .contains("post-exit .exe cleanup")
+    );
+    win.toggle_row_for(2, true); // enable --keep-bin
+    assert_eq!(win.build_args_for(true), vec!["uninstall", "--task", "--service", "--keep-bin"]);
+    assert!(
+        !win.command_preview_for(true, true)
+            .contains("post-exit")
+    );
 }

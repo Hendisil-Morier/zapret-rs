@@ -36,6 +36,8 @@ pub mod inspect;
 pub mod inspect_ui;
 /// Host install/uninstall target selection, CLI argument builders, and elevation helpers.
 pub mod install_actions;
+/// Composable host install/uninstall checkbox/radio options and CLI flag builders.
+pub mod install_options;
 /// Complete remappable keymap schema (`[keybinds.*]`) spanning global chrome and every tab.
 pub mod keybind_schema;
 /// Keybinding primitive parser, matcher, and TOML single/array codec.
