@@ -5,10 +5,12 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 /// `ratatui` coordinates and box bounds matching centered modal renderers.
 use ratatui::layout::{Position, Rect};
 
+/// Interactive Tab 5 Install/Uninstall checklist modal layout bounds and footer chips.
+use crate::tui::install_modal_ui::install_modal_layout;
 /// Shared Keybinds `[?]` modal geometry and footer close chip string.
 use crate::tui::keybinds::keybinds_modal_layout;
 /// Centered `AuthModal` bounds, row splits, and footer chip hint copy.
-use crate::tui::modal::auth_modal_layout;
+use crate::tui::modal::{ModalPurpose, auth_modal_layout};
 /// Substring hit-matcher shared across modal and footer chip regions.
 use crate::tui::mouse::hit_substring;
 /// Centered `PromptModal` bounds, row splits, and footer chip hint copy.
@@ -56,6 +58,7 @@ fn dispatch_footer_chips(state: &mut AppState, pos: Position, row: Rect, hint: &
     }
     let rel = usize::from(pos.x - row.x);
     for &(prefix, code) in &[
+        ("[Space]", KeyCode::Char(' ')),
         ("[Tab]", KeyCode::Tab),
         ("[Enter]", KeyCode::Enter),
         ("[k]", KeyCode::Char('k')),
@@ -71,7 +74,7 @@ fn dispatch_footer_chips(state: &mut AppState, pos: Position, row: Rect, hint: &
     AppAction::None
 }
 
-/// Handles left clicks on [`AuthModal`] footer action chips and outside-box dismissal.
+/// Handles left clicks on [`AuthModal`] footer action chips, checklist rows, password box, and dismissal.
 fn handle_auth_modal_mouse(state: &mut AppState, pos: Position, area: Rect) -> AppAction
 {
     let Some(modal) = state
@@ -81,7 +84,45 @@ fn handle_auth_modal_mouse(state: &mut AppState, pos: Position, area: Rect) -> A
     {
         return AppAction::None;
     };
-    let (popup, rows, _, hint) = auth_modal_layout(area, modal.purpose);
+    let purpose = modal.purpose;
+    if matches!(purpose, ModalPurpose::InstallHost | ModalPurpose::UninstallHost)
+        && !modal
+            .options
+            .is_empty()
+    {
+        let (popup, rows, hint) = install_modal_layout(
+            area,
+            modal
+                .options
+                .len(),
+            purpose,
+            modal.needs_password,
+        );
+        if !popup.contains(pos)
+        {
+            return trigger_modal_key(state, KeyCode::Esc);
+        }
+        let first_opt_y = rows[1].y + 1;
+        let last_opt_y = rows[1]
+            .bottom()
+            .saturating_sub(1);
+        if rows[1].contains(pos) && pos.y >= first_opt_y && pos.y < last_opt_y
+        {
+            state.toggle_host_modal_option(purpose, Some(usize::from(pos.y - first_opt_y)));
+            return AppAction::None;
+        }
+        if rows[3].contains(pos)
+            && let Some(m) = state
+                .modal
+                .as_mut()
+            && m.needs_password
+        {
+            m.checklist_focus = false;
+            return AppAction::None;
+        }
+        return dispatch_footer_chips(state, pos, rows[5], hint);
+    }
+    let (popup, rows, _, hint) = auth_modal_layout(area, purpose);
     if !popup.contains(pos)
     {
         trigger_modal_key(state, KeyCode::Esc)

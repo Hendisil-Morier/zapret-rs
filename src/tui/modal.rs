@@ -18,6 +18,8 @@ use ratatui::{
 
 /// Non-interactive `sudo` credential probe shared with `nftables` setup.
 use crate::tools::sudo_needs_password;
+/// Selectable option row descriptor shared with [`crate::tui::install_modal_ui`].
+use crate::tui::install_options::InstallOptionRow;
 /// Shared centered popup clamping and keycap styling helpers.
 use crate::tui::theme::{clamped_centered_rect, styled_key_hints};
 /// Active configurable color palette.
@@ -57,8 +59,10 @@ pub enum ModalKeyResult
     Close,
     /// User pressed `Enter` to execute the privileged operation.
     Submit,
-    /// User pressed `Tab` (or clicked `[Tab]`) to cycle target install/uninstall mode.
-    CycleMode,
+    /// Move cursor up/down across checklist rows inside Install/Uninstall modals.
+    MoveOption(isize),
+    /// Toggle or select the currently highlighted checklist option row.
+    ToggleOption,
     /// User chose `k` on [`ModalPurpose::ConfirmMergeConfig`] to keep the existing config untouched.
     KeepExisting,
 }
@@ -91,6 +95,12 @@ pub struct AuthModal
     pub command_preview: String,
     /// Optional inline error line shown after a failed authentication attempt.
     pub error: Option<String>,
+    /// Interactive option rows rendered inside [`ModalPurpose::InstallHost`] / `UninstallHost`.
+    pub options: Vec<InstallOptionRow>,
+    /// Highlighted row index inside [`Self::options`].
+    pub selected_option: usize,
+    /// `true` when checklist navigation has focus over the masked `sudo` password input box.
+    pub checklist_focus: bool,
 }
 
 impl AuthModal
@@ -111,7 +121,31 @@ impl AuthModal
     pub fn with_password_prompt(purpose: ModalPurpose, command_preview: String, needs_password: bool)
     -> Self
     {
-        Self { purpose, needs_password, password: String::new(), command_preview, error: None }
+        Self {
+            purpose,
+            needs_password,
+            password: String::new(),
+            command_preview,
+            error: None,
+            options: Vec::new(),
+            selected_option: 0,
+            checklist_focus: true,
+        }
+    }
+
+    /// Constructs an interactive checkbox/radio Install or Uninstall modal with initial row state.
+    pub fn with_options(
+        purpose: ModalPurpose,
+        command_preview: String,
+        needs_password: bool,
+        options: Vec<InstallOptionRow>,
+        selected_option: usize,
+    ) -> Self
+    {
+        let mut modal = Self::with_password_prompt(purpose, command_preview, needs_password);
+        modal.options = options;
+        modal.selected_option = selected_option;
+        modal
     }
 
     /// Returns the number of password characters currently typed (for masked rendering).
@@ -143,26 +177,32 @@ impl AuthModal
             zeroize_string(&mut self.password);
             return ModalKeyResult::Close;
         }
+        if key.code == KeyCode::Esc
+        {
+            zeroize_string(&mut self.password);
+            return ModalKeyResult::Close;
+        }
+        if key.code == KeyCode::Enter
+        {
+            return ModalKeyResult::Submit;
+        }
+        if let Some(res) = crate::tui::install_modal_ui::handle_install_checklist_key(self, key)
+        {
+            return res;
+        }
+        let typing_password = self.needs_password
+            && (self
+                .options
+                .is_empty()
+                || !self.checklist_focus);
         match key.code
         {
-            KeyCode::Esc =>
-            {
-                zeroize_string(&mut self.password);
-                ModalKeyResult::Close
-            }
-            KeyCode::Enter => ModalKeyResult::Submit,
-            KeyCode::Tab
-                if matches!(self.purpose, ModalPurpose::InstallHost | ModalPurpose::UninstallHost) =>
-            {
-                self.error = None;
-                ModalKeyResult::CycleMode
-            }
             KeyCode::Char('k' | 'K')
                 if !self.needs_password && self.purpose == ModalPurpose::ConfirmMergeConfig =>
             {
                 ModalKeyResult::KeepExisting
             }
-            KeyCode::Backspace if self.needs_password =>
+            KeyCode::Backspace if typing_password =>
             {
                 self.password
                     .pop();
@@ -170,7 +210,7 @@ impl AuthModal
                 ModalKeyResult::KeepOpen
             }
             KeyCode::Char(c)
-                if self.needs_password
+                if typing_password
                     && !c.is_control()
                     && !key
                         .modifiers
@@ -188,6 +228,14 @@ impl AuthModal
     /// Appends pasted text into the secret password buffer and clears any stale auth error.
     pub(crate) fn append_password(&mut self, text: &str)
     {
+        if !self.needs_password
+            || (!self
+                .options
+                .is_empty()
+                && self.checklist_focus)
+        {
+            return;
+        }
         self.password
             .push_str(text);
         self.error = None;
@@ -261,8 +309,10 @@ pub fn run_sudo_silent(args: &[&str], password: Option<&str>) -> Result<(), Stri
 }
 
 /// Returns `(title, summary, border_color, action_hint)` for each auth/confirmation [`ModalPurpose`].
-fn auth_modal_metadata(purpose: ModalPurpose, t: &Theme)
--> (&'static str, &'static str, Color, &'static str)
+pub(crate) fn auth_modal_metadata(
+    purpose: ModalPurpose,
+    t: &Theme,
+) -> (&'static str, &'static str, Color, &'static str)
 {
     let (title, summary) = match purpose
     {
@@ -408,7 +458,7 @@ pub(crate) fn draw_cursor_input_box(
 }
 
 /// Renders a simple single-line bordered notice box inside `area`.
-fn draw_bordered_notice(frame: &mut Frame, area: Rect, msg: &str, fg: Color, border: Color)
+pub(crate) fn draw_bordered_notice(frame: &mut Frame, area: Rect, msg: &str, fg: Color, border: Color)
 {
     let widget = Paragraph::new(Line::from(Span::styled(msg, Style::default().fg(fg)))).block(
         Block::default()
@@ -529,30 +579,55 @@ pub(crate) fn auth_modal_layout(area: Rect, purpose: ModalPurpose) -> (Rect, [Re
     (popup, [rows[0], rows[1], rows[2], rows[3], rows[4]], is_confirm, action_hint)
 }
 
-/// Renders `modal` as a centered floating overlay on top of the active TUI screen using `t`.
-pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, t: &Theme)
+/// Renders popup chrome, header summary, and highlighted command/action preview line.
+pub(crate) fn draw_modal_header_and_preview(
+    frame: &mut Frame,
+    areas: [Rect; 3],
+    purpose: ModalPurpose,
+    preview_label: &str,
+    command_preview: &str,
+    t: &Theme,
+)
 {
-    let (popup, rows, is_confirm, action_hint) = auth_modal_layout(frame.area(), modal.purpose);
-    let (title, summary, border_col, _) = auth_modal_metadata(modal.purpose, t);
+    let [popup, summary_area, preview_area] = areas;
+    let (title, summary, border_col, _) = auth_modal_metadata(purpose, t);
     draw_popup_chrome(frame, popup, title, border_col, t);
-
     frame.render_widget(
         Paragraph::new(Span::styled(summary, Style::default().fg(t.text))).wrap(Wrap { trim: true }),
-        rows[0],
+        summary_area,
     );
-    let preview_label = if is_confirm { "Action : " } else { "Command: " };
     frame.render_widget(
         Paragraph::new(Line::from(vec![
             Span::styled(preview_label, Style::default().fg(t.subtle)),
-            Span::styled(
-                modal
-                    .command_preview
-                    .as_str(),
-                Style::default().fg(t.accent_bright),
-            ),
+            Span::styled(command_preview, Style::default().fg(t.accent_bright)),
         ]))
         .wrap(Wrap { trim: true }),
-        rows[1],
+        preview_area,
+    );
+}
+
+/// Renders `modal` as a centered floating overlay on top of the active TUI screen using `t`.
+pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, t: &Theme)
+{
+    if matches!(modal.purpose, ModalPurpose::InstallHost | ModalPurpose::UninstallHost)
+        && !modal
+            .options
+            .is_empty()
+    {
+        crate::tui::install_modal_ui::draw_install_modal(frame, modal, t);
+        return;
+    }
+    let (popup, rows, is_confirm, action_hint) = auth_modal_layout(frame.area(), modal.purpose);
+    let preview_label = if is_confirm { "Action : " } else { "Command: " };
+    draw_modal_header_and_preview(
+        frame,
+        [popup, rows[0], rows[1]],
+        modal.purpose,
+        preview_label,
+        modal
+            .command_preview
+            .as_str(),
+        t,
     );
 
     draw_auth_modal_middle(frame, rows[2], modal, is_confirm, t);

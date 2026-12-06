@@ -9,12 +9,12 @@ use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
 use zapret_rs::tools::{run_install_cli, run_uninstall_cli};
 use zapret_rs::tui::install_actions::{
-    HostInstallMode, HostUninstallMode, build_windows_self_delete_args, is_running_from_installed_bin,
-    prepare_host_uninstall, run_install_subcommand,
+    build_windows_self_delete_args, is_running_from_installed_bin, prepare_host_uninstall,
+    run_install_subcommand,
 };
 use zapret_rs::tui::keybind_schema::Keybinds;
 use zapret_rs::tui::mouse::handle_mouse_event;
-use zapret_rs::tui::{ActiveTab, AppState, ModalPurpose, draw_app};
+use zapret_rs::tui::{ActiveTab, AppState, AuthModal, ModalPurpose, draw_app};
 
 #[test]
 fn status_keybinds_default_to_i_and_u_and_preserve_sparse_toml()
@@ -59,76 +59,8 @@ fn status_keybinds_default_to_i_and_u_and_preserve_sparse_toml()
 }
 
 #[test]
-fn host_install_modes_cycle_build_args_and_flag_elevation()
+fn installed_bin_detection_recognizes_user_and_system_paths()
 {
-    let linux_cases: &[(HostInstallMode, &[&str], bool)] = &[
-        (HostInstallMode::UserLocal, &["install", "--symlinks", "--no-caps"], false),
-        (HostInstallMode::SystemWithCaps, &["install", "--prefix", "/usr/local", "--symlinks"], true),
-        (
-            HostInstallMode::SystemdService,
-            &["install", "--prefix", "/usr/local", "--symlinks", "--systemd"],
-            true,
-        ),
-    ];
-    let mut cur = HostInstallMode::LINUX_MODES[0];
-    for &(expected_mode, expected_args, expected_elev) in linux_cases
-    {
-        assert_eq!(cur, expected_mode);
-        assert_eq!(cur.needs_elevation(), expected_elev);
-        assert_eq!(
-            cur.build_args()
-                .as_slice(),
-            expected_args
-        );
-        cur = cur.next_in(HostInstallMode::LINUX_MODES);
-    }
-    assert_eq!(cur, linux_cases[0].0);
-
-    let win_cases: &[(HostInstallMode, &[&str])] = &[
-        (HostInstallMode::WindowsTask, &["install", "--task"]),
-        (HostInstallMode::WindowsTaskAutostart, &["install", "--task", "--autostart"]),
-        (HostInstallMode::WindowsService, &["install", "--service"]),
-        (HostInstallMode::WindowsServiceAutostart, &["install", "--service", "--autostart"]),
-    ];
-    let mut win_cur = HostInstallMode::WINDOWS_MODES[0];
-    for &(expected_mode, expected_args) in win_cases
-    {
-        assert_eq!(win_cur, expected_mode);
-        assert!(win_cur.needs_elevation());
-        assert_eq!(
-            win_cur
-                .build_args()
-                .as_slice(),
-            expected_args
-        );
-        win_cur = win_cur.next_in(HostInstallMode::WINDOWS_MODES);
-    }
-    assert_eq!(win_cur, win_cases[0].0);
-}
-
-#[test]
-fn host_uninstall_modes_build_platform_args_and_detect_installed_exe()
-{
-    assert!(!HostUninstallMode::UserLocal.needs_elevation());
-    assert_eq!(HostUninstallMode::UserLocal.build_args_for(false), vec!["uninstall"]);
-    assert!(HostUninstallMode::SystemSystemd.needs_elevation());
-    assert_eq!(
-        HostUninstallMode::SystemSystemd.build_args_for(false),
-        vec!["uninstall", "--prefix", "/usr/local", "--systemd"]
-    );
-
-    assert!(HostUninstallMode::RunnerOnlyKeepExe.needs_elevation());
-    assert_eq!(
-        HostUninstallMode::RunnerOnlyKeepExe.build_args_for(true),
-        vec!["uninstall", "--task", "--service", "--keep-bin"]
-    );
-    assert_eq!(
-        HostUninstallMode::FullUninstall.build_args_for(true),
-        vec!["uninstall", "--task", "--service"]
-    );
-    let preview_locked = HostUninstallMode::FullUninstall.command_preview_for(true, true);
-    assert!(preview_locked.contains("post-exit .exe cleanup"));
-
     let home = Path::new("/home/alice");
     assert!(is_running_from_installed_bin(Path::new("/home/alice/.local/bin/zapret-rs"), false, Some(home)));
     assert!(is_running_from_installed_bin(Path::new("/usr/local/bin/zapret-rs"), false, Some(home)));
@@ -235,12 +167,17 @@ fn status_tab_keys_and_rendered_chips_open_install_and_uninstall_modals()
 }
 
 #[test]
-fn modal_tab_key_and_footer_chip_cycle_install_and_uninstall_modes()
+fn install_and_uninstall_modals_populate_checklists_and_sync_command_preview()
 {
     let mut state = AppState::new(None, None, false);
     state.handle_key(KeyEvent::new(KeyCode::Char('5'), KeyModifiers::NONE));
     state.handle_key(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE));
 
+    let modal_opt_count = state
+        .modal
+        .as_ref()
+        .map_or(0, |m| m.options.len());
+    assert!(modal_opt_count >= 3);
     let first_preview = state
         .modal
         .as_ref()
@@ -249,7 +186,8 @@ fn modal_tab_key_and_footer_chip_cycle_install_and_uninstall_modes()
                 .clone()
         })
         .expect("install modal");
-    state.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    state.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    state.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
     let second_preview = state
         .modal
         .as_ref()
@@ -257,21 +195,28 @@ fn modal_tab_key_and_footer_chip_cycle_install_and_uninstall_modes()
             m.command_preview
                 .clone()
         })
-        .expect("install modal after Tab");
+        .expect("install modal after Space");
     assert_ne!(first_preview, second_preview);
+    assert!(
+        state
+            .status
+            .install_opts
+            .needs_elevation()
+    );
 
-    // Clicking the rendered `[Tab] Mode` chip advances to the third install mode cleanly.
+    // Clicking the rendered `[Space] Toggle` chip toggles the selected checklist row cleanly.
     let area = Rect::new(0, 0, 120, 32);
     let mut term = Terminal::new(TestBackend::new(area.width, area.height)).expect("test terminal");
     term.draw(|f| draw_app(f, &state))
         .expect("draw install modal");
-    let (tx, ty) = find_text_coords(&term, "[Tab] Mode").expect("rendered [Tab] Mode chip");
+    let (sx, sy) = find_text_coords(&term, "[Space] Toggle").expect("rendered [Space] Toggle chip");
+    state.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
     handle_mouse_event(
         &mut state,
         MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
-            column: tx + 1,
-            row: ty,
+            column: sx + 1,
+            row: sy,
             modifiers: KeyModifiers::NONE,
         },
         area,
@@ -283,8 +228,36 @@ fn modal_tab_key_and_footer_chip_cycle_install_and_uninstall_modes()
             m.command_preview
                 .clone()
         })
-        .expect("install modal after chip click");
+        .expect("install modal after Space chip click");
     assert_ne!(second_preview, third_preview);
+
+    // Clicking the password box shifts focus from checklist to password entry when elevated.
+    if let Some(m) = state
+        .modal
+        .as_mut()
+    {
+        m.needs_password = true;
+    }
+    term.draw(|f| draw_app(f, &state))
+        .expect("draw elevated install modal");
+    let (px, py) = find_text_coords(&term, "sudo password (Tab)").expect("rendered password prompt box");
+    handle_mouse_event(
+        &mut state,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: px + 2,
+            row: py,
+            modifiers: KeyModifiers::NONE,
+        },
+        area,
+    );
+    assert!(
+        !state
+            .modal
+            .as_ref()
+            .expect("modal")
+            .checklist_focus
+    );
 
     state.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
     state.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE));
@@ -296,7 +269,8 @@ fn modal_tab_key_and_footer_chip_cycle_install_and_uninstall_modes()
                 .clone()
         })
         .expect("uninstall modal");
-    state.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    state.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    state.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
     let u1 = state
         .modal
         .as_ref()
@@ -304,7 +278,7 @@ fn modal_tab_key_and_footer_chip_cycle_install_and_uninstall_modes()
             m.command_preview
                 .clone()
         })
-        .expect("uninstall modal after Tab");
+        .expect("uninstall modal after toggle");
     assert_ne!(u0, u1);
 }
 
@@ -435,4 +409,98 @@ fn build_windows_self_delete_args_quotes_safe_paths_and_rejects_metachars()
     };
     assert!(build_windows_self_delete_args(bad_path).is_err());
     assert!(build_windows_self_delete_args(Path::new("relative/zapret-rs.exe")).is_err());
+}
+
+#[test]
+fn checklist_modal_handles_arrow_space_tab_password_focus_and_row_clicks()
+{
+    let mut state = AppState::new(None, None, false);
+    state.handle_key(KeyEvent::new(KeyCode::Char('5'), KeyModifiers::NONE));
+    state.modal = Some(AuthModal::with_options(
+        ModalPurpose::InstallHost,
+        state
+            .status
+            .install_opts
+            .command_preview_for(false),
+        true,
+        state
+            .status
+            .install_opts
+            .rows(),
+        0,
+    ));
+
+    // Down twice -> row 2 (symlinks), Space toggles it off cleanly while password stays empty.
+    state.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    state.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    state.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
+    assert!(
+        !state
+            .status
+            .install_opts
+            .symlinks
+    );
+    assert_eq!(
+        state
+            .modal
+            .as_ref()
+            .expect("modal")
+            .password_len(),
+        0
+    );
+
+    // Tab swaps focus into password entry when needs_password == true; Backspace/Char edit password.
+    let area = Rect::new(0, 0, 120, 32);
+    if let Some(m) = state
+        .modal
+        .as_mut()
+    {
+        m.needs_password = true;
+    }
+    state.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    assert!(
+        !state
+            .modal
+            .as_ref()
+            .expect("modal")
+            .checklist_focus
+    );
+    state.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE));
+    assert_eq!(
+        state
+            .modal
+            .as_ref()
+            .expect("modal")
+            .password_len(),
+        1
+    );
+
+    // Mouse click directly on an option row restores checklist focus and toggles that option.
+    let mut term = Terminal::new(TestBackend::new(area.width, area.height)).expect("test terminal");
+    term.draw(|f| draw_app(f, &state))
+        .expect("draw checklist modal");
+    let (ox, oy) = find_text_coords(&term, "Compatibility symlinks").expect("rendered option row");
+    handle_mouse_event(
+        &mut state,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: ox + 1,
+            row: oy,
+            modifiers: KeyModifiers::NONE,
+        },
+        area,
+    );
+    assert!(
+        state
+            .status
+            .install_opts
+            .symlinks
+    );
+    assert!(
+        state
+            .modal
+            .as_ref()
+            .expect("modal")
+            .checklist_focus
+    );
 }
