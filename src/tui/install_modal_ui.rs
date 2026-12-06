@@ -1,5 +1,7 @@
 //! Centered floating checkbox/radio checklist modal renderer and geometry for Tab 5 Install/Uninstall.
 
+/// Keyboard primitives for navigating and toggling checklist rows and swapping focus.
+use crossterm::event::{KeyCode, KeyEvent};
 /// `ratatui` layout, styling, text spans, and bordered paragraph/list widgets.
 use ratatui::{
     Frame,
@@ -11,8 +13,8 @@ use ratatui::{
 
 /// Modal metadata, popup frame chrome, bordered notice box, and masked password input widgets.
 use crate::tui::modal::{
-    AuthModal, ModalPurpose, auth_modal_metadata, draw_bordered_notice, draw_cursor_input_box,
-    draw_popup_chrome,
+    AuthModal, ModalKeyResult, ModalPurpose, auth_modal_metadata, draw_bordered_notice,
+    draw_cursor_input_box, draw_popup_chrome,
 };
 /// Shared centered popup clamping and footer keycap badge formatting helpers.
 use crate::tui::theme::{clamped_centered_rect, styled_key_hints};
@@ -226,4 +228,36 @@ pub(crate) fn draw_install_modal(frame: &mut Frame, modal: &AuthModal, t: &Theme
         );
     }
     frame.render_widget(Paragraph::new(Line::from(styled_key_hints(hint, t))), rows[5]);
+}
+
+/// Handles checklist navigation, row toggling, and checklist/password focus swaps cleanly.
+pub(crate) fn handle_install_checklist_key(modal: &mut AuthModal, key: KeyEvent) -> Option<ModalKeyResult>
+{
+    if !matches!(modal.purpose, ModalPurpose::InstallHost | ModalPurpose::UninstallHost)
+        || modal
+            .options
+            .is_empty()
+    {
+        return None;
+    }
+    if key.code == KeyCode::Tab
+    {
+        if modal.needs_password
+        {
+            modal.checklist_focus = !modal.checklist_focus;
+            modal.error = None;
+        }
+        return Some(ModalKeyResult::KeepOpen);
+    }
+    if !modal.checklist_focus
+    {
+        return None;
+    }
+    match key.code
+    {
+        KeyCode::Up | KeyCode::Char('k') => Some(ModalKeyResult::MoveOption(-1)),
+        KeyCode::Down | KeyCode::Char('j') => Some(ModalKeyResult::MoveOption(1)),
+        KeyCode::Char(' ') => Some(ModalKeyResult::ToggleOption),
+        _ => Some(ModalKeyResult::KeepOpen),
+    }
 }

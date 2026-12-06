@@ -61,6 +61,10 @@ pub enum ModalKeyResult
     Submit,
     /// User pressed `Tab` (or clicked `[Tab]`) to cycle target install/uninstall mode.
     CycleMode,
+    /// Move cursor up/down across checklist rows inside Install/Uninstall modals.
+    MoveOption(isize),
+    /// Toggle or select the currently highlighted checklist option row.
+    ToggleOption,
     /// User chose `k` on [`ModalPurpose::ConfirmMergeConfig`] to keep the existing config untouched.
     KeepExisting,
 }
@@ -140,16 +144,10 @@ impl AuthModal
         selected_option: usize,
     ) -> Self
     {
-        Self {
-            purpose,
-            needs_password,
-            password: String::new(),
-            command_preview,
-            error: None,
-            options,
-            selected_option,
-            checklist_focus: true,
-        }
+        let mut modal = Self::with_password_prompt(purpose, command_preview, needs_password);
+        modal.options = options;
+        modal.selected_option = selected_option;
+        modal
     }
 
     /// Returns the number of password characters currently typed (for masked rendering).
@@ -181,14 +179,26 @@ impl AuthModal
             zeroize_string(&mut self.password);
             return ModalKeyResult::Close;
         }
+        if key.code == KeyCode::Esc
+        {
+            zeroize_string(&mut self.password);
+            return ModalKeyResult::Close;
+        }
+        if key.code == KeyCode::Enter
+        {
+            return ModalKeyResult::Submit;
+        }
+        if let Some(res) = crate::tui::install_modal_ui::handle_install_checklist_key(self, key)
+        {
+            return res;
+        }
+        let typing_password = self.needs_password
+            && (self
+                .options
+                .is_empty()
+                || !self.checklist_focus);
         match key.code
         {
-            KeyCode::Esc =>
-            {
-                zeroize_string(&mut self.password);
-                ModalKeyResult::Close
-            }
-            KeyCode::Enter => ModalKeyResult::Submit,
             KeyCode::Tab
                 if matches!(self.purpose, ModalPurpose::InstallHost | ModalPurpose::UninstallHost) =>
             {
@@ -200,7 +210,7 @@ impl AuthModal
             {
                 ModalKeyResult::KeepExisting
             }
-            KeyCode::Backspace if self.needs_password =>
+            KeyCode::Backspace if typing_password =>
             {
                 self.password
                     .pop();
@@ -208,7 +218,7 @@ impl AuthModal
                 ModalKeyResult::KeepOpen
             }
             KeyCode::Char(c)
-                if self.needs_password
+                if typing_password
                     && !c.is_control()
                     && !key
                         .modifiers
@@ -226,6 +236,14 @@ impl AuthModal
     /// Appends pasted text into the secret password buffer and clears any stale auth error.
     pub(crate) fn append_password(&mut self, text: &str)
     {
+        if !self.needs_password
+            || (!self
+                .options
+                .is_empty()
+                && self.checklist_focus)
+        {
+            return;
+        }
         self.password
             .push_str(text);
         self.error = None;

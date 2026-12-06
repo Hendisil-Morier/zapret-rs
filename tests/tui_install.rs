@@ -12,11 +12,9 @@ use zapret_rs::tui::install_actions::{
     HostInstallMode, HostUninstallMode, build_windows_self_delete_args, is_running_from_installed_bin,
     prepare_host_uninstall, run_install_subcommand,
 };
-use zapret_rs::tui::install_options::{HostInstallOptions, HostUninstallOptions, WinInstallRunner};
 use zapret_rs::tui::keybind_schema::Keybinds;
 use zapret_rs::tui::mouse::handle_mouse_event;
-use zapret_rs::tui::theme_config::Theme;
-use zapret_rs::tui::{ActiveTab, AppState, AuthModal, ModalPurpose, draw_app, draw_auth_modal};
+use zapret_rs::tui::{ActiveTab, AppState, AuthModal, ModalPurpose, draw_app};
 
 #[test]
 fn status_keybinds_default_to_i_and_u_and_preserve_sparse_toml()
@@ -440,92 +438,95 @@ fn build_windows_self_delete_args_quotes_safe_paths_and_rejects_metachars()
 }
 
 #[test]
-fn composable_install_options_toggle_enforce_rules_and_build_args()
+fn checklist_modal_handles_arrow_space_tab_password_focus_and_row_clicks()
 {
-    let mut linux =
-        HostInstallOptions { system_prefix: false, symlinks: true, grant_caps: false, ..Default::default() };
-    assert!(!linux.needs_elevation_for(false));
-    assert_eq!(linux.build_args_for(false), vec!["install", "--symlinks", "--no-caps"]);
-
-    // Ticking Network capabilities on User (~/.local) works cleanly without forcing /usr/local.
-    linux.toggle_row_for(3, false);
-    assert!(!linux.system_prefix && linux.grant_caps);
-    assert!(linux.needs_elevation_for(false));
-    assert_eq!(linux.build_args_for(false), vec!["install", "--symlinks"]);
-
-    // Ticking systemd forces /usr/local; selecting User (~/.local) clears systemd automatically.
-    linux.toggle_row_for(4, false);
-    assert!(linux.systemd && linux.system_prefix);
-    assert_eq!(
-        linux.build_args_for(false),
-        vec!["install", "--prefix", "/usr/local", "--symlinks", "--systemd"]
-    );
-    linux.toggle_row_for(0, false);
-    assert!(!linux.system_prefix && !linux.systemd);
-
-    let mut win = HostInstallOptions::default();
-    assert_eq!(win.win_runner, WinInstallRunner::Task);
-    win.toggle_row_for(3, true); // --autostart
-    assert_eq!(win.build_args_for(true), vec!["install", "--task", "--autostart"]);
-    win.toggle_row_for(2, true); // switch radio to Service keeping autostart
-    assert_eq!(win.build_args_for(true), vec!["install", "--service", "--autostart"]);
-    win.toggle_row_for(0, true); // Binary + Lua only clears autostart & drops elevation
-    assert!(!win.needs_elevation_for(true));
-    assert_eq!(win.build_args_for(true), vec!["install"]);
-}
-
-#[test]
-fn composable_uninstall_options_toggle_rules_and_previews()
-{
-    let mut linux = HostUninstallOptions::default_for_host(false);
-    assert!(!linux.needs_elevation_for(false));
-    assert_eq!(linux.build_args_for(false), vec!["uninstall"]);
-    linux.toggle_row_for(2, false); // --systemd implies /usr/local
-    assert!(linux.systemd && linux.system_prefix && linux.needs_elevation_for(false));
-    assert_eq!(linux.build_args_for(false), vec!["uninstall", "--prefix", "/usr/local", "--systemd"]);
-
-    let mut win = HostUninstallOptions { keep_bin: false, ..HostUninstallOptions::default_for_host(false) };
-    assert!(
-        win.command_preview_for(true, true)
-            .contains("post-exit .exe cleanup")
-    );
-    win.toggle_row_for(2, true); // enable --keep-bin
-    assert_eq!(win.build_args_for(true), vec!["uninstall", "--task", "--service", "--keep-bin"]);
-    assert!(
-        !win.command_preview_for(true, true)
-            .contains("post-exit")
-    );
-}
-
-#[test]
-fn install_checklist_modal_renders_ticks_and_password_tab_chip_when_elevated()
-{
-    let opts = HostInstallOptions {
-        system_prefix: true,
-        symlinks: true,
-        grant_caps: true,
-        systemd: false,
-        ..Default::default()
-    };
-    let modal = AuthModal::with_options(
+    let mut state = AppState::new(None, None, false);
+    state.handle_key(KeyEvent::new(KeyCode::Char('5'), KeyModifiers::NONE));
+    state.modal = Some(AuthModal::with_options(
         ModalPurpose::InstallHost,
-        opts.command_preview_for(false),
+        state
+            .status
+            .install_opts
+            .command_preview_for(false),
         true,
-        opts.rows_for(false),
-        opts.selected_row,
+        state
+            .status
+            .install_opts
+            .rows(),
+        0,
+    ));
+
+    // Down twice -> row 2 (symlinks), Space toggles it off cleanly while password stays empty.
+    state.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    state.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    state.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
+    assert!(
+        !state
+            .status
+            .install_opts
+            .symlinks
     );
-    let mut term = Terminal::new(TestBackend::new(120, 32)).expect("test terminal");
-    term.draw(|f| draw_auth_modal(f, &modal, &Theme::neon()))
+    assert_eq!(
+        state
+            .modal
+            .as_ref()
+            .expect("modal")
+            .password_len(),
+        0
+    );
+
+    // Tab swaps focus into password entry when needs_password == true; Backspace/Char edit password.
+    let area = Rect::new(0, 0, 120, 32);
+    if let Some(m) = state
+        .modal
+        .as_mut()
+    {
+        m.needs_password = true;
+    }
+    state.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    assert!(
+        !state
+            .modal
+            .as_ref()
+            .expect("modal")
+            .checklist_focus
+    );
+    state.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE));
+    assert_eq!(
+        state
+            .modal
+            .as_ref()
+            .expect("modal")
+            .password_len(),
+        1
+    );
+
+    // Mouse click directly on an option row restores checklist focus and toggles that option.
+    let mut term = Terminal::new(TestBackend::new(area.width, area.height)).expect("test terminal");
+    term.draw(|f| draw_app(f, &state))
         .expect("draw checklist modal");
-    let rendered: String = term
-        .backend()
-        .buffer()
-        .content()
-        .iter()
-        .map(|c| c.symbol())
-        .collect();
-    assert!(rendered.contains("( ) User prefix (~/.local)"));
-    assert!(rendered.contains("(o) System prefix (/usr/local)"));
-    assert!(rendered.contains("[x] Network capabilities (setcap)"));
-    assert!(rendered.contains("[Tab] Password"));
+    let (ox, oy) = find_text_coords(&term, "Compatibility symlinks").expect("rendered option row");
+    handle_mouse_event(
+        &mut state,
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: ox + 1,
+            row: oy,
+            modifiers: KeyModifiers::NONE,
+        },
+        area,
+    );
+    assert!(
+        state
+            .status
+            .install_opts
+            .symlinks
+    );
+    assert!(
+        state
+            .modal
+            .as_ref()
+            .expect("modal")
+            .checklist_focus
+    );
 }

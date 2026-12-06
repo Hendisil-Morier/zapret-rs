@@ -26,6 +26,8 @@ use crate::tui::app_config::FinderPrefs;
 use crate::tui::install_actions::{
     HostInstallMode, HostUninstallMode, running_from_installed_bin_current_host,
 };
+/// Composable Install/Uninstall checkbox option models stored on Tab 5 state.
+use crate::tui::install_options::{HostInstallOptions, HostUninstallOptions};
 /// Attached remote daemon metadata stored on Tab 2.
 use crate::tui::remote::RemoteDaemonMeta;
 /// Diagnostic component check row struct rendered on Tab 5 (`Status`).
@@ -269,6 +271,10 @@ pub struct StatusTabState
     pub install_mode: HostInstallMode,
     /// Selected host uninstall scope cycled inside Tab 5's Uninstall modal (`Tab`).
     pub uninstall_mode: HostUninstallMode,
+    /// Composable Tab 5 Install modal checkbox/radio option state.
+    pub install_opts: HostInstallOptions,
+    /// Composable Tab 5 Uninstall modal checkbox/radio option state.
+    pub uninstall_opts: HostUninstallOptions,
     /// `true` while an asynchronous background status probe is queued or running.
     pub refresh_pending: bool,
     /// Enabled by the live TUI runner so `'r'` / DNS apply refresh asynchronously instead of blocking.
@@ -303,6 +309,8 @@ impl Default for StatusTabState
             probe_cache: None,
             install_mode: HostInstallMode::default_for_host(),
             uninstall_mode: HostUninstallMode::default_for_host(running_from_installed_bin_current_host()),
+            install_opts: HostInstallOptions::default(),
+            uninstall_opts: HostUninstallOptions::default_for_host(running_from_installed_bin_current_host()),
             refresh_pending: false,
             bg_probe_available: false,
         }

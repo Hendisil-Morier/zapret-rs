@@ -391,6 +391,97 @@ impl AppState
             }
         }
     }
+
+    /// Synchronizes an open Install/Uninstall checklist `AuthModal` with current `status` options.
+    pub(crate) fn sync_host_modal_from_opts(&mut self, purpose: ModalPurpose)
+    {
+        let (rows, selected, preview, needs_pw) = match purpose
+        {
+            ModalPurpose::InstallHost =>
+            {
+                let o = self
+                    .status
+                    .install_opts;
+                (
+                    o.rows(),
+                    o.selected_row,
+                    o.command_preview_for(cfg!(windows)),
+                    modal_needs_password(o.needs_elevation()),
+                )
+            }
+            ModalPurpose::UninstallHost =>
+            {
+                let o = self
+                    .status
+                    .uninstall_opts;
+                let locked = running_from_installed_bin_current_host();
+                (
+                    o.rows(),
+                    o.selected_row,
+                    o.command_preview_for(cfg!(windows), locked),
+                    modal_needs_password(o.needs_elevation()),
+                )
+            }
+            _ => return,
+        };
+        if let Some(modal) = self
+            .modal
+            .as_mut()
+        {
+            modal.options = rows;
+            modal.selected_option = selected;
+            modal.command_preview = preview;
+            modal.needs_password = needs_pw;
+            if !needs_pw
+            {
+                modal.checklist_focus = true;
+                let _ = modal.take_password();
+            }
+        }
+    }
+
+    /// Moves the highlighted option cursor inside an open Install/Uninstall checklist modal.
+    pub(crate) fn step_host_modal_option(&mut self, purpose: ModalPurpose, delta: isize)
+    {
+        match purpose
+        {
+            ModalPurpose::InstallHost => self
+                .status
+                .install_opts
+                .step_cursor(delta),
+            ModalPurpose::UninstallHost => self
+                .status
+                .uninstall_opts
+                .step_cursor(delta),
+            _ => return,
+        }
+        self.sync_host_modal_from_opts(purpose);
+    }
+
+    /// Toggles the selected or clicked option row inside an open Install/Uninstall checklist modal.
+    pub(crate) fn toggle_host_modal_option(&mut self, purpose: ModalPurpose, row_override: Option<usize>)
+    {
+        match purpose
+        {
+            ModalPurpose::InstallHost => self
+                .status
+                .install_opts
+                .toggle_at(row_override, cfg!(windows)),
+            ModalPurpose::UninstallHost => self
+                .status
+                .uninstall_opts
+                .toggle_at(row_override, cfg!(windows)),
+            _ => return,
+        }
+        if let Some(modal) = self
+            .modal
+            .as_mut()
+        {
+            modal.checklist_focus = true;
+            modal.error = None;
+        }
+        self.sync_host_modal_from_opts(purpose);
+    }
 }
 
 /// Validates that `exe` resolves to a regular non-symlink binary path before execution.

@@ -130,6 +130,25 @@ impl HostInstallOptions
         self.rows_for(cfg!(windows))
     }
 
+    /// Steps [`Self::selected_row`] cyclically by `delta`.
+    pub fn step_cursor(&mut self, delta: isize)
+    {
+        let len = self
+            .rows()
+            .len();
+        step_cursor_in(&mut self.selected_row, len, delta);
+    }
+
+    /// Clamps `row_override` (or uses [`Self::selected_row`]) and toggles that install option.
+    pub fn toggle_at(&mut self, row_override: Option<usize>, is_windows: bool)
+    {
+        let len = self
+            .rows_for(is_windows)
+            .len();
+        let idx = clamp_toggle_index(&mut self.selected_row, row_override, len);
+        self.toggle_row_for(idx, is_windows);
+    }
+
     /// Toggles or selects option row `row`, enforcing CLI mutual-exclusion and dependency rules.
     pub fn toggle_row_for(&mut self, row: usize, is_windows: bool)
     {
@@ -379,6 +398,25 @@ impl HostUninstallOptions
         self.rows_for(cfg!(windows))
     }
 
+    /// Steps [`Self::selected_row`] cyclically by `delta`.
+    pub fn step_cursor(&mut self, delta: isize)
+    {
+        let len = self
+            .rows()
+            .len();
+        step_cursor_in(&mut self.selected_row, len, delta);
+    }
+
+    /// Clamps `row_override` (or uses [`Self::selected_row`]) and toggles that install option.
+    pub fn toggle_at(&mut self, row_override: Option<usize>, is_windows: bool)
+    {
+        let len = self
+            .rows_for(is_windows)
+            .len();
+        let idx = clamp_toggle_index(&mut self.selected_row, row_override, len);
+        self.toggle_row_for(idx, is_windows);
+    }
+
     /// Toggles or selects uninstall row `row`, enforcing `--systemd` -> `/usr/local` implication on Linux.
     pub fn toggle_row_for(&mut self, row: usize, is_windows: bool)
     {
@@ -502,4 +540,19 @@ impl HostUninstallOptions
             "User (~/.local)"
         }
     }
+}
+
+/// Advances `selected` cyclically within `0..len` by `delta`.
+fn step_cursor_in(selected: &mut usize, len: usize, delta: isize)
+{
+    *selected = crate::tui::types::step_selection(*selected, len, delta);
+}
+
+/// Resolves and clamps the active toggle index into `selected` and returns it.
+fn clamp_toggle_index(selected: &mut usize, row_override: Option<usize>, len: usize) -> usize
+{
+    *selected = row_override
+        .unwrap_or(*selected)
+        .min(len.saturating_sub(1));
+    *selected
 }

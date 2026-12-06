@@ -378,6 +378,16 @@ impl AppState
                     self.cycle_host_modal_mode(purpose);
                     AppAction::None
                 }
+                ModalKeyResult::MoveOption(delta) =>
+                {
+                    self.step_host_modal_option(purpose, delta);
+                    AppAction::None
+                }
+                ModalKeyResult::ToggleOption =>
+                {
+                    self.toggle_host_modal_option(purpose, None);
+                    AppAction::None
+                }
                 ModalKeyResult::KeepExisting =>
                 {
                     self.modal = None;
