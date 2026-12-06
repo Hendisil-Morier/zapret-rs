@@ -1,6 +1,6 @@
 [package]
 name = "zapret-rs"
-version = "2.6.3"
+version = "2.7.0"
 edition = "2024"
 default-run = "zapret-rs"
 
