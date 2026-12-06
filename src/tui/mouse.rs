@@ -15,6 +15,8 @@ use crate::tui::mouse_modals::handle_modal_mouse;
 use crate::tui::mouse_tabs::{
     handle_config_mouse, handle_finder_mouse, handle_run_mouse, handle_speed_mouse,
 };
+/// Tab 5 layout geometry and bottom-border Install/Uninstall action chip builders.
+use crate::tui::render_status::{split_status_tab_rows, status_action_chips};
 /// Tab 7 interactive Settings (`config.toml`) row click and scroll handler.
 use crate::tui::settings_actions::handle_settings_mouse;
 /// Application state mutated on click or wheel scroll.
@@ -92,7 +94,7 @@ pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent, area: Rect) -
     AppAction::None
 }
 
-/// Selects rows by click or scroll wheel inside Tab 5's Component Status table.
+/// Selects rows or activates `[Install]` / `[Uninstall]` border chips inside Tab 5 (`Status`).
 fn handle_status_mouse(
     state: &mut AppState,
     pos: Position,
@@ -101,10 +103,30 @@ fn handle_status_mouse(
     body: Rect,
 )
 {
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(8), Constraint::Length(5)])
-        .split(body);
+    let rows = split_status_tab_rows(body);
+    if is_left
+        && pos.y
+            == rows[1]
+                .bottom()
+                .saturating_sub(1)
+        && rows[1].contains(pos)
+    {
+        let rel = usize::from(
+            pos.x
+                .saturating_sub(rows[1].x + 1),
+        );
+        let (bar, install_chip, uninstall_chip) = status_action_chips(state);
+        if hit_substring(rel, 0, &bar, &install_chip)
+        {
+            state.open_install_modal();
+            return;
+        }
+        if hit_substring(rel, 0, &bar, &uninstall_chip)
+        {
+            state.open_uninstall_modal();
+            return;
+        }
+    }
     if !rows[0].contains(pos)
         || state
             .status

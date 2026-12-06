@@ -199,6 +199,18 @@ impl AppState
                     .command_preview(),
             ));
         }
+        else if st
+            .install
+            .contains(key)
+        {
+            self.open_install_modal();
+        }
+        else if st
+            .uninstall
+            .contains(key)
+        {
+            self.open_uninstall_modal();
+        }
         AppAction::None
     }
 }

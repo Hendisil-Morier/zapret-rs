@@ -5,6 +5,12 @@ use std::path::{Path, PathBuf};
 
 /// Operator home directory resolution shared with [`crate::tools::installer`].
 use crate::tools::strat::interactive::resolve_user_home;
+/// `sudo -n` credential probe reused for Linux privileged install/uninstall modals.
+use crate::tools::sudo_needs_password;
+/// Floating confirmation / password modal opened for Tab 5 Install and Uninstall actions.
+use crate::tui::modal::{AuthModal, ModalPurpose};
+/// Mutable top-level TUI state updated when opening host installer modals.
+use crate::tui::state::AppState;
 
 /// Target host installation profile selectable inside Tab 5's Install modal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -299,4 +305,36 @@ pub fn running_from_installed_bin_current_host() -> bool
     };
     let home = resolve_user_home();
     is_running_from_installed_bin(&exe, cfg!(windows), home.as_deref())
+}
+
+/// Computes `sudo` password prompt requirement for `needs_elevation` on the current host.
+pub fn modal_needs_password(needs_elevation: bool) -> bool
+{
+    cfg!(not(windows)) && needs_elevation && sudo_needs_password()
+}
+
+impl AppState
+{
+    /// Opens the centered Tab 5 Host Install modal initialized from `self.status.install_mode`.
+    pub fn open_install_modal(&mut self)
+    {
+        let mode = self
+            .status
+            .install_mode;
+        let preview = mode.command_preview();
+        let needs_pw = modal_needs_password(mode.needs_elevation());
+        self.modal = Some(AuthModal::with_password_prompt(ModalPurpose::InstallHost, preview, needs_pw));
+    }
+
+    /// Opens the centered Tab 5 Host Uninstall modal initialized from `self.status.uninstall_mode`.
+    pub fn open_uninstall_modal(&mut self)
+    {
+        let mode = self
+            .status
+            .uninstall_mode;
+        let self_locked = running_from_installed_bin_current_host();
+        let preview = mode.command_preview(self_locked);
+        let needs_pw = modal_needs_password(mode.needs_elevation());
+        self.modal = Some(AuthModal::with_password_prompt(ModalPurpose::UninstallHost, preview, needs_pw));
+    }
 }

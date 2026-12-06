@@ -437,7 +437,9 @@ pub(crate) fn submit_auth_modal(
         ModalPurpose::ConfirmStopDaemon
         | ModalPurpose::ConfirmSpeedTest
         | ModalPurpose::ConfirmMergeConfig
-        | ModalPurpose::ConfirmApplyDns => Ok(()),
+        | ModalPurpose::ConfirmApplyDns
+        | ModalPurpose::InstallHost
+        | ModalPurpose::UninstallHost => Ok(()),
     };
 
     if let Some(ref mut secret) = pw_buf
@@ -474,7 +476,9 @@ pub(crate) fn submit_auth_modal(
                 ModalPurpose::ConfirmStopDaemon
                 | ModalPurpose::ConfirmSpeedTest
                 | ModalPurpose::ConfirmMergeConfig
-                | ModalPurpose::ConfirmApplyDns =>
+                | ModalPurpose::ConfirmApplyDns
+                | ModalPurpose::InstallHost
+                | ModalPurpose::UninstallHost =>
                 {}
             }
         }

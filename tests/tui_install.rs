@@ -1,9 +1,16 @@
 //! Tests for Tab 5 TUI host Install and Uninstall keybinds, target modes, and command workflows.
 
+#![cfg(feature = "tui")]
+
 use std::path::Path;
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
 use zapret_rs::tui::install_actions::{HostInstallMode, HostUninstallMode, is_running_from_installed_bin};
 use zapret_rs::tui::keybind_schema::Keybinds;
+use zapret_rs::tui::mouse::handle_mouse_event;
+use zapret_rs::tui::{ActiveTab, AppState, ModalPurpose, draw_app};
 
 #[test]
 fn status_keybinds_default_to_i_and_u_and_preserve_sparse_toml()
@@ -130,4 +137,95 @@ fn host_uninstall_modes_build_platform_args_and_detect_installed_exe()
         Some(win_home)
     ));
     assert!(!is_running_from_installed_bin(Path::new("D:\\portable\\zapret-rs.exe"), true, Some(win_home)));
+}
+
+/// Finds rendered `(x, y)` coordinates of `needle` inside a `TestBackend` terminal buffer.
+fn find_text_coords(term: &Terminal<TestBackend>, needle: &str) -> Option<(u16, u16)>
+{
+    let buf = term
+        .backend()
+        .buffer();
+    for y in 0..buf.area.height
+    {
+        let row: String = (0..buf.area.width)
+            .map(|x| buf[(x, y)].symbol())
+            .collect();
+        if let Some(byte_idx) = row.find(needle)
+        {
+            let col = row[..byte_idx]
+                .chars()
+                .count();
+            return u16::try_from(col)
+                .ok()
+                .map(|x| (x, y));
+        }
+    }
+    None
+}
+
+#[test]
+fn status_tab_keys_and_rendered_chips_open_install_and_uninstall_modals()
+{
+    let mut state = AppState::new(None, None, false);
+    state.handle_key(KeyEvent::new(KeyCode::Char('5'), KeyModifiers::NONE));
+    assert_eq!(state.tab, ActiveTab::Status);
+
+    state.handle_key(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE));
+    assert_eq!(
+        state
+            .modal
+            .as_ref()
+            .map(|m| m.purpose),
+        Some(ModalPurpose::InstallHost)
+    );
+    state.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(
+        state
+            .modal
+            .is_none()
+    );
+
+    state.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE));
+    assert_eq!(
+        state
+            .modal
+            .as_ref()
+            .map(|m| m.purpose),
+        Some(ModalPurpose::UninstallHost)
+    );
+    state.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+
+    let area = Rect::new(0, 0, 120, 32);
+    let mut term = Terminal::new(TestBackend::new(area.width, area.height)).expect("test terminal");
+    term.draw(|f| draw_app(f, &state))
+        .expect("draw Tab 5");
+
+    let (ix, iy) = find_text_coords(&term, "[i] Install").expect("rendered [i] Install chip");
+    let (ux, uy) = find_text_coords(&term, "[u] Uninstall").expect("rendered [u] Uninstall chip");
+    assert_eq!(iy, uy);
+
+    let left_click = |column, row| MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    };
+    handle_mouse_event(&mut state, left_click(ix + 1, iy), area);
+    assert_eq!(
+        state
+            .modal
+            .as_ref()
+            .map(|m| m.purpose),
+        Some(ModalPurpose::InstallHost)
+    );
+    state.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+
+    handle_mouse_event(&mut state, left_click(ux + 1, uy), area);
+    assert_eq!(
+        state
+            .modal
+            .as_ref()
+            .map(|m| m.purpose),
+        Some(ModalPurpose::UninstallHost)
+    );
 }
