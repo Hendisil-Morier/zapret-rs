@@ -2,7 +2,8 @@
 
 /// Executable and target install-root path inspection for self-lock detection.
 use std::path::{Path, PathBuf};
-/// Direct unprivileged child execution for `zapret-rs install` / `uninstall`.
+/// Direct Windows hidden self-delete process spawning.
+#[cfg(windows)]
 use std::process::{Command, Stdio};
 
 /// Effective UID helper reused for Linux root detection.
@@ -10,6 +11,8 @@ use crate::runtime::current_uid_or_zero;
 /// Trusted Windows UAC elevation launcher for `--task`, `--service`, and `WinDivert` cleanup.
 #[cfg(windows)]
 use crate::runtime::spawn_elevated_windows;
+/// Shared captured subprocess execution helper reused from OS DNS utilities.
+use crate::tools::dns::capture_command_output;
 /// Operator home directory resolution shared with [`crate::tools::installer`].
 use crate::tools::strat::interactive::resolve_user_home;
 /// `sudo -n` credential probe reused for Linux privileged install/uninstall modals.
@@ -411,13 +414,7 @@ fn validate_regular_exe(exe: &Path) -> Result<PathBuf, String>
 /// Executes `exe` directly with `args`, returning the final summary line or the first error line.
 fn run_direct_capture(exe: &Path, args: &[&str]) -> Result<String, String>
 {
-    let output = Command::new(exe)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|err| format!("failed to run {}: {err}", exe.display()))?;
+    let output = capture_command_output(exe.as_os_str(), args)?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     if output
