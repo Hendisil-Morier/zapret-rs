@@ -36,6 +36,8 @@ pub mod inspect;
 pub mod inspect_ui;
 /// Host install/uninstall target selection, CLI argument builders, and elevation helpers.
 pub mod install_actions;
+/// Centered floating checkbox/radio checklist modal renderer and layout for Tab 5 Install/Uninstall.
+pub(crate) mod install_modal_ui;
 /// Composable host install/uninstall checkbox/radio options and CLI flag builders.
 pub mod install_options;
 /// Complete remappable keymap schema (`[keybinds.*]`) spanning global chrome and every tab.

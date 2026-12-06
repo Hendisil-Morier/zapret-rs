@@ -15,7 +15,8 @@ use zapret_rs::tui::install_actions::{
 use zapret_rs::tui::install_options::{HostInstallOptions, HostUninstallOptions, WinInstallRunner};
 use zapret_rs::tui::keybind_schema::Keybinds;
 use zapret_rs::tui::mouse::handle_mouse_event;
-use zapret_rs::tui::{ActiveTab, AppState, ModalPurpose, draw_app};
+use zapret_rs::tui::theme_config::Theme;
+use zapret_rs::tui::{ActiveTab, AppState, AuthModal, ModalPurpose, draw_app, draw_auth_modal};
 
 #[test]
 fn status_keybinds_default_to_i_and_u_and_preserve_sparse_toml()
@@ -494,4 +495,37 @@ fn composable_uninstall_options_toggle_rules_and_previews()
         !win.command_preview_for(true, true)
             .contains("post-exit")
     );
+}
+
+#[test]
+fn install_checklist_modal_renders_ticks_and_password_tab_chip_when_elevated()
+{
+    let opts = HostInstallOptions {
+        system_prefix: true,
+        symlinks: true,
+        grant_caps: true,
+        systemd: false,
+        ..Default::default()
+    };
+    let modal = AuthModal::with_options(
+        ModalPurpose::InstallHost,
+        opts.command_preview_for(false),
+        true,
+        opts.rows_for(false),
+        opts.selected_row,
+    );
+    let mut term = Terminal::new(TestBackend::new(120, 32)).expect("test terminal");
+    term.draw(|f| draw_auth_modal(f, &modal, &Theme::neon()))
+        .expect("draw checklist modal");
+    let rendered: String = term
+        .backend()
+        .buffer()
+        .content()
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(rendered.contains("( ) User prefix (~/.local)"));
+    assert!(rendered.contains("(o) System prefix (/usr/local)"));
+    assert!(rendered.contains("[x] Network capabilities (setcap)"));
+    assert!(rendered.contains("[Tab] Password"));
 }
