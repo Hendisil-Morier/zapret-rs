@@ -104,7 +104,7 @@ body = "Stops any running engine to measure baseline curl latency/throughput, re
 
 [status.privileges]
 title = "Capture Privileges"
-body = "Checks CAP_NET_ADMIN/CAP_NET_RAW on Linux or Administrator access on Windows required for packet queues. Press {key:global.caps_modal} to grant capabilities when missing."
+body = "Checks CAP_NET_ADMIN/CAP_NET_RAW on Linux or Administrator access on Windows required for packet queues. Press {key:global.caps_modal} to grant capabilities, {key:status.install} to install host runners, or {key:status.uninstall} to remove them."
 
 [status.packet_driver]
 title = "Packet Driver"
