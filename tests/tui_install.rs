@@ -7,8 +7,10 @@ use std::path::Path;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
+use zapret_rs::tools::{run_install_cli, run_uninstall_cli};
 use zapret_rs::tui::install_actions::{
-    HostInstallMode, HostUninstallMode, is_running_from_installed_bin, run_install_subcommand,
+    HostInstallMode, HostUninstallMode, build_windows_self_delete_args, is_running_from_installed_bin,
+    prepare_host_uninstall, run_install_subcommand,
 };
 use zapret_rs::tui::keybind_schema::Keybinds;
 use zapret_rs::tui::mouse::handle_mouse_event;
@@ -338,4 +340,99 @@ fn run_install_subcommand_captures_output_errors_and_rejects_symlinks()
         run_install_subcommand(&link, &["install"], false, false, None).expect_err("symlink rejection");
     assert!(sym_err.contains("refusing symlink"));
     let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn prepare_host_uninstall_stops_local_daemon_and_blocks_conflicts()
+{
+    let mut stopped = false;
+    let conflict_err =
+        prepare_host_uninstall(Some("Stop the active scan on Tab 1 first."), true, false, || {
+            stopped = true;
+        })
+        .expect_err("scan conflict blocks uninstall");
+    assert!(conflict_err.contains("Tab 1"));
+    assert!(!stopped);
+
+    let remote_err = prepare_host_uninstall(None, false, true, || {
+        stopped = true;
+    })
+    .expect_err("remote daemon blocks uninstall");
+    assert!(remote_err.contains("remote daemon"));
+    assert!(!stopped);
+
+    prepare_host_uninstall(None, true, false, || {
+        stopped = true;
+    })
+    .expect("local daemon stops cleanly");
+    assert!(stopped);
+}
+
+#[cfg(unix)]
+#[test]
+fn uninstall_keep_bin_removes_lua_share_while_preserving_binary()
+{
+    let tmp_dir = std::env::temp_dir().join(format!("zapret_rs_keep_bin_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    let prefix = tmp_dir.join("prefix");
+    let src_bin = tmp_dir.join("src_bin");
+    std::fs::create_dir_all(&tmp_dir).expect("mkdir");
+    std::fs::write(&src_bin, b"#!/bin/sh\necho ok\n").expect("write src binary");
+
+    let prefix_str = prefix
+        .to_str()
+        .expect("utf8 prefix");
+    let src_str = src_bin
+        .to_str()
+        .expect("utf8 src");
+    assert_eq!(
+        run_install_cli(["install", "--prefix", prefix_str, "--no-caps", "--source-bin", src_str]),
+        std::process::ExitCode::SUCCESS
+    );
+    let installed_bin = prefix
+        .join("bin")
+        .join("zapret-rs");
+    let installed_lua = prefix
+        .join("share")
+        .join("zapret-rs");
+    assert!(installed_bin.is_file());
+    assert!(installed_lua.is_dir());
+
+    assert_eq!(
+        run_uninstall_cli(["uninstall", "--prefix", prefix_str, "--keep-bin"]),
+        std::process::ExitCode::SUCCESS
+    );
+    assert!(installed_bin.is_file());
+    assert!(!installed_lua.exists());
+
+    assert_eq!(run_uninstall_cli(["uninstall", "--prefix", prefix_str]), std::process::ExitCode::SUCCESS);
+    assert!(!installed_bin.exists());
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn build_windows_self_delete_args_quotes_safe_paths_and_rejects_metachars()
+{
+    let safe_path = if cfg!(windows)
+    {
+        Path::new("C:\\Users\\Alice\\.local\\bin\\zapret-rs.exe")
+    }
+    else
+    {
+        Path::new("/home/alice/.local/bin/zapret-rs.exe")
+    };
+    let cmdline = build_windows_self_delete_args(safe_path).expect("safe path");
+    assert!(cmdline.contains("del /F /Q"));
+    assert!(cmdline.contains("zapret-rs.exe\""));
+
+    let bad_path = if cfg!(windows)
+    {
+        Path::new("C:\\Users\\a&calc\\.local\\bin\\zapret-rs.exe")
+    }
+    else
+    {
+        Path::new("/home/a&calc/.local/bin/zapret-rs.exe")
+    };
+    assert!(build_windows_self_delete_args(bad_path).is_err());
+    assert!(build_windows_self_delete_args(Path::new("relative/zapret-rs.exe")).is_err());
 }

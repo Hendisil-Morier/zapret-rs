@@ -21,7 +21,8 @@ use crate::control::Request;
 use crate::runtime::{drop_elevated_root_if_needed, has_packet_capture_privileges};
 /// Action executors coordinating scan workers, `sudo` modals, and daemon start/attach.
 use crate::tui::actions::{
-    begin_scan_stopping_daemon, cancel_active_scan, submit_auth_modal, try_start_or_attach,
+    ModalSubmitOutcome, begin_scan_stopping_daemon, cancel_active_scan, submit_auth_modal,
+    try_start_or_attach,
 };
 /// Centralized `config.toml` resolver for `[theme]`, `[keybinds.*]`, and startup CLI overrides.
 use crate::tui::app_config::{
@@ -37,6 +38,10 @@ use crate::tui::daemon_cycle::begin_restart;
 use crate::tui::hostlist_tab::{
     delete_selected_hostlist_domain, move_selected_hostlist_entry, reload_hostlist_entries,
 };
+/// Pre-uninstall daemon teardown check stopping active local workers before `WinDivert`/binary removal.
+use crate::tui::install_actions::prepare_host_uninstall;
+/// Floating modal purpose discriminant checked before uninstalling active host services/binaries.
+use crate::tui::modal::ModalPurpose;
 /// Remote daemon socket auto-detection helper.
 use crate::tui::remote::detect_control_socket;
 /// Pure TUI frame renderer.
@@ -391,10 +396,48 @@ pub(crate) fn handle_tui_key_action(
         AppAction::EditAppConfig => edit_app_config_in_editor(state, &mut rt.session),
         AppAction::SubmitModal =>
         {
-            if submit_auth_modal(state, &mut rt.active_scan, &mut rt.tab2_session)
+            if state
+                .modal
+                .as_ref()
+                .is_some_and(|m| m.purpose == ModalPurpose::UninstallHost)
             {
-                rt.reexec_after_exit = true;
-                return true;
+                let conflict = daemon_action_conflict(
+                    rt.active_scan
+                        .is_some()
+                        || rt
+                            .pending_scan
+                            .is_some(),
+                    rt.cycle
+                        .is_some(),
+                    rt.speed_job
+                        .is_some(),
+                );
+                let has_local = matches!(rt.tab2_session, Some(Tab2Session::Local(_)));
+                let has_remote = matches!(rt.tab2_session, Some(Tab2Session::Remote(_)));
+                if let Err(err) = prepare_host_uninstall(conflict, has_local, has_remote, || {
+                    stop_local_daemon(state, &mut rt.tab2_session, &mut rt.session);
+                })
+                {
+                    if let Some(modal) = state
+                        .modal
+                        .as_mut()
+                    {
+                        modal.error = Some(err);
+                    }
+                    return false;
+                }
+            }
+            match submit_auth_modal(state, &mut rt.active_scan, &mut rt.tab2_session)
+            {
+                ModalSubmitOutcome::Continue =>
+                {}
+                #[cfg(not(windows))]
+                ModalSubmitOutcome::ReexecAfterExit =>
+                {
+                    rt.reexec_after_exit = true;
+                    return true;
+                }
+                ModalSubmitOutcome::ExitCleanly => return true,
             }
         }
         AppAction::SubmitPrompt =>

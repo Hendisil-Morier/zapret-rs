@@ -104,6 +104,9 @@ struct UninstallCli
     /// Stop and delete the Windows Service (`zapret-rs`) if present.
     #[arg(long = "service")]
     service: bool,
+    /// Remove services, tasks, drivers, and bundled Lua while keeping the installed executable binary.
+    #[arg(long = "keep-bin")]
+    keep_bin: bool,
 }
 
 /// Returns `true` on Unix when running as `euid == 0` (system install default `/usr/local`).
@@ -432,7 +435,8 @@ fn perform_uninstall(cli: &UninstallCli) -> Result<(), String>
         });
     let bin_dir = prefix.join("bin");
     let main_bin = bin_dir.join(main_name);
-    if let Ok(meta) = fs::symlink_metadata(&main_bin)
+    if !cli.keep_bin
+        && let Ok(meta) = fs::symlink_metadata(&main_bin)
         && (meta
             .file_type()
             .is_file()
@@ -443,13 +447,16 @@ fn perform_uninstall(cli: &UninstallCli) -> Result<(), String>
         fs::remove_file(&main_bin)
             .map_err(|err| format!("failed to remove '{}': {err}", main_bin.display()))?;
     }
-    for name in SYMLINK_NAMES
+    if !cli.keep_bin
     {
-        let target = bin_dir.join(name);
-        if symlink_points_to_zapret(&target, &main_bin)
+        for name in SYMLINK_NAMES
         {
-            fs::remove_file(&target)
-                .map_err(|err| format!("failed to remove '{}': {err}", target.display()))?;
+            let target = bin_dir.join(name);
+            if symlink_points_to_zapret(&target, &main_bin)
+            {
+                fs::remove_file(&target)
+                    .map_err(|err| format!("failed to remove '{}': {err}", target.display()))?;
+            }
         }
     }
     let lua_share = prefix

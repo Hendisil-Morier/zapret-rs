@@ -489,11 +489,95 @@ pub fn run_install_subcommand(
 }
 
 /// Runs the active Tab 5 Install or Uninstall modal command using current state configuration.
+pub(crate) struct HostModalOutcome
+{
+    /// Status banner text reported in the footer on completion.
+    pub(crate) banner: String,
+    /// When `true`, exit the TUI cleanly so a scheduled Windows self-delete helper can remove the `.exe`.
+    pub(crate) exit_for_self_delete: bool,
+}
+
+/// Verifies no scan, restart, speed job, or remote daemon blocks uninstall, stopping any local daemon cleanly.
+pub fn prepare_host_uninstall<F>(
+    conflict: Option<&str>,
+    has_local_daemon: bool,
+    has_remote_daemon: bool,
+    mut stop_local: F,
+) -> Result<(), String>
+where
+    F: FnMut(),
+{
+    if let Some(reason) = conflict
+    {
+        return Err(reason.to_owned());
+    }
+    if has_remote_daemon
+    {
+        return Err("Stop or detach the attached remote daemon on Tab 2 first.".to_owned());
+    }
+    if has_local_daemon
+    {
+        stop_local();
+    }
+    Ok(())
+}
+
+/// Validates and builds `cmd.exe` parameters to delete `exe` shortly after TUI process exit on Windows.
+pub fn build_windows_self_delete_args(exe: &Path) -> Result<String, String>
+{
+    if !exe.is_absolute()
+    {
+        return Err("self-delete executable path must be absolute".to_owned());
+    }
+    let text = exe
+        .to_str()
+        .ok_or_else(|| "executable path must be valid UTF-8".to_owned())?;
+    let forbidden = |ch: char| ch.is_control() || matches!(ch, '"' | '&' | '|' | '>' | '<' | '%' | '^');
+    if text
+        .chars()
+        .any(forbidden)
+    {
+        return Err("refusing self-delete path with unsafe shell characters".to_owned());
+    }
+    Ok(format!("/C ping 127.0.0.1 -n 2 > NUL & del /F /Q \"{text}\""))
+}
+
+/// Spawns a detached hidden `cmd.exe` cleanup process to remove `exe` after the TUI releases file locks.
+#[cfg(windows)]
+fn schedule_windows_self_delete(exe: &Path) -> Result<(), String>
+{
+    /// Windows process creation flag hiding console window for detached post-exit cleanup.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    /// Windows raw command-line extension avoiding MSVCRT double-quote re-escaping on `cmd /C`.
+    use std::os::windows::process::CommandExt as _;
+
+    let cmdline = build_windows_self_delete_args(exe)?;
+    let cmd_bin = crate::tools::installer_win::resolve_windows_system32_bin("cmd.exe");
+    Command::new(cmd_bin)
+        .raw_arg(&cmdline)
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("failed to schedule post-exit cleanup: {err}"))?;
+    Ok(())
+}
+
+/// Stub non-Windows fallback rejecting Windows-only detached binary self-deletion.
+#[cfg(not(windows))]
+#[allow(dead_code)]
+fn schedule_windows_self_delete(_exe: &Path) -> Result<(), String>
+{
+    Err("post-exit binary cleanup is only supported on Windows".to_owned())
+}
+
+/// Runs the active Tab 5 Install or Uninstall modal command using current state configuration.
 pub(crate) fn execute_host_modal(
     state: &AppState,
     purpose: ModalPurpose,
     password: Option<&str>,
-) -> Result<String, String>
+) -> Result<HostModalOutcome, String>
 {
     let exe = std::env::current_exe().map_err(|err| format!("cannot locate running executable: {err}"))?;
     let already_priv = if cfg!(windows)
@@ -515,16 +599,40 @@ pub(crate) fn execute_host_modal(
                 .install_mode;
             let args = mode.build_args();
             let detail = run_install_subcommand(&exe, &args, mode.needs_elevation(), already_priv, password)?;
-            Ok(format!("Install complete ({}): {detail}", mode.label()))
+            Ok(HostModalOutcome {
+                banner: format!("Install complete ({}): {detail}", mode.label()),
+                exit_for_self_delete: false,
+            })
         }
         ModalPurpose::UninstallHost =>
         {
             let mode = state
                 .status
                 .uninstall_mode;
-            let args = mode.build_args();
+            let self_locked_win = cfg!(windows)
+                && mode == HostUninstallMode::FullUninstall
+                && running_from_installed_bin_current_host();
+            let args: Vec<&str> = if self_locked_win
+            {
+                vec!["uninstall", "--task", "--service", "--keep-bin"]
+            }
+            else
+            {
+                mode.build_args()
+            };
             let detail = run_install_subcommand(&exe, &args, mode.needs_elevation(), already_priv, password)?;
-            Ok(format!("Uninstall complete ({}): {detail}", mode.label()))
+            if self_locked_win
+            {
+                schedule_windows_self_delete(&exe)?;
+                return Ok(HostModalOutcome {
+                    banner: "Uninstalled services and drivers; exiting for .exe cleanup.".to_owned(),
+                    exit_for_self_delete: true,
+                });
+            }
+            Ok(HostModalOutcome {
+                banner: format!("Uninstall complete ({}): {detail}", mode.label()),
+                exit_for_self_delete: false,
+            })
         }
         _ => Err("unsupported modal operation".to_owned()),
     }
