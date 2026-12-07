@@ -11,13 +11,13 @@ use ratatui::{
     widgets::{Block, Borders, Paragraph},
 };
 
-/// Modal metadata, shared header/preview chrome, bordered notice box, and masked password input widgets.
+/// Modal metadata, shared header/footer chrome, bordered notice box, and masked password widgets.
 use crate::tui::modal::{
     AuthModal, ModalKeyResult, ModalPurpose, draw_bordered_notice, draw_cursor_input_box,
-    draw_modal_header_and_preview,
+    draw_modal_error_and_hints, draw_modal_header_and_preview,
 };
-/// Shared centered popup clamping and footer keycap badge formatting helpers.
-use crate::tui::theme::{clamped_centered_rect, styled_key_hints};
+/// Shared centered popup clamping helper.
+use crate::tui::theme::clamped_centered_rect;
 /// Active configurable color palette.
 use crate::tui::theme_config::Theme;
 
@@ -28,19 +28,16 @@ pub(crate) fn install_modal_hint(purpose: ModalPurpose, needs_password: bool) ->
     {
         (ModalPurpose::InstallHost, true) =>
         {
-            "[Up/Down] Move   [Space] Toggle   [Tab] Password   [Enter] Install   [Esc] Cancel"
+            "[Up/Down] Move  [Space] Toggle  [Tab] Password  [Enter] Install  [Esc] Cancel"
         }
-        (ModalPurpose::InstallHost, false) =>
-        {
-            "[Up/Down] Move   [Space] Toggle   [Enter] Install   [Esc] Cancel"
-        }
+        (ModalPurpose::InstallHost, false) => "[Up/Down] Move  [Space] Toggle  [Enter] Install  [Esc] Cancel",
         (ModalPurpose::UninstallHost, true) =>
         {
-            "[Up/Down] Move   [Space] Toggle   [Tab] Password   [Enter] Uninstall   [Esc] Cancel"
+            "[Up/Down] Move  [Space] Toggle  [Tab] Password  [Enter] Uninstall  [Esc] Cancel"
         }
         (ModalPurpose::UninstallHost, false) =>
         {
-            "[Up/Down] Move   [Space] Toggle   [Enter] Uninstall   [Esc] Cancel"
+            "[Up/Down] Move  [Space] Toggle  [Enter] Uninstall  [Esc] Cancel"
         }
         _ => "",
     }
@@ -57,8 +54,8 @@ pub(crate) fn install_modal_layout(
     let opt_box_h = u16::try_from(option_count)
         .unwrap_or(8)
         .saturating_add(2);
-    let max_h = opt_box_h.saturating_add(11);
-    let popup = clamped_centered_rect(area, 78, 36, max_h, 12);
+    let max_h = opt_box_h.saturating_add(12);
+    let popup = clamped_centered_rect(area, 84, 36, max_h, 12);
     let inner = Block::default()
         .borders(Borders::ALL)
         .inner(popup);
@@ -70,7 +67,7 @@ pub(crate) fn install_modal_layout(
             Constraint::Length(2),
             Constraint::Length(3),
             Constraint::Length(1),
-            Constraint::Min(1),
+            Constraint::Min(2),
         ])
         .split(inner);
     let hint = install_modal_hint(purpose, needs_password);
@@ -210,14 +207,16 @@ pub(crate) fn draw_install_modal(frame: &mut Frame, modal: &AuthModal, t: &Theme
         );
     }
 
-    if let Some(err) = &modal.error
-    {
-        frame.render_widget(
-            Paragraph::new(Span::styled(err.as_str(), Style::default().fg(t.err_bright))),
-            rows[4],
-        );
-    }
-    frame.render_widget(Paragraph::new(Line::from(styled_key_hints(hint, t))), rows[5]);
+    draw_modal_error_and_hints(
+        frame,
+        rows[4],
+        rows[5],
+        modal
+            .error
+            .as_deref(),
+        hint,
+        t,
+    );
 }
 
 /// Handles checklist navigation, row toggling, and checklist/password focus swaps cleanly.

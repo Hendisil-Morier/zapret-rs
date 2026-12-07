@@ -97,4 +97,27 @@ fn install_checklist_modal_renders_ticks_and_password_tab_chip_when_elevated()
     assert!(rendered.contains("(o) System prefix (/usr/local)"));
     assert!(rendered.contains("[x] Network capabilities (setcap)"));
     assert!(rendered.contains("[Tab] Password"));
+    assert!(rendered.contains("[Esc] Cancel"));
+
+    // Verify long Uninstall hint keeps `[Esc] Cancel` unclipped even on narrower 80-col terminals.
+    let uninstall = AuthModal::with_options(
+        ModalPurpose::UninstallHost,
+        HostUninstallOptions::default().command_preview_for(false, false),
+        true,
+        HostUninstallOptions::default().rows_for(false),
+        0,
+    );
+    let mut narrow = Terminal::new(TestBackend::new(80, 28)).expect("narrow terminal");
+    narrow
+        .draw(|f| draw_auth_modal(f, &uninstall, &Theme::neon()))
+        .expect("draw uninstall modal");
+    let narrow_rendered: String = narrow
+        .backend()
+        .buffer()
+        .content()
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(narrow_rendered.contains("[Esc]"));
+    assert!(narrow_rendered.contains("Cancel"));
 }
