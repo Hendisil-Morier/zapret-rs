@@ -4,6 +4,13 @@ All notable changes to `zapret-rs` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.8.1] - 2026-12-08
+
+### Fixed
+
+- **Bundled `lua_init` Path Relocation & `systemd` Failure Diagnostics (`src/tools/lua_bundle.rs`, `src/tools/daemon/`, `src/tui/daemon_systemd.rs`, `src/tui/daemon_launch.rs`):** Automatically relocate missing bundled `lua_init` script paths (`zapret-lib.lua`, `zapret-antidpi.lua`, `zapret-auto.lua`, `zapret-obfs.lua`, `zapret-pcap.lua`, `zapret-tests.lua`) to an installed bundled Lua directory during Linux/Windows daemon startup (`heal_missing_lua_init_entries`) and TUI config sync (`heal_missing_lua_init_toml`), and surface `journalctl` failure details when `zapret-rs.service` exits before binding its control socket (`diagnose_systemd_failure`, `extract_systemd_failure_detail`).
+- **Tab 5 (`Status`) Install/Uninstall Checklist Modal Layout (`src/tui/install_modal_ui.rs`):** Widened the checklist modal (`install_modal_layout`) and wrapped footer key hints (`draw_modal_error_and_hints`) so action hints render without clipping on compact terminals.
+
 ## [2.8.0] - 2026-12-07
 
 ### Added
