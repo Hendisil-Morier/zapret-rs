@@ -185,7 +185,7 @@ fn has_non_auto_lists(prof: &toml::Table) -> bool
 }
 
 /// Returns `true` if `prof` references external/auto list or ipset sources besides inline domains.
-fn has_other_lists(prof: &toml::Table) -> bool
+pub(crate) fn has_other_lists(prof: &toml::Table) -> bool
 {
     has_non_auto_lists(prof) || prof.contains_key("hostlist_auto")
 }

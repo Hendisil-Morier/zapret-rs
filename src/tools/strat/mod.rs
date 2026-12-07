@@ -14,6 +14,8 @@ pub mod circular_cover;
 pub mod cli;
 /// Strategy CLI summary and JSON report formatters.
 pub mod cli_report;
+/// Mode detection, per-profile domain indexing, and validated `hostlist_domains` TOML mutations.
+pub mod domain_toml;
 /// Shared domain blacklist (`hostlist_exclude`) and autohostlist file editors.
 pub mod exclude;
 /// OS-agnostic firewall rule backend contract and target port collector.
@@ -52,6 +54,11 @@ pub use cli::{
 };
 /// Public API re-exports for JSON and stdout report formatters.
 pub use cli_report::{format_report_json, print_report_summary};
+/// Public API re-exports for domain manager mode detection, profile targeting, and `hostlist_domains` TOML edits.
+pub use domain_toml::{
+    DomainManagerMode, ProfileTargetInfo, TargetedDomainEntry, detect_domain_manager_mode,
+    extract_profile_targets, extract_targeted_domains, mutate_profile_domains_toml,
+};
 /// Public API re-exports for blacklist (`hostlist_exclude`) and autohostlist editing.
 pub use exclude::{
     configured_autohostlist_paths, extract_exclude_domains, mutate_exclude_domains_toml,
