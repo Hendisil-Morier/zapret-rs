@@ -34,8 +34,8 @@ use crate::tui::app_config_save::save_hints_prefs_only;
 use crate::tui::clipboard_context::{copy_context_selection, paste_clipboard_into_state};
 /// Stop-then-start daemon restart launcher.
 use crate::tui::daemon_cycle::begin_restart;
-/// Tab 6 Auto Hostlist / Blacklist deletion, exclude transfer, and reload helpers.
-use crate::tui::hostlist_tab::{
+/// Tab 6 Domain Manager deletion, exclude transfer, and reload helpers.
+use crate::tui::hostlist_ops::{
     delete_selected_hostlist_domain, move_selected_hostlist_entry, reload_hostlist_entries,
 };
 /// Pre-uninstall daemon teardown check stopping active local workers before `WinDivert`/binary removal.

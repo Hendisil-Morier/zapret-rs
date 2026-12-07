@@ -3,6 +3,8 @@
 /// Keyboard event primitive carrying key code and modifier bits.
 use crossterm::event::KeyEvent;
 
+/// Mode discriminant checked before cycling Tab 6 focus panels.
+use crate::tools::DomainManagerMode;
 /// Domain and Web UI launcher modal state opened from global (`W`) or Tab 3 (`b`/`a`/`d`).
 use crate::tui::prompt_modal::{PromptKind, PromptModal};
 /// Attached background `nfqws2` daemon metadata stored when attaching from Tab 2.
@@ -175,8 +177,14 @@ impl AppState
     {
         if self.tab == ActiveTab::Hostlist
         {
-            self.hostlist
-                .toggle_focus();
+            if self
+                .config
+                .domain_manager_mode
+                != DomainManagerMode::CatchAll
+            {
+                self.hostlist
+                    .toggle_focus();
+            }
         }
         else if self.tab == ActiveTab::Settings
         {

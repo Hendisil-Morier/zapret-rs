@@ -269,16 +269,14 @@ fn tab6_hostlist_interactive_add_filter_direct_delete_and_move_to_blacklist()
     assert_eq!(state.tab, ActiveTab::Hostlist);
 
     assert_eq!(state.handle_key(key(KeyCode::Char('a'))), AppAction::None);
-    assert!(
+    assert_eq!(
         state
             .prompt_modal
-            .is_none()
+            .as_ref()
+            .map(|m| m.kind),
+        Some(PromptKind::AddTargetedDomain)
     );
-    assert!(
-        state
-            .status_banner
-            .contains("Auto Hostlist is off")
-    );
+    assert_eq!(state.handle_key(key(KeyCode::Esc)), AppAction::None);
 
     verify_hostlist_modal_seeding_and_render(&mut state, &cfg_path);
     verify_hostlist_selection_and_move(&mut state);
