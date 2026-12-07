@@ -168,7 +168,8 @@ pub(crate) fn run_daemon_windows_with_ready<F: FnOnce()>(
     on_ready: F,
 ) -> Result<(), DaemonError>
 {
-    let config = resolve_config(cli)?;
+    let mut config = resolve_config(cli)?;
+    let _ = crate::tools::lua_bundle::heal_missing_lua_init_entries(&mut config.lua_init, None);
     if let Some(dir) = &config.chdir
     {
         std::env::set_current_dir(dir)?;

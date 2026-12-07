@@ -253,7 +253,8 @@ fn run_linux_intercept_loop(
 /// Executes the `nfqws2` startup pipeline (`chdir`, identity, `preinit`, `droproot`, signals) and event loop.
 pub(crate) fn run_daemon_linux(cli: &CliArgs) -> Result<(), DaemonError>
 {
-    let config = resolve_config(cli)?;
+    let mut config = resolve_config(cli)?;
+    let _ = crate::tools::lua_bundle::heal_missing_lua_init_entries(&mut config.lua_init, None);
     if let Some(dir) = &config.chdir
     {
         apply_chdir(dir)?;

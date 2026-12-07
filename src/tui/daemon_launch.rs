@@ -15,15 +15,19 @@ use std::time::{Duration, Instant};
 use crate::config::AppConfig;
 /// Control socket path resolver shared with `nfqws2`.
 use crate::control::default_control_socket_path;
-/// Trusted system binary resolution preventing `PATH` hijacking on `sudo`/`systemctl`/`nfqws2`.
+/// Trusted system binary resolution preventing `PATH` hijacking on `sudo`/`nfqws2`.
+#[cfg(not(windows))]
 use crate::runtime::resolve_trusted_system_bin;
 /// Silent elevated Win32 child spawning when starting standalone daemon from unelevated TUI.
 #[cfg(windows)]
 use crate::runtime::spawn_elevated_windows;
 /// Windows service/task state enum shared cleanly across launcher policy tests.
 use crate::tools::ScServiceState;
-/// Symlink-safe TOML writer, `~/` expansion, and non-interactive `sudo` credential probe.
-use crate::tools::{expand_tilde, sudo_needs_password, write_config_nofollow};
+/// Passwordless `sudo` probe for unprivileged Unix TUI sessions.
+#[cfg(not(windows))]
+use crate::tools::sudo_needs_password;
+/// Symlink-safe TOML writer, `~/` expansion, and bundled Lua healing.
+use crate::tools::{expand_tilde, heal_missing_lua_init_toml, write_config_nofollow};
 /// Live Windows Service / Scheduled Task query and detached startup helpers.
 #[cfg(windows)]
 use crate::tools::{
@@ -36,6 +40,11 @@ use crate::tui::remote::detect_control_socket;
 use crate::tui::state::AppState;
 /// Tab 2 remote attach session and control-socket detector.
 use crate::tui::tab2_session::{Tab2Session, attach_to_socket};
+
+/// Systemd service launcher and journal diagnostics.
+pub use crate::tui::daemon_systemd::extract_systemd_failure_detail;
+/// Internal systemd unit detection and restart helpers.
+use crate::tui::daemon_systemd::{has_systemd_unit, start_via_systemd};
 
 /// Maximum time to wait for a newly launched background daemon to bind its control socket.
 const DAEMON_START_TIMEOUT: Duration = Duration::from_secs(3);
@@ -51,13 +60,6 @@ pub(crate) enum DaemonLaunchOutcome
     Failed(String),
     /// Neither a systemd unit nor an `nfqws2` binary is available; fall back to in-process mode.
     Unavailable,
-}
-
-/// Returns `true` when the `zapret-rs.service` systemd unit is installed on this host.
-pub(crate) fn has_systemd_unit() -> bool
-{
-    Path::new("/etc/systemd/system/zapret-rs.service").is_file()
-        || Path::new("/usr/lib/systemd/system/zapret-rs.service").is_file()
 }
 
 /// Searches sibling of current TUI binary and trusted system directories for `nfqws2`,
@@ -137,7 +139,7 @@ fn wait_for_control_socket(configured: Option<&Path>, timeout: Duration) -> Opti
 }
 
 /// Waits for control IPC readiness after background daemon startup and attaches Tab 2 live telemetry.
-fn wait_and_attach_socket(
+pub(crate) fn wait_and_attach_socket(
     state: &mut AppState,
     session_tab2: &mut Option<Tab2Session>,
     missing_err: &str,
@@ -244,73 +246,6 @@ fn start_via_windows_runner(
             )
         }
     }
-}
-
-/// Starts (or restarts if still deactivating) `zapret-rs.service` via trusted `systemctl` and attaches.
-fn start_via_systemd(state: &mut AppState, session_tab2: &mut Option<Tab2Session>) -> DaemonLaunchOutcome
-{
-    if state
-        .status
-        .uid
-        != 0
-        && sudo_needs_password()
-    {
-        return DaemonLaunchOutcome::NeedSudo("sudo systemctl restart zapret-rs.service".to_owned());
-    }
-    let systemctl_bin = match resolve_trusted_system_bin("systemctl")
-    {
-        Ok(p) => p,
-        Err(err) => return DaemonLaunchOutcome::Failed(format!("cannot locate trusted systemctl: {err}")),
-    };
-    let output = if state
-        .status
-        .uid
-        == 0
-    {
-        Command::new(&systemctl_bin)
-            .args(["restart", "zapret-rs.service"])
-            .stdin(Stdio::null())
-            .output()
-    }
-    else
-    {
-        let sudo_bin = match resolve_trusted_system_bin("sudo")
-        {
-            Ok(p) => p,
-            Err(err) => return DaemonLaunchOutcome::Failed(format!("cannot locate trusted sudo: {err}")),
-        };
-        Command::new(&sudo_bin)
-            .arg("-n")
-            .arg("--")
-            .arg(&systemctl_bin)
-            .args(["restart", "zapret-rs.service"])
-            .stdin(Stdio::null())
-            .output()
-    };
-    match output
-    {
-        Ok(out)
-            if out
-                .status
-                .success() =>
-        {}
-        Ok(out) =>
-        {
-            let err = String::from_utf8_lossy(&out.stderr)
-                .trim()
-                .to_owned();
-            return DaemonLaunchOutcome::Failed(
-                if err.is_empty() { "systemctl restart zapret-rs.service failed".to_owned() } else { err },
-            );
-        }
-        Err(err) => return DaemonLaunchOutcome::Failed(format!("failed to invoke systemctl: {err}")),
-    }
-
-    wait_and_attach_socket(
-        state,
-        session_tab2,
-        "zapret-rs.service started, but control socket did not appear in time",
-    )
 }
 
 /// Spawns the standalone Windows daemon child process and waits for control IPC readiness.
@@ -549,8 +484,8 @@ fn start_standalone_daemon_unix(
     }
 }
 
-/// Validates and writes the active `nfqws2.toml` content to `state.finder.output_path`.
-fn sync_active_toml_to_disk(state: &AppState) -> Result<PathBuf, DaemonLaunchOutcome>
+/// Validates, heals missing bundled `lua_init` paths, and writes active `nfqws2.toml` to `output_path`.
+pub(crate) fn sync_active_toml_to_disk(state: &mut AppState) -> Result<PathBuf, DaemonLaunchOutcome>
 {
     if state
         .config
@@ -561,6 +496,20 @@ fn sync_active_toml_to_disk(state: &AppState) -> Result<PathBuf, DaemonLaunchOut
         return Err(DaemonLaunchOutcome::Failed(
             "no active nfqws2.toml loaded (run Strategy Finder or press 'l' to load a file)".to_owned(),
         ));
+    }
+    let lua_raw = state
+        .finder
+        .lua_dir_input
+        .trim();
+    let explicit_lua = (!lua_raw.is_empty()).then(|| expand_tilde(lua_raw));
+    if let Some(healed) = heal_missing_lua_init_toml(
+        &state
+            .config
+            .active_toml,
+        explicit_lua.as_deref(),
+    )
+    {
+        state.set_active_toml(healed);
     }
     let cfg_path = expand_tilde(
         &state

@@ -63,7 +63,9 @@ pub use ip2net::{
 pub use ip2net_cli::run_ip2net_cli;
 /// Public API re-exports for compile-time bundled Lua scripts, discovery, and XDG extraction.
 pub use lua_bundle::{
-    BUNDLED_LUA_SCRIPTS, default_user_lua_dir, detect_lua_dir, extract_bundled_lua, resolve_lua_scripts,
+    BUNDLED_LUA_SCRIPTS, default_user_lua_dir, detect_lua_dir, extract_bundled_lua,
+    heal_missing_lua_init_entries, heal_missing_lua_init_toml, relocate_missing_lua_in_dir,
+    resolve_lua_scripts,
 };
 /// Public API re-exports for `mdig` configuration, DNS codec, resolver, and CLI entry point.
 pub use mdig::{

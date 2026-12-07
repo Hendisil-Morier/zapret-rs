@@ -5,6 +5,8 @@ use std::fs;
 /// Destination filesystem path resolution for discovered and materialized Lua scripts.
 use std::path::{Path, PathBuf};
 
+/// Typed Lua startup script entry variant inspected during missing-script recovery.
+use crate::config::LuaInitEntry;
 /// User home directory lookup and tilde expansion shared with config path resolution.
 use crate::tools::strat::interactive::{expand_tilde, resolve_user_home};
 /// Symlink-safe file writer using `O_NOFOLLOW` so pre-existing symlinks are never overwritten.
@@ -184,4 +186,110 @@ pub fn resolve_lua_scripts(explicit_dir: Option<&Path>) -> Result<Vec<PathBuf>, 
     Err(format!(
         "could not locate zapret-lib.lua and zapret-antidpi.lua (checked: {checked}); pass --lua-dir <PATH>"
     ))
+}
+
+/// Returns `true` when `file_name` matches one of the embedded [`BUNDLED_LUA_SCRIPTS`].
+fn is_bundled_lua_name(file_name: &str) -> bool
+{
+    BUNDLED_LUA_SCRIPTS
+        .iter()
+        .any(|&(name, _)| name == file_name)
+}
+
+/// Relocates missing bundled `path` into `active_lua_dir` while leaving existing or custom scripts untouched.
+pub fn relocate_missing_lua_in_dir(path: &Path, active_lua_dir: &Path) -> Option<PathBuf>
+{
+    if path.is_file()
+    {
+        return None;
+    }
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())?;
+    if !is_bundled_lua_name(name)
+    {
+        return None;
+    }
+    let candidate = active_lua_dir.join(name);
+    if candidate.is_file()
+    {
+        return Some(strip_windows_verbatim_prefix(fs::canonicalize(&candidate).unwrap_or(candidate)));
+    }
+    None
+}
+
+/// Resolves active Lua script directory or extracts bundled scripts when `explicit_dir` is absent.
+fn resolve_fallback_lua_dir(explicit_dir: Option<&Path>) -> Option<PathBuf>
+{
+    if let Some(dir) = detect_lua_dir(explicit_dir)
+    {
+        return Some(dir);
+    }
+    if explicit_dir.is_none()
+        && let Some(bundle_dir) = default_user_lua_dir()
+        && extract_bundled_lua(&bundle_dir).is_ok()
+    {
+        return Some(bundle_dir);
+    }
+    None
+}
+
+/// Rewrites missing bundled [`LuaInitEntry::File`] paths to an existing active `zapret-rs` Lua directory.
+pub fn heal_missing_lua_init_entries(entries: &mut [LuaInitEntry], explicit_dir: Option<&Path>) -> bool
+{
+    let needs_heal = entries
+        .iter()
+        .any(|entry| {
+            matches!(entry, LuaInitEntry::File(p) if !p.is_file()
+            && p.file_name().and_then(|n| n.to_str()).is_some_and(is_bundled_lua_name))
+        });
+    if !needs_heal
+    {
+        return false;
+    }
+    let Some(active_dir) = resolve_fallback_lua_dir(explicit_dir)
+    else
+    {
+        return false;
+    };
+    let mut changed = false;
+    for entry in entries.iter_mut()
+    {
+        if let LuaInitEntry::File(path) = entry
+            && let Some(replacement) = relocate_missing_lua_in_dir(path, &active_dir)
+        {
+            *path = replacement;
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Rewrites missing bundled `lua_init` entries in `toml_text` cleanly, returning `None` when none changed.
+pub fn heal_missing_lua_init_toml(toml_text: &str, explicit_dir: Option<&Path>) -> Option<String>
+{
+    let mut root: toml::Table = toml::from_str(toml_text).ok()?;
+    let active_dir = resolve_fallback_lua_dir(explicit_dir)?;
+    let arr = root
+        .get_mut("lua_init")
+        .and_then(toml::Value::as_array_mut)?;
+    let mut changed = false;
+    for item in arr.iter_mut()
+    {
+        let Some(raw_path) = item.as_str()
+        else
+        {
+            continue;
+        };
+        if let Some(relocated) = relocate_missing_lua_in_dir(Path::new(raw_path), &active_dir)
+        {
+            *item = toml::Value::String(
+                relocated
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+            changed = true;
+        }
+    }
+    if changed { toml::to_string_pretty(&root).ok() } else { None }
 }
