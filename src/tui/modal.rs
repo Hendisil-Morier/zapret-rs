@@ -1,10 +1,5 @@
 //! Centered floating modal popup for granting Linux capabilities (`setcap`) and `sudo` auth.
 
-/// Standard I/O pipe writing for `sudo -S`.
-use std::io::Write as _;
-/// Subprocess spawning for silent `sudo -n` and `sudo -S` execution.
-use std::process::{Command, Stdio};
-
 /// Keyboard event primitives handled while the modal is open.
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 /// `ratatui` overlay (`Clear`), layout, styling, and widget primitives.
@@ -251,62 +246,8 @@ impl Drop for AuthModal
     }
 }
 
-/// Runs trusted `sudo` without leaving the alternate screen (`sudo -n` if `password` is `None`, or `sudo -S`).
-pub fn run_sudo_silent(args: &[&str], password: Option<&str>) -> Result<(), String>
-{
-    let sudo_bin = crate::runtime::resolve_trusted_system_bin("sudo")
-        .map_err(|err| format!("failed to locate trusted sudo: {err}"))?;
-    let mut cmd = Command::new(sudo_bin);
-    if password.is_some()
-    {
-        cmd.args(["-S", "-p", ""])
-            .args(args)
-            .stdin(Stdio::piped());
-    }
-    else
-    {
-        cmd.arg("-n")
-            .args(args)
-            .stdin(Stdio::null());
-    }
-    let mut child = cmd
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|err| format!("failed to spawn sudo: {err}"))?;
-
-    if let Some(pw) = password
-        && let Some(mut stdin) = child
-            .stdin
-            .take()
-    {
-        let _ = stdin.write_all(pw.as_bytes());
-        let _ = stdin.write_all(b"\n");
-    }
-    let output = child
-        .wait_with_output()
-        .map_err(|err| format!("failed waiting for sudo: {err}"))?;
-    if output
-        .status
-        .success()
-    {
-        Ok(())
-    }
-    else
-    {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let first = stderr
-            .lines()
-            .find(|l| {
-                !l.trim()
-                    .is_empty()
-            })
-            .unwrap_or("authentication failed");
-        Err(first
-            .trim()
-            .to_owned())
-    }
-}
+/// Shared silent `sudo` executor re-exported for callers expecting [`crate::tui::modal::run_sudo_silent`].
+pub use crate::tui::install_actions::run_sudo_silent;
 
 /// Returns `(title, summary, border_color, action_hint)` for each auth/confirmation [`ModalPurpose`].
 pub(crate) fn auth_modal_metadata(
@@ -631,14 +572,34 @@ pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, t: &Theme)
     );
 
     draw_auth_modal_middle(frame, rows[2], modal, is_confirm, t);
+    draw_modal_error_and_hints(
+        frame,
+        rows[3],
+        rows[4],
+        modal
+            .error
+            .as_deref(),
+        action_hint,
+        t,
+    );
+}
 
-    if let Some(err) = &modal.error
+/// Renders an optional red validation error row and wrapped footer action keycap strip cleanly.
+pub(crate) fn draw_modal_error_and_hints(
+    frame: &mut Frame,
+    err_rect: Rect,
+    hint_rect: Rect,
+    error: Option<&str>,
+    hint: &str,
+    t: &Theme,
+)
+{
+    if let Some(err) = error
     {
-        frame.render_widget(
-            Paragraph::new(Span::styled(err.as_str(), Style::default().fg(t.err_bright))),
-            rows[3],
-        );
+        frame.render_widget(Paragraph::new(Span::styled(err, Style::default().fg(t.err_bright))), err_rect);
     }
-
-    frame.render_widget(Paragraph::new(Line::from(styled_key_hints(action_hint, t))), rows[4]);
+    frame.render_widget(
+        Paragraph::new(Line::from(styled_key_hints(hint, t))).wrap(Wrap { trim: true }),
+        hint_rect,
+    );
 }

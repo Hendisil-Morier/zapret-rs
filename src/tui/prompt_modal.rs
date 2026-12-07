@@ -13,10 +13,10 @@ use ratatui::{
 
 /// Selectable profile metadata shown inside targeted `Scanned Only` prompt modals.
 use crate::tools::ProfileTargetInfo;
-/// Shared popup chrome and cursor input box helpers reused across modals.
-use crate::tui::modal::{draw_cursor_input_box, draw_popup_chrome};
-/// Shared centered popup clamping and keycap badge styling helpers.
-use crate::tui::theme::{clamped_centered_rect, styled_key_hints};
+/// Shared popup chrome, error/hint footer strip, and cursor input box helpers reused across modals.
+use crate::tui::modal::{draw_cursor_input_box, draw_modal_error_and_hints, draw_popup_chrome};
+/// Shared centered popup clamping and bordered panel helpers.
+use crate::tui::theme::{clamped_centered_rect, panel_block};
 /// Active configurable TUI color palette.
 use crate::tui::theme_config::Theme;
 /// Shared inline text buffer editor, cursor stepping, visible windowing, and outcome signal.
@@ -343,10 +343,7 @@ fn draw_target_profile_list(frame: &mut Frame, area: Rect, modal: &PromptModal, 
             .style(row_style)
         })
         .collect();
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(border_col))
-        .title(Span::styled(title, Style::default().fg(border_col)));
+    let block = panel_block(title, border_col, border_col);
     frame.render_widget(List::new(items).block(block), area);
 }
 
@@ -453,15 +450,14 @@ pub fn draw_prompt_modal(frame: &mut Frame, modal: &PromptModal, t: &Theme)
         }
     }
 
-    if let Some(err) = &modal.error
-    {
-        frame.render_widget(
-            Paragraph::new(Span::styled(err.as_str(), Style::default().fg(t.err_bright))),
-            rows[3],
-        );
-    }
-    frame.render_widget(
-        Paragraph::new(Line::from(styled_key_hints(hint, t))).wrap(Wrap { trim: true }),
+    draw_modal_error_and_hints(
+        frame,
+        rows[3],
         rows[4],
+        modal
+            .error
+            .as_deref(),
+        hint,
+        t,
     );
 }

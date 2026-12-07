@@ -331,6 +331,33 @@ fn commit_web_toml_mutation(
     Ok(WebTomlCommit { parsed, reloaded, reload_error })
 }
 
+/// Reads current TOML, runs `transform`, writes back safely, and builds the `/api/domains` JSON payload.
+fn mutate_web_toml_list(
+    config_path: &Path,
+    ipc: &WebIpcBridge,
+    list_name: &str,
+    json_key: &str,
+    transform: impl FnOnce(&str) -> Result<String, String>,
+    extract_fn: fn(&AppConfig) -> Vec<String>,
+) -> Result<serde_json::Value, (u16, String)>
+{
+    let current = std::fs::read_to_string(config_path)
+        .map_err(|err| bad_request(&format!("missing {}", config_path.display()), err))?;
+    let updated = transform(&current).map_err(|err| bad_request("", err))?;
+    let commit = commit_web_toml_mutation(config_path, ipc, updated)?;
+    let domains = commit
+        .parsed
+        .as_ref()
+        .map_or_else(Vec::new, extract_fn);
+    Ok(serde_json::json!({
+        "ok": true,
+        "list": list_name,
+        json_key: domains,
+        "reloaded": commit.reloaded,
+        "reload_error": commit.reload_error,
+    }))
+}
+
 /// Adds or removes a domain from `"exclude"`, `"auto"`, or `"targeted"` profile lists.
 fn mutate_domain_list(
     config_path: &Path,
@@ -356,29 +383,16 @@ fn mutate_domain_list(
         .map_err(|_| (500, "config write lock poisoned".to_owned()))?;
     match target_list
     {
-        "exclude" =>
-        {
-            let current = std::fs::read_to_string(config_path)
-                .map_err(|err| bad_request(&format!("missing {}", config_path.display()), err))?;
-            let updated = mutate_exclude_domains_toml(&current, &payload.domain, add, config_path.parent())
-                .map_err(|err| bad_request("", err))?;
-            let commit = commit_web_toml_mutation(config_path, ipc, updated)?;
-            let domains = commit
-                .parsed
-                .as_ref()
-                .map_or_else(Vec::new, extract_exclude_domains);
-            Ok(serde_json::json!({
-                "ok": true,
-                "list": "exclude",
-                "exclude_domains": domains,
-                "reloaded": commit.reloaded,
-                "reload_error": commit.reload_error,
-            }))
-        }
+        "exclude" => mutate_web_toml_list(
+            config_path,
+            ipc,
+            "exclude",
+            "exclude_domains",
+            |current| mutate_exclude_domains_toml(current, &payload.domain, add, config_path.parent()),
+            extract_exclude_domains,
+        ),
         "targeted" =>
         {
-            let current = std::fs::read_to_string(config_path)
-                .map_err(|err| bad_request(&format!("missing {}", config_path.display()), err))?;
             let indices = if add
                 && payload
                     .profile_indices
@@ -392,21 +406,16 @@ fn mutate_domain_list(
                     .profile_indices
                     .clone()
             };
-            let updated =
-                mutate_profile_domains_toml(&current, &payload.domain, &indices, add, config_path.parent())
-                    .map_err(|err| bad_request("", err))?;
-            let commit = commit_web_toml_mutation(config_path, ipc, updated)?;
-            let domains = commit
-                .parsed
-                .as_ref()
-                .map_or_else(Vec::new, extract_hostlist_domains);
-            Ok(serde_json::json!({
-                "ok": true,
-                "list": "targeted",
-                "hostlist_domains": domains,
-                "reloaded": commit.reloaded,
-                "reload_error": commit.reload_error,
-            }))
+            mutate_web_toml_list(
+                config_path,
+                ipc,
+                "targeted",
+                "hostlist_domains",
+                |current| {
+                    mutate_profile_domains_toml(current, &payload.domain, &indices, add, config_path.parent())
+                },
+                extract_hostlist_domains,
+            )
         }
         "auto" =>
         {

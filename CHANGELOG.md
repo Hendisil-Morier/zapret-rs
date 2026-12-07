@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Mode-Aware Centralized Domain Manager (`src/tools/strat/domain_toml.rs`, `src/tui/hostlist_tab.rs`, `src/tui/hostlist_ops.rs`, `src/tui/render_hostlist.rs`, `src/tui/prompt_modal.rs`, `src/tools/web/ops.rs`):** Turned Tab 6 (`Hostlist`) and Web UI `/api/domains` into a centralized domain manager adapting to active `nfqws2.toml` structure: `Auto Hostlist` (`hostlist_auto` + `Blacklist`), `Scanned Only` (targeted `hostlist_domains` rows with `[profile]` badges, interactive `[a]` target `[[profiles]]` multi-select checkboxes, Blacklist roundtrip picker on `[x]`/`[m]`, Web `"list": "targeted"` edits, and a safety guard preventing removal of the sole remaining domain from turning a scoped profile into catch-all), and full-width `Blacklist` view in `Catch-All` configurations.
+
 ### Changed
 
 - **Tab 5 (`Status`) Interactive Install & Uninstall Checklists (`src/tui/install_options.rs`, `src/tui/install_modal_ui.rs`, `src/tui/install_actions.rs`):** Replaced preset `Tab` cycling (`HostInstallMode` / `HostUninstallMode`) inside Tab 5's `InstallHost` and `UninstallHost` `AuthModal` overlays with composable `(o)`/`( )` radio selectors and `[x]`/`[ ]` checkboxes (`HostInstallOptions` / `HostUninstallOptions`) mapped 1:1 to CLI flags (`--prefix /usr/local`, `--symlinks`, `--no-caps`, `--systemd`, `--task`, `--service`, `--autostart`, `--keep-bin`) with dependency enforcement, `Up`/`Down`/`Space`/row-click toggling, dynamic command preview & elevation checks, and `Tab`/click focus switching between the checklist and `sudo password` input.

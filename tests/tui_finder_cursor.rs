@@ -215,6 +215,12 @@ fn tui_copy_extracts_context_selection_across_tabs()
     state.tab = ActiveTab::Hostlist;
     state
         .config
+        .domain_manager_mode = zapret_rs::tools::DomainManagerMode::AutoHostlist;
+    state
+        .hostlist
+        .focus = zapret_rs::tui::HostlistFocus::AutoHostlist;
+    state
+        .config
         .autohostlist_entries = vec!["blocked.example".to_owned()];
     assert_eq!(copyable_selection_text(&state), Some(("domain", "blocked.example".to_owned())));
 }

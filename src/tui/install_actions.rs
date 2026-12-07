@@ -1,9 +1,10 @@
 //! Host install/uninstall modal synchronization, self-lock detection, and elevated command execution.
 
+/// Standard I/O pipe writing for silent `sudo -S` password delivery.
+use std::io::Write as _;
 /// Executable and target install-root path inspection for self-lock detection.
 use std::path::{Path, PathBuf};
-/// Direct Windows hidden self-delete process spawning.
-#[cfg(windows)]
+/// Subprocess spawning for silent `sudo` and Windows hidden self-delete execution.
 use std::process::{Command, Stdio};
 
 /// Effective UID helper reused for Linux root detection.
@@ -17,9 +18,6 @@ use crate::tools::dns::capture_command_output;
 use crate::tools::strat::interactive::resolve_user_home;
 /// `sudo -n` credential probe reused for Linux privileged install/uninstall modals.
 use crate::tools::sudo_needs_password;
-/// Silent `sudo` executor reused for non-Windows privileged install/uninstall modals.
-#[cfg(not(windows))]
-use crate::tui::modal::run_sudo_silent;
 /// Floating confirmation / password modal reused for Tab 5 Install and Uninstall actions.
 use crate::tui::modal::{AuthModal, ModalPurpose};
 /// Mutable top-level TUI state updated when opening, cycling, or running host installer modals.
@@ -283,6 +281,63 @@ pub fn run_install_subcommand(
         sudo_args.extend_from_slice(args);
         run_sudo_silent(&sudo_args, password)?;
         Ok("completed via sudo".to_owned())
+    }
+}
+
+/// Runs trusted `sudo` without leaving the alternate screen (`sudo -n` if `password` is `None`, or `sudo -S`).
+pub fn run_sudo_silent(args: &[&str], password: Option<&str>) -> Result<(), String>
+{
+    let sudo_bin = crate::runtime::resolve_trusted_system_bin("sudo")
+        .map_err(|err| format!("failed to locate trusted sudo: {err}"))?;
+    let mut cmd = Command::new(sudo_bin);
+    if password.is_some()
+    {
+        cmd.args(["-S", "-p", ""])
+            .args(args)
+            .stdin(Stdio::piped());
+    }
+    else
+    {
+        cmd.arg("-n")
+            .args(args)
+            .stdin(Stdio::null());
+    }
+    let mut child = cmd
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|err| format!("failed to spawn sudo: {err}"))?;
+
+    if let Some(pw) = password
+        && let Some(mut stdin) = child
+            .stdin
+            .take()
+    {
+        let _ = stdin.write_all(pw.as_bytes());
+        let _ = stdin.write_all(b"\n");
+    }
+    let output = child
+        .wait_with_output()
+        .map_err(|err| format!("failed waiting for sudo: {err}"))?;
+    if output
+        .status
+        .success()
+    {
+        Ok(())
+    }
+    else
+    {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let first = stderr
+            .lines()
+            .find(|l| {
+                !l.trim()
+                    .is_empty()
+            })
+            .unwrap_or("authentication failed");
+        Err(first
+            .trim()
+            .to_owned())
     }
 }
 
