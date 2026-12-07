@@ -15,9 +15,10 @@ use crate::control::Request;
 use crate::tools::speed_probe::{control_target, domain_target, measure};
 /// Domain helpers, symlink-safe config writers, blacklist mutators, and hostlist extractors.
 use crate::tools::strat::{
-    CurlProbeBackend, DEFAULT_AUTOHOSTLIST_FILE, IpFamily, configured_autohostlist_paths,
-    default_output_config_path, extract_exclude_domains, extract_hostlist_domains,
-    mutate_exclude_domains_toml, mutate_hostlist_file, parse_clean_domain, read_hostlist_lines,
+    CurlProbeBackend, DEFAULT_AUTOHOSTLIST_FILE, DomainManagerMode, IpFamily, configured_autohostlist_paths,
+    default_output_config_path, detect_domain_manager_mode, extract_exclude_domains,
+    extract_hostlist_domains, extract_profile_targets, extract_targeted_domains, mutate_exclude_domains_toml,
+    mutate_hostlist_file, mutate_profile_domains_toml, parse_clean_domain, read_hostlist_lines,
     write_config_nofollow,
 };
 /// Runtime web configuration containing explicit `--config` path overrides.
@@ -50,9 +51,12 @@ struct UpdateDomainPayload
     domain: String,
     /// `"add"` or `"remove"`.
     action: String,
-    /// Target list: `"exclude"` (blacklist, never desync) or `"auto"` (autohostlist.txt).
+    /// Target list: `"exclude"`, `"auto"`, or `"targeted"` (`[[profiles]].hostlist_domains`).
     #[serde(default)]
     list: Option<String>,
+    /// Optional 0-based active `[[profiles]]` indices targeted when `list = "targeted"` and `action = "add"`.
+    #[serde(default)]
+    profile_indices: Vec<usize>,
 }
 
 /// Payload accepted by `POST /api/speed`.
@@ -227,6 +231,27 @@ fn read_domains_json(config_path: &Path) -> serde_json::Value
     let hostlist_domains = parsed
         .as_ref()
         .map_or_else(Vec::new, extract_hostlist_domains);
+    let mode = parsed
+        .as_ref()
+        .map_or(DomainManagerMode::CatchAll, detect_domain_manager_mode);
+    let mode_str = match mode
+    {
+        DomainManagerMode::AutoHostlist => "auto",
+        DomainManagerMode::ScannedOnly => "scanned",
+        DomainManagerMode::CatchAll => "catch_all",
+    };
+    let profile_targets: Vec<serde_json::Value> = parsed
+        .as_ref()
+        .map_or_else(Vec::new, extract_profile_targets)
+        .into_iter()
+        .map(|p| serde_json::json!({ "index": p.index, "label": p.display_row() }))
+        .collect();
+    let targeted_entries: Vec<serde_json::Value> = parsed
+        .as_ref()
+        .map_or_else(Vec::new, extract_targeted_domains)
+        .into_iter()
+        .map(|e| serde_json::json!({ "domain": e.domain, "badge": e.profile_badge() }))
+        .collect();
     let auto_paths = parsed
         .as_ref()
         .map_or_else(Vec::new, |c| confined_autohostlist_paths(c, config_path));
@@ -249,8 +274,11 @@ fn read_domains_json(config_path: &Path) -> serde_json::Value
         }
     }
     serde_json::json!({
+        "mode": mode_str,
         "exclude_domains": exclude_domains,
         "hostlist_domains": hostlist_domains,
+        "profile_targets": profile_targets,
+        "targeted_entries": targeted_entries,
         "autohostlist_enabled": autohostlist_enabled,
         "autohostlist_path": autohostlist_path.display().to_string(),
         "autohostlist_domains": autohostlist_domains,
@@ -274,7 +302,36 @@ fn send_reload_for_domain_write(
     }
 }
 
-/// Adds or removes a domain from either `hostlist_exclude_domains` (`"exclude"`) or `autohostlist.txt` (`"auto"`).
+/// Outcome returned after persisting and pushing a Web UI TOML mutation.
+struct WebTomlCommit
+{
+    /// Re-parsed validated configuration reflecting the written file.
+    parsed: Option<AppConfig>,
+    /// Whether an attached daemon applied the updated TOML cleanly.
+    reloaded: bool,
+    /// Optional reload error surfaced alongside persistent disk writes.
+    reload_error: Option<String>,
+}
+
+/// Writes `updated` TOML cleanly, notifies an attached daemon, and returns parsed `AppConfig`.
+fn commit_web_toml_mutation(
+    config_path: &Path,
+    ipc: &WebIpcBridge,
+    updated: String,
+) -> Result<WebTomlCommit, (u16, String)>
+{
+    write_config_nofollow(config_path, &updated).map_err(|err| write_failed(config_path, err))?;
+    let (reloaded, reload_error) =
+        send_reload_for_domain_write(ipc, &Request::ReloadConfig { toml: updated })?;
+    let parsed = AppConfig::from_toml_str(
+        &std::fs::read_to_string(config_path).unwrap_or_default(),
+        config_path.parent(),
+    )
+    .ok();
+    Ok(WebTomlCommit { parsed, reloaded, reload_error })
+}
+
+/// Adds or removes a domain from `"exclude"`, `"auto"`, or `"targeted"` profile lists.
 fn mutate_domain_list(
     config_path: &Path,
     payload: &UpdateDomainPayload,
@@ -305,21 +362,50 @@ fn mutate_domain_list(
                 .map_err(|err| bad_request(&format!("missing {}", config_path.display()), err))?;
             let updated = mutate_exclude_domains_toml(&current, &payload.domain, add, config_path.parent())
                 .map_err(|err| bad_request("", err))?;
-            write_config_nofollow(config_path, &updated).map_err(|err| write_failed(config_path, err))?;
-            let (reloaded, reload_error) =
-                send_reload_for_domain_write(ipc, &Request::ReloadConfig { toml: updated })?;
-            let domains = AppConfig::from_toml_str(
-                &std::fs::read_to_string(config_path).unwrap_or_default(),
-                config_path.parent(),
-            )
-            .ok()
-            .map_or_else(Vec::new, |cfg| extract_exclude_domains(&cfg));
+            let commit = commit_web_toml_mutation(config_path, ipc, updated)?;
+            let domains = commit
+                .parsed
+                .as_ref()
+                .map_or_else(Vec::new, extract_exclude_domains);
             Ok(serde_json::json!({
                 "ok": true,
                 "list": "exclude",
                 "exclude_domains": domains,
-                "reloaded": reloaded,
-                "reload_error": reload_error,
+                "reloaded": commit.reloaded,
+                "reload_error": commit.reload_error,
+            }))
+        }
+        "targeted" =>
+        {
+            let current = std::fs::read_to_string(config_path)
+                .map_err(|err| bad_request(&format!("missing {}", config_path.display()), err))?;
+            let indices = if add
+                && payload
+                    .profile_indices
+                    .is_empty()
+            {
+                vec![0]
+            }
+            else
+            {
+                payload
+                    .profile_indices
+                    .clone()
+            };
+            let updated =
+                mutate_profile_domains_toml(&current, &payload.domain, &indices, add, config_path.parent())
+                    .map_err(|err| bad_request("", err))?;
+            let commit = commit_web_toml_mutation(config_path, ipc, updated)?;
+            let domains = commit
+                .parsed
+                .as_ref()
+                .map_or_else(Vec::new, extract_hostlist_domains);
+            Ok(serde_json::json!({
+                "ok": true,
+                "list": "targeted",
+                "hostlist_domains": domains,
+                "reloaded": commit.reloaded,
+                "reload_error": commit.reload_error,
             }))
         }
         "auto" =>
@@ -347,7 +433,7 @@ fn mutate_domain_list(
                 "reload_error": reload_error,
             }))
         }
-        other => Err((400, format!("unsupported list '{other}' (expected exclude or auto)"))),
+        other => Err((400, format!("unsupported list '{other}' (expected exclude, auto, or targeted)"))),
     }
 }
 

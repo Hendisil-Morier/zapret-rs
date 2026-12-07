@@ -251,17 +251,19 @@
       box.appendChild(p);
       return;
     }
-    items.forEach((d) => {
+    items.forEach((item) => {
+      const domain = typeof item === "string" ? item : item.domain;
+      const badge = typeof item === "string" ? "" : (item.badge || "");
       const row = document.createElement("div");
       row.className = "domain-row";
       const txt = document.createElement("span");
       txt.className = "mono";
-      txt.textContent = d;
+      txt.textContent = badge ? `${domain} [${badge}]` : domain;
       const rm = document.createElement("button");
       rm.type = "button";
       rm.className = "btn btn-ghost btn-compact";
       rm.textContent = "Remove";
-      rm.addEventListener("click", () => mutateDomain(d, "remove", listName));
+      rm.addEventListener("click", () => mutateDomain(domain, "remove", listName));
       row.appendChild(txt);
       row.appendChild(rm);
       box.appendChild(row);
@@ -288,25 +290,49 @@
         "auto",
         autoOn ? "No autohostlist domains yet." : "Enable hostlist_auto on profiles to learn or edit entries."
       );
-      const inline = $("inline-domains-chips");
-      inline.replaceChildren();
-      (data.hostlist_domains || []).forEach((d) => {
-        const chip = document.createElement("span");
-        chip.className = "chip mono";
-        chip.textContent = d;
-        inline.appendChild(chip);
+      const targets = data.profile_targets || [];
+      const showTargeted = data.mode === "scanned" && targets.length > 0;
+      $("targeted-add-form").classList.toggle("hidden", !showTargeted);
+      $("targeted-mode-note").textContent = showTargeted
+        ? "Select target [[profiles]] entries below to intercept additional hostnames."
+        : data.mode === "catch_all"
+          ? "Catch-All mode applies to all non-blacklisted domains."
+          : "Inline hostlist_domains entries configured in active TOML profiles.";
+      const checksBox = $("targeted-profile-checks");
+      checksBox.replaceChildren();
+      targets.forEach((p, idx) => {
+        const lbl = document.createElement("label");
+        lbl.className = "pill-check";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.value = String(p.index);
+        cb.checked = idx === 0;
+        lbl.appendChild(cb);
+        lbl.appendChild(document.createTextNode(" " + p.label));
+        checksBox.appendChild(lbl);
       });
+      const targetedItems = data.targeted_entries || (data.hostlist_domains || []).map((d) => ({ domain: d, badge: "" }));
+      renderDomainRows(
+        $("inline-domains-chips"),
+        targetedItems,
+        "targeted",
+        "No inline profile domains configured."
+      );
     } catch (err) {
       showToast(err.message);
     }
   }
 
-  async function mutateDomain(domain, action, list) {
+  async function mutateDomain(domain, action, list, profileIndices) {
     try {
+      const payload = { domain, action, list };
+      if (Array.isArray(profileIndices)) {
+        payload.profile_indices = profileIndices;
+      }
       await apiFetch("/api/domains", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domain, action, list })
+        body: JSON.stringify(payload)
       });
       const verb = action === "add" ? (list === "exclude" ? "Blacklisted " : "Added ") : "Removed ";
       showToast(verb + domain);
@@ -509,6 +535,21 @@
       if (!val) return;
       input.value = "";
       await mutateDomain(val, "add", "auto");
+    });
+    $("targeted-add-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = $("targeted-add-input");
+      const val = input.value.trim();
+      if (!val) return;
+      const checked = Array.from(document.querySelectorAll("#targeted-profile-checks input:checked"))
+        .map((el) => Number(el.value))
+        .filter((n) => Number.isInteger(n));
+      if (checked.length === 0) {
+        showToast("Select at least one target profile");
+        return;
+      }
+      input.value = "";
+      await mutateDomain(val, "add", "targeted", checked);
     });
 
     $("config-reload-btn").addEventListener("click", loadConfig);
