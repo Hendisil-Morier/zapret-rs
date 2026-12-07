@@ -15,10 +15,10 @@ use crate::intercepter::DEFAULT_DESYNC_FWMARK;
 use crate::runtime::{current_uid_or_zero, has_packet_capture_privileges};
 /// Atomic telemetry packet counters shared with background capture loops.
 use crate::telemetry::PacketCounters;
-/// Strategy catalog, scan parameters, and path defaults for Tab 1.
+/// Strategy catalog, scan parameters, domain targeting, and path defaults for Tabs 1 and 6.
 use crate::tools::{
-    CoveredProfile, DEFAULT_STRAT_QNUM, DnsPreset, DomainScope, ScanLevel, TargetScanResult,
-    default_output_config_path, detect_lua_dir,
+    CoveredProfile, DEFAULT_STRAT_QNUM, DnsPreset, DomainManagerMode, DomainScope, ProfileTargetInfo,
+    ScanLevel, TargetScanResult, TargetedDomainEntry, default_output_config_path, detect_lua_dir,
 };
 /// Persistent Tab 1 scan preferences stored in centralized `config.toml`.
 use crate::tui::app_config::FinderPrefs;
@@ -239,6 +239,12 @@ pub struct ConfigTabState
     pub autohostlist_entries: Vec<String>,
     /// Excluded (blacklisted) domains configured via `hostlist_exclude` / `hostlist_exclude_domains`.
     pub exclude_entries: Vec<String>,
+    /// Active Tab 6 domain-management mode derived from `active_toml`.
+    pub domain_manager_mode: DomainManagerMode,
+    /// Aggregated inline `hostlist_domains` entries alongside owning profile tags.
+    pub targeted_entries: Vec<TargetedDomainEntry>,
+    /// Selectable active `[[profiles]]` targets shown in `Scanned Only` add/move modals.
+    pub profile_targets: Vec<ProfileTargetInfo>,
     /// Cached comma-separated inline `hostlist_domains` extracted when `active_toml` updates.
     pub hostlist_domains_summary: String,
 }

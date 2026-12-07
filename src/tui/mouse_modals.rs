@@ -14,7 +14,7 @@ use crate::tui::modal::{ModalPurpose, auth_modal_layout};
 /// Substring hit-matcher shared across modal and footer chip regions.
 use crate::tui::mouse::hit_substring;
 /// Centered `PromptModal` bounds, row splits, and footer chip hint copy.
-use crate::tui::prompt_modal::{PromptKind, prompt_modal_layout};
+use crate::tui::prompt_modal::{PromptKind, prompt_modal_layout_with_count};
 /// Top-level TUI state updated by modal clicks or wheel scrolls.
 use crate::tui::state::AppState;
 /// Shared `PacketDetailModal` / `FinderResultDetailModal` geometry helper.
@@ -133,18 +133,24 @@ fn handle_auth_modal_mouse(state: &mut AppState, pos: Position, area: Rect) -> A
     }
 }
 
-/// Handles left clicks on [`PromptModal`] chips, Web UI mode toggles, and outside-box dismissal.
+/// Handles left clicks on [`PromptModal`] chips, Web UI mode toggles, target profile rows, and dismissal.
 fn handle_prompt_modal_mouse(state: &mut AppState, pos: Position, area: Rect) -> AppAction
 {
-    let Some(prompt) = state
+    let Some((kind, target_count)) = state
         .prompt_modal
         .as_ref()
+        .map(|p| {
+            (
+                p.kind,
+                p.target_profiles
+                    .len(),
+            )
+        })
     else
     {
         return AppAction::None;
     };
-    let kind = prompt.kind;
-    let (popup, rows, hint) = prompt_modal_layout(area, kind);
+    let (popup, rows, hint) = prompt_modal_layout_with_count(area, kind, target_count);
     if !popup.contains(pos)
     {
         return trigger_modal_key(state, KeyCode::Esc);
@@ -165,7 +171,33 @@ fn handle_prompt_modal_mouse(state: &mut AppState, pos: Position, area: Rect) ->
             return trigger_modal_key(state, KeyCode::Char('l'));
         }
     }
-    dispatch_footer_chips(state, pos, rows[3], hint)
+    if kind == PromptKind::AddTargetedDomain
+        && let Some(prompt) = state
+            .prompt_modal
+            .as_mut()
+    {
+        if rows[1].contains(pos)
+        {
+            prompt.list_focus = false;
+            return AppAction::None;
+        }
+        let first_y = rows[2].y + 1;
+        let last_y = rows[2]
+            .bottom()
+            .saturating_sub(1);
+        if rows[2].contains(pos) && pos.y >= first_y && pos.y < last_y
+        {
+            let cap = usize::from(
+                rows[2]
+                    .height
+                    .saturating_sub(2),
+            )
+            .max(1);
+            prompt.toggle_profile_at_visible_row(usize::from(pos.y - first_y), cap);
+            return AppAction::None;
+        }
+    }
+    dispatch_footer_chips(state, pos, rows[4], hint)
 }
 
 /// Handles clicks outside or on the Close chip of centered detail modals (`Tab 1` / `Tab 2`).
