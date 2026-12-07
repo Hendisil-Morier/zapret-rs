@@ -1,49 +1,47 @@
-//! Tab 6 (`Hostlist`) state, keyboard/mouse navigation, direct deletion, and exclude transfers.
+//! Tab 6 (`Hostlist`) mode-aware Domain Manager state, keyboard/mouse navigation, and action dispatch.
 
 /// Key events handled on Tab 6 for list selection, filtering, deletion, and moves.
 use crossterm::event::KeyEvent;
 /// Layout position and bounding rectangle types aligned with `draw_hostlist_tab`.
 use ratatui::layout::{Position, Rect};
 
-/// Wire request enum used to live-reload modified autohostlists on an attached daemon.
-use crate::control::Request;
-/// Symlink-safe hostlist/TOML editors shared with Web UI and Tab 3 list operations.
-use crate::tools::{expand_tilde, mutate_exclude_domains_toml, mutate_hostlist_file};
+/// Mode enum and targeted `hostlist_domains` entry descriptors rendered in Tab 6.
+use crate::tools::{DomainManagerMode, TargetedDomainEntry};
+/// Offline test wrappers delegating to `hostlist_ops`.
+use crate::tui::hostlist_ops::{delete_selected_hostlist_domain, move_selected_hostlist_entry};
 /// Shared mouse two-column splitter and windowed row click mapper.
 use crate::tui::mouse::{click_windowed_row, split_header_and_columns};
-/// Centered plain-text prompt modal used only when *adding* a new domain (`a` / `b`).
+/// Centered prompt modals used when adding targeted, autohostlist, or blacklist domains.
 use crate::tui::prompt_modal::{PromptKind, PromptModal};
 /// Mutable top-level TUI state updated by Tab 6 interactions.
 use crate::tui::state::AppState;
-/// Shared Tab 3 TOML/domain state and persistent config commit helper.
+/// Shared Tab 3 TOML/domain state inspected across Tab 6 modes.
 use crate::tui::tab_states::ConfigTabState;
 /// Shared side-effect action, inline text editing, and cursor stepping helpers.
 use crate::tui::types::{AppAction, TextInputOutcome, handle_inline_text_key_with_cursor, step_selection};
-/// Shared TOML update/persist helper returning reload commands for `runner.rs`.
-use crate::tui::web_actions::commit_updated_toml;
 
-/// Focused list column on Tab 6 (`Auto Hostlist` vs `Blacklist`).
+/// Focused list column on Tab 6 (target domain column on the left vs `Blacklist` on the right).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HostlistFocus
 {
-    /// Left column listing learned/manual domains in `autohostlist.txt`.
+    /// Left column listing active target domains (`Auto Hostlist` or `Scanned Only` `hostlist_domains`).
     #[default]
     AutoHostlist,
-    /// Right column listing permanently excluded domains (`hostlist_exclude_domains`).
+    /// Right column (or full view in `Catch-All`) listing permanently excluded domains (`hostlist_exclude`).
     Blacklist,
 }
 
-/// Interactive state for Tab 6 (`Hostlist`): focused column, cursors, and live `/` filter.
+/// Interactive state for Tab 6 (`Domain Manager`): focused column, cursors, and live `/` filter.
 #[derive(Debug, Clone, Default)]
 pub struct HostlistTabState
 {
     /// Currently focused column receiving cursor/delete keys (`Tab` / `Left` / `Right`).
     pub focus: HostlistFocus,
-    /// Selected row index inside the filtered `Auto Hostlist` list.
+    /// Selected row index inside the filtered left-column target list (`Auto Hostlist` or `Targeted`).
     pub auto_sel: usize,
     /// Selected row index inside the filtered `Blacklist` list.
     pub blacklist_sel: usize,
-    /// Case-insensitive substring filter applied across both lists (`/`).
+    /// Case-insensitive substring filter applied across visible lists (`/`).
     pub filter: String,
     /// Byte cursor inside [`Self::filter`] while editing.
     pub filter_cursor: usize,
@@ -53,7 +51,7 @@ pub struct HostlistTabState
 
 impl HostlistTabState
 {
-    /// Toggles focus between the `Auto Hostlist` and `Blacklist` columns.
+    /// Toggles focus between the left target column and `Blacklist` when both columns are active.
     pub fn toggle_focus(&mut self)
     {
         self.focus = match self.focus
@@ -69,10 +67,39 @@ impl HostlistTabState
         filter_domain_slice(&config.autohostlist_entries, &self.filter)
     }
 
+    /// Returns filtered `Scanned Only` targeted entries matching `self.filter`.
+    pub fn filtered_targeted<'a>(&self, config: &'a ConfigTabState) -> Vec<&'a TargetedDomainEntry>
+    {
+        let needle = self
+            .filter
+            .trim()
+            .to_ascii_lowercase();
+        config
+            .targeted_entries
+            .iter()
+            .filter(|entry| matches_filter_needle(&entry.domain, &needle))
+            .collect()
+    }
+
     /// Returns filtered Blacklist domain slices matching `self.filter`.
     pub fn filtered_blacklist<'a>(&self, config: &'a ConfigTabState) -> Vec<&'a str>
     {
         filter_domain_slice(&config.exclude_entries, &self.filter)
+    }
+
+    /// Returns visible left-column row count for the active `DomainManagerMode`.
+    fn left_len(&self, config: &ConfigTabState) -> usize
+    {
+        match config.domain_manager_mode
+        {
+            DomainManagerMode::AutoHostlist => self
+                .filtered_auto(config)
+                .len(),
+            DomainManagerMode::ScannedOnly => self
+                .filtered_targeted(config)
+                .len(),
+            DomainManagerMode::CatchAll => 0,
+        }
     }
 
     /// Returns the currently highlighted domain in the focused column, if any.
@@ -80,32 +107,33 @@ impl HostlistTabState
     {
         match self.focus
         {
-            HostlistFocus::AutoHostlist =>
+            HostlistFocus::AutoHostlist => match config.domain_manager_mode
             {
-                let items = self.filtered_auto(config);
-                items
+                DomainManagerMode::AutoHostlist => self
+                    .filtered_auto(config)
                     .get(self.auto_sel)
-                    .map(|s| (*s).to_owned())
-            }
-            HostlistFocus::Blacklist =>
-            {
-                let items = self.filtered_blacklist(config);
-                items
-                    .get(self.blacklist_sel)
-                    .map(|s| (*s).to_owned())
-            }
+                    .map(|s| (*s).to_owned()),
+                DomainManagerMode::ScannedOnly => self
+                    .filtered_targeted(config)
+                    .get(self.auto_sel)
+                    .map(|entry| {
+                        entry
+                            .domain
+                            .clone()
+                    }),
+                DomainManagerMode::CatchAll => None,
+            },
+            HostlistFocus::Blacklist => self
+                .filtered_blacklist(config)
+                .get(self.blacklist_sel)
+                .map(|s| (*s).to_owned()),
         }
     }
 
     /// Clamps both cursors cleanly within the current filtered list lengths.
     pub fn clamp_selection(&mut self, config: &ConfigTabState)
     {
-        self.auto_sel = step_selection(
-            self.auto_sel,
-            self.filtered_auto(config)
-                .len(),
-            0,
-        );
+        self.auto_sel = step_selection(self.auto_sel, self.left_len(config), 0);
         self.blacklist_sel = step_selection(
             self.blacklist_sel,
             self.filtered_blacklist(config)
@@ -117,21 +145,30 @@ impl HostlistTabState
     /// Moves the active column's cursor by signed `delta`, clamped at list bounds.
     pub fn move_selection(&mut self, config: &ConfigTabState, delta: isize)
     {
-        let (len, sel) = match self.focus
+        match self.focus
         {
-            HostlistFocus::AutoHostlist => (
-                self.filtered_auto(config)
-                    .len(),
-                &mut self.auto_sel,
-            ),
-            HostlistFocus::Blacklist => (
-                self.filtered_blacklist(config)
-                    .len(),
-                &mut self.blacklist_sel,
-            ),
-        };
-        *sel = step_selection(*sel, len, delta);
+            HostlistFocus::AutoHostlist =>
+            {
+                self.auto_sel = step_selection(self.auto_sel, self.left_len(config), delta);
+            }
+            HostlistFocus::Blacklist =>
+            {
+                let len = self
+                    .filtered_blacklist(config)
+                    .len();
+                self.blacklist_sel = step_selection(self.blacklist_sel, len, delta);
+            }
+        }
     }
+}
+
+/// Checks whether `item` matches a lowercased, trimmed filter needle cleanly.
+fn matches_filter_needle(item: &str, needle: &str) -> bool
+{
+    needle.is_empty()
+        || item
+            .to_ascii_lowercase()
+            .contains(needle)
 }
 
 /// Filters `entries` case-insensitively when `query` is non-empty.
@@ -140,19 +177,9 @@ fn filter_domain_slice<'a>(entries: &'a [String], query: &str) -> Vec<&'a str>
     let needle = query
         .trim()
         .to_ascii_lowercase();
-    if needle.is_empty()
-    {
-        return entries
-            .iter()
-            .map(String::as_str)
-            .collect();
-    }
     entries
         .iter()
-        .filter(|item| {
-            item.to_ascii_lowercase()
-                .contains(&needle)
-        })
+        .filter(|item| matches_filter_needle(item, &needle))
         .map(String::as_str)
         .collect()
 }
@@ -190,6 +217,99 @@ impl AppState
             TextInputOutcome::Ignored =>
             {}
         }
+    }
+
+    /// Handles `[a]` Add Domain according to active `DomainManagerMode`.
+    fn trigger_add_domain_prompt(&mut self)
+    {
+        match self
+            .config
+            .domain_manager_mode
+        {
+            DomainManagerMode::AutoHostlist =>
+            {
+                self.prompt_modal = Some(PromptModal::open(PromptKind::AddAutoHostlist));
+            }
+            DomainManagerMode::ScannedOnly =>
+            {
+                if self
+                    .config
+                    .profile_targets
+                    .is_empty()
+                {
+                    self.status_banner =
+                        "No [[profiles]] in nfqws2.toml yet; scan or load a config first.".to_owned();
+                }
+                else
+                {
+                    self.prompt_modal = Some(PromptModal::open_targeted(
+                        &self
+                            .config
+                            .profile_targets,
+                        None,
+                        false,
+                    ));
+                }
+            }
+            DomainManagerMode::CatchAll =>
+            {
+                self.status_banner = if self
+                    .config
+                    .parsed_profiles
+                    .is_empty()
+                {
+                    "No [[profiles]] in nfqws2.toml yet; scan or load a config first.".to_owned()
+                }
+                else
+                {
+                    "Catch-all applies to all non-blacklisted domains; press 'b' to blacklist.".to_owned()
+                };
+            }
+        }
+    }
+
+    /// Handles `[m]` / `[x]` entry transfers according to active `DomainManagerMode` and column focus.
+    fn trigger_move_entry_action(&mut self) -> AppAction
+    {
+        let Some(domain) = self
+            .hostlist
+            .selected_domain(&self.config)
+        else
+        {
+            self.status_banner = "No domain selected to move.".to_owned();
+            return AppAction::None;
+        };
+        if self
+            .hostlist
+            .focus
+            == HostlistFocus::Blacklist
+        {
+            match self
+                .config
+                .domain_manager_mode
+            {
+                DomainManagerMode::AutoHostlist => return AppAction::MoveHostlistEntry,
+                DomainManagerMode::ScannedOnly =>
+                {
+                    self.prompt_modal = Some(PromptModal::open_targeted(
+                        &self
+                            .config
+                            .profile_targets,
+                        Some(&domain),
+                        true,
+                    ));
+                    return AppAction::None;
+                }
+                DomainManagerMode::CatchAll =>
+                {
+                    self.status_banner =
+                        "Catch-all handles all non-blacklisted domains; press 'd' to remove from Blacklist."
+                            .to_owned();
+                    return AppAction::None;
+                }
+            }
+        }
+        AppAction::MoveHostlistEntry
     }
 
     /// Dispatches domain addition, removal, move, and reload shortcuts on Tab 6.
@@ -230,18 +350,7 @@ impl AppState
             .add_auto
             .contains(key)
         {
-            if self
-                .config
-                .autohostlist_paths
-                .is_empty()
-            {
-                self.status_banner =
-                    "Auto Hostlist is off (set Tab 1 Domain Scope to Auto Hostlist first).".to_owned();
-            }
-            else
-            {
-                self.prompt_modal = Some(PromptModal::open(PromptKind::AddAutoHostlist));
-            }
+            self.trigger_add_domain_prompt();
         }
         else if hl
             .add_blacklist
@@ -277,28 +386,7 @@ impl AppState
             .move_entry
             .contains(key)
         {
-            if self
-                .hostlist
-                .selected_domain(&self.config)
-                .is_some()
-            {
-                if self
-                    .hostlist
-                    .focus
-                    == HostlistFocus::Blacklist
-                    && self
-                        .config
-                        .autohostlist_paths
-                        .is_empty()
-                {
-                    self.status_banner =
-                        "Auto Hostlist is off (set Tab 1 Domain Scope to Auto Hostlist first).".to_owned();
-                }
-                else
-                {
-                    return AppAction::MoveHostlistEntry;
-                }
-            }
+            return self.trigger_move_entry_action();
         }
         else if hl
             .reload
@@ -330,8 +418,14 @@ impl AppState
                 .right
                 .contains(key)
         {
-            self.hostlist
-                .toggle_focus();
+            if self
+                .config
+                .domain_manager_mode
+                != DomainManagerMode::CatchAll
+            {
+                self.hostlist
+                    .toggle_focus();
+            }
         }
         else if let Some(delta) = nav.vertical_delta(key, 10)
         {
@@ -352,165 +446,10 @@ pub fn delete_selected_hostlist_offline(state: &mut AppState)
     let _ = delete_selected_hostlist_domain(state);
 }
 
-/// Offline wrapper moving the highlighted Tab 6 entry between Auto Hostlist and Blacklist without a daemon session.
+/// Offline wrapper moving the highlighted Tab 6 entry between lists without a daemon session.
 pub fn move_selected_hostlist_offline(state: &mut AppState)
 {
     let _ = move_selected_hostlist_entry(state);
-}
-
-/// Deletes the currently highlighted domain in Tab 6 and returns an optional daemon reload request.
-pub(crate) fn delete_selected_hostlist_domain(state: &mut AppState) -> Option<Request>
-{
-    let Some(domain) = state
-        .hostlist
-        .selected_domain(&state.config)
-    else
-    {
-        state.status_banner = "No domain selected to remove.".to_owned();
-        return None;
-    };
-    match state
-        .hostlist
-        .focus
-    {
-        HostlistFocus::AutoHostlist =>
-        {
-            if let Err(err) = mutate_autolist_paths(state, &domain, false)
-            {
-                state.status_banner = err;
-                return None;
-            }
-            state.status_banner = format!("Removed {domain} from Auto Hostlist");
-            Some(Request::ReloadLists)
-        }
-        HostlistFocus::Blacklist =>
-        {
-            let cfg_path = expand_tilde(
-                &state
-                    .finder
-                    .output_path,
-            );
-            match mutate_exclude_domains_toml(
-                &state
-                    .config
-                    .active_toml,
-                &domain,
-                false,
-                cfg_path.parent(),
-            )
-            .and_then(|updated| {
-                commit_updated_toml(state, updated, &format!("Removed {domain} from Blacklist"))
-            })
-            {
-                Ok(req) => Some(req),
-                Err(err) =>
-                {
-                    state.status_banner = err;
-                    None
-                }
-            }
-        }
-    }
-}
-
-/// Moves the selected Tab 6 entry between Auto Hostlist and Blacklist and returns a reload request.
-pub(crate) fn move_selected_hostlist_entry(state: &mut AppState) -> Option<Request>
-{
-    let domain = state
-        .hostlist
-        .selected_domain(&state.config)?;
-    let (add_exclude, label) = match state
-        .hostlist
-        .focus
-    {
-        HostlistFocus::AutoHostlist =>
-        {
-            if let Err(err) = mutate_autolist_paths(state, &domain, false)
-            {
-                state.status_banner = err;
-                return None;
-            }
-            (true, format!("Moved {domain} to Blacklist"))
-        }
-        HostlistFocus::Blacklist =>
-        {
-            if state
-                .config
-                .autohostlist_paths
-                .is_empty()
-            {
-                state.status_banner =
-                    "Auto Hostlist is off (set Tab 1 Domain Scope to Auto Hostlist first).".to_owned();
-                return None;
-            }
-            if let Err(err) = mutate_autolist_paths(state, &domain, true)
-            {
-                state.status_banner = err;
-                return None;
-            }
-            (false, format!("Moved {domain} to Auto Hostlist"))
-        }
-    };
-    let cfg_path = expand_tilde(
-        &state
-            .finder
-            .output_path,
-    );
-    match mutate_exclude_domains_toml(
-        &state
-            .config
-            .active_toml,
-        &domain,
-        add_exclude,
-        cfg_path.parent(),
-    )
-    .and_then(|updated| commit_updated_toml(state, updated, &label))
-    {
-        Ok(req) => Some(req),
-        Err(err) =>
-        {
-            state.status_banner = err;
-            None
-        }
-    }
-}
-
-/// Refreshes disk hostlists and returns [`Request::ReloadLists`] for forwarding to an attached daemon.
-pub(crate) fn reload_hostlist_entries(state: &mut AppState) -> Option<Request>
-{
-    state.refresh_autohostlist();
-    state.status_banner = "Reloaded Auto Hostlist & Blacklist".to_owned();
-    Some(Request::ReloadLists)
-}
-
-/// Adds or removes `domain` across every configured `autohostlist` file and refreshes UI state.
-fn mutate_autolist_paths(state: &mut AppState, domain: &str, add: bool) -> Result<(), String>
-{
-    if state
-        .config
-        .autohostlist_paths
-        .is_empty()
-    {
-        return Err("Auto Hostlist is off (set Tab 1 Domain Scope to Auto Hostlist first)".to_owned());
-    }
-    let mut changed = false;
-    for path in state
-        .config
-        .autohostlist_paths
-        .clone()
-    {
-        let prev = state
-            .config
-            .autohostlist_entries
-            .len();
-        let after = mutate_hostlist_file(&path, domain, add)?;
-        if add || after.len() < prev
-        {
-            changed = true;
-        }
-    }
-    state.refresh_autohostlist();
-    if changed { Ok(()) } else { Err(format!("{domain} not found in Auto Hostlist")) }
 }
 
 /// Updates selection or focus inside one Tab 6 column (`cols[0]` or `cols[1]`) on click/scroll.
@@ -538,8 +477,7 @@ fn apply_hostlist_col_mouse(
         {
             state
                 .hostlist
-                .filtered_auto(&state.config)
-                .len()
+                .left_len(&state.config)
         }
         else
         {
@@ -574,6 +512,18 @@ pub(crate) fn handle_hostlist_mouse(
 )
 {
     let cols = split_header_and_columns(body, 56, 44);
+    if state
+        .config
+        .domain_manager_mode
+        == DomainManagerMode::CatchAll
+    {
+        let full_cols = cols[0].union(cols[1]);
+        if full_cols.contains(pos)
+        {
+            apply_hostlist_col_mouse(state, pos, full_cols, HostlistFocus::Blacklist, is_left, scroll_dir);
+        }
+        return;
+    }
     if cols[0].contains(pos)
     {
         apply_hostlist_col_mouse(state, pos, cols[0], HostlistFocus::AutoHostlist, is_left, scroll_dir);

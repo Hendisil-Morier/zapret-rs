@@ -85,8 +85,9 @@ pub use speed_probe::{
 /// Public API re-exports for `strat_finder` domain strategies, scan config, and runner entry points.
 pub use strat::{
     CoveredProfile, DEFAULT_AUTOHOSTLIST_FILE, DEFAULT_CIRCULAR_MAX_STRATEGIES, DEFAULT_STRAT_QNUM,
-    DomainScope, DomainStrategies, InProcessWorkerHandle, InteractiveDefaults, InteractiveSelections,
-    IpFamily, PROBE_WRITE_OUT, ProbeBackend, ProbeOutcome, ProbeProtocol, ProbeRequest, ProgressEvent,
+    DomainManagerMode, DomainScope, DomainStrategies, InProcessWorkerHandle, InteractiveDefaults,
+    InteractiveSelections, IpFamily, PROBE_WRITE_OUT, ProbeBackend, ProbeOutcome, ProbeProtocol,
+    ProbeRequest, ProfileTargetInfo, ProgressEvent, TargetedDomainEntry,
 };
 /// Public API re-exports for `strat_finder` firewall backends and probe execution.
 pub use strat::{
@@ -103,16 +104,17 @@ pub use strat::{
 pub use strat::{
     active_firewall_backend, build_catalog, build_nft_cleanup_cmd, build_scan_base_config,
     classify_curl_output, collect_config_port_ranges, collect_config_ports, configured_autohostlist_paths,
-    default_output_config_path, domain_strategies_from_targets, expand_tilde, extract_exclude_domains,
-    extract_hostlist_domains, extract_strat_finder_args, format_resolve_arg, is_nft_perm_denied,
+    default_output_config_path, detect_domain_manager_mode, domain_strategies_from_targets, expand_tilde,
+    extract_exclude_domains, extract_hostlist_domains, extract_profile_targets, extract_strat_finder_args,
+    extract_targeted_domains, format_resolve_arg, is_nft_perm_denied,
 };
 /// Public API re-exports for `strat_finder` CLI actions, ranking, and privilege helpers.
 pub use strat::{
     is_spoof_redirect, merge_nfqws2_toml, mutate_exclude_domains_toml, mutate_hostlist_file,
-    normalize_domain, parse_clean_domain, prioritize_sticky, prompt_interactive_wizard, rank_matches,
-    read_hostlist_lines, render_nfqws2_toml, render_nfqws2_toml_scoped, run_scan, run_strat_finder,
-    run_strat_finder_cli, select_circular_cover, select_minimal_cover, sudo_needs_password,
-    write_config_nofollow,
+    mutate_profile_domains_toml, normalize_domain, parse_clean_domain, prioritize_sticky,
+    prompt_interactive_wizard, rank_matches, read_hostlist_lines, render_nfqws2_toml,
+    render_nfqws2_toml_scoped, run_scan, run_strat_finder, run_strat_finder_cli, select_circular_cover,
+    select_minimal_cover, sudo_needs_password, write_config_nofollow,
 };
 /// Public API re-exports for the `zapret-rs web` HTTP/SSE remote dashboard.
 pub use web::{

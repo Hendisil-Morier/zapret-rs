@@ -392,7 +392,7 @@ fn push_management_tab_keybinds(lines: &mut Vec<Line<'static>>, state: &AppState
                     .joined_label(),
             );
             let row2 = format!(
-                "[{}] Move Selected (Auto <-> Blacklist)  [{}] Add Auto  [{}] Add Blacklist  [{}] Filter  [{}] Reload",
+                "[{}] Move Selected (Target <-> Blacklist)  [{}] Add Domain  [{}] Add Blacklist  [{}] Filter  [{}] Reload",
                 hl.move_entry
                     .joined_label(),
                 hl.add_auto
@@ -404,7 +404,7 @@ fn push_management_tab_keybinds(lines: &mut Vec<Line<'static>>, state: &AppState
                 hl.reload
                     .primary_label(),
             );
-            push_help_section(lines, "Auto Hostlist & Blacklist", true, &[row1, row2], t);
+            push_help_section(lines, "Domain Manager", true, &[row1, row2], t);
         }
         ActiveTab::Settings =>
         {

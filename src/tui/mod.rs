@@ -28,7 +28,9 @@ pub mod hints_context;
 pub mod hints_state;
 /// Edge-aware floating contextual hint overlay renderer and synchronized mouse chip clicks.
 pub(crate) mod hints_ui;
-/// Tab 6 interactive Auto Hostlist and Blacklist selection, deletion, and transfer handlers.
+/// Side-effectful Tab 6 Domain Manager mutations, exclude transfers, and daemon reloads.
+pub(crate) mod hostlist_ops;
+/// Tab 6 interactive Domain Manager selection, filtering, and keyboard/mouse navigation.
 pub mod hostlist_tab;
 /// Live packet inspector record decoding, state, and verdict filter model.
 pub mod inspect;

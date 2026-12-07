@@ -124,9 +124,16 @@
           </div>
 
           <div class="plate section-plate">
-            <h2>Profile Inline Domains</h2>
-            <p class="muted">Domains listed directly inside active TOML profiles.</p>
-            <div id="inline-domains-chips" class="profile-chips"></div>
+            <h2>Targeted Profile Domains</h2>
+            <p id="targeted-mode-note" class="muted">Domains listed directly inside active TOML profiles (`hostlist_domains`).</p>
+            <form id="targeted-add-form" class="scan-form hidden">
+              <div class="inline-form">
+                <input id="targeted-add-input" class="input" type="text" placeholder="discord.com" required>
+                <button class="btn btn-secondary" type="submit">Add to Profiles</button>
+              </div>
+              <div id="targeted-profile-checks" class="proto-checks"></div>
+            </form>
+            <div id="inline-domains-chips" class="domain-list"></div>
           </div>
         </section>
 

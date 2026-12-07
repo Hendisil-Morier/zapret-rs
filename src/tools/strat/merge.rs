@@ -185,7 +185,7 @@ fn has_non_auto_lists(prof: &toml::Table) -> bool
 }
 
 /// Returns `true` if `prof` references external/auto list or ipset sources besides inline domains.
-fn has_other_lists(prof: &toml::Table) -> bool
+pub(crate) fn has_other_lists(prof: &toml::Table) -> bool
 {
     has_non_auto_lists(prof) || prof.contains_key("hostlist_auto")
 }
@@ -303,24 +303,9 @@ pub fn merge_nfqws2_toml(existing_toml: &str, new_toml: &str) -> Result<String, 
     // Union any new `lua_init` script paths required by newly scanned strategies.
     let new_lua = read_str_array(&incoming, "lua_init");
     if !new_lua.is_empty()
+        && let Some(a) = crate::tools::strat::exclude::ensure_toml_string_array(&mut base, "lua_init")
     {
-        let arr = match base.entry("lua_init")
-        {
-            toml::map::Entry::Occupied(e) => match e.into_mut()
-            {
-                toml::Value::Array(a) => Some(a),
-                _ => None,
-            },
-            toml::map::Entry::Vacant(v) => match v.insert(toml::Value::Array(Vec::new()))
-            {
-                toml::Value::Array(a) => Some(a),
-                _ => None,
-            },
-        };
-        if let Some(a) = arr
-        {
-            merge_unique_strings(a, &new_lua);
-        }
+        merge_unique_strings(a, &new_lua);
     }
 
     let mut merged_profiles: Vec<toml::Table> = base

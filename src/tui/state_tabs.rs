@@ -8,9 +8,10 @@ use crossterm::event::KeyEvent;
 
 /// Validated `AppConfig` parser used to locate configured `hostlist_auto` paths.
 use crate::config::AppConfig;
-/// `~/` path expansion and shared blacklist/autohostlist helpers.
+/// `~/` path expansion and shared blacklist, autohostlist, and profile-domain helpers.
 use crate::tools::{
-    configured_autohostlist_paths, expand_tilde, extract_exclude_domains, extract_hostlist_domains,
+    DomainManagerMode, configured_autohostlist_paths, detect_domain_manager_mode, expand_tilde,
+    extract_exclude_domains, extract_hostlist_domains, extract_profile_targets, extract_targeted_domains,
     read_hostlist_lines,
 };
 
@@ -249,6 +250,19 @@ impl AppState
                 .config
                 .exclude_entries,
         );
+        let prev_mode = self
+            .config
+            .domain_manager_mode;
+        let prev_targeted = std::mem::take(
+            &mut self
+                .config
+                .targeted_entries,
+        );
+        self.config
+            .profile_targets
+            .clear();
+        self.config
+            .domain_manager_mode = DomainManagerMode::CatchAll;
         let cfg_path = expand_tilde(
             &self
                 .finder
@@ -283,6 +297,20 @@ impl AppState
                 .collect();
             self.config
                 .exclude_entries = extract_exclude_domains(&cfg);
+            self.config
+                .domain_manager_mode = detect_domain_manager_mode(&cfg);
+            self.config
+                .targeted_entries = extract_targeted_domains(&cfg);
+            self.config
+                .profile_targets = extract_profile_targets(&cfg);
+        }
+        if self
+            .config
+            .domain_manager_mode
+            == DomainManagerMode::CatchAll
+        {
+            self.hostlist
+                .focus = crate::tui::hostlist_tab::HostlistFocus::Blacklist;
         }
         self.hostlist
             .clamp_selection(&self.config);
@@ -298,6 +326,14 @@ impl AppState
                 != self
                     .config
                     .exclude_entries
+            || prev_mode
+                != self
+                    .config
+                    .domain_manager_mode
+            || prev_targeted
+                != self
+                    .config
+                    .targeted_entries
     }
 
     /// Handles start, cancel, navigation, and clear keys on Tab 4 (Speed Test).

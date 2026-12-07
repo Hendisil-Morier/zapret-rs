@@ -1,4 +1,4 @@
-//! Pure `ratatui` widget rendering for Tab 6 (interactive Auto Hostlist and Blacklist manager).
+//! Pure `ratatui` widget rendering for Tab 6 (mode-aware Domain Manager and Blacklist panel).
 
 /// `ratatui` frame, layout rectangle, styling, text, and list primitives.
 use ratatui::{
@@ -9,38 +9,46 @@ use ratatui::{
     widgets::{List, ListItem, Paragraph, Wrap},
 };
 
+/// Active Tab 6 domain-management mode derived from `nfqws2.toml`.
+use crate::tools::DomainManagerMode;
 /// Tab 6 column focus variant.
 use crate::tui::hostlist_tab::HostlistFocus;
 /// Top-level TUI application state read while rendering Tab 6.
 use crate::tui::state::AppState;
-/// Shared bordered panel, banner splitter, and inline cursor banner helpers.
+/// Shared bordered panel and inline cursor banner helpers.
 use crate::tui::theme::{format_inline_cursor_line, panel_block, split_banner_and_two_columns};
 /// Shared visible-window slice helper aligned with mouse hit-testing.
 use crate::tui::types::visible_window;
+
+/// Borrowed row item rendered inside one Tab 6 domain column (`domain` + optional badge tag).
+type DomainRow<'a> = (&'a str, Option<String>);
 
 /// Display parameters for rendering one selectable domain column inside Tab 6.
 struct DomainColumnView<'a>
 {
     /// Target sub-area inside the Tab 6 column split.
     area: Rect,
-    /// Formatted header title including domain count and source file badge.
+    /// Formatted header title including domain count and source badge.
     title: &'a str,
-    /// Filtered domain items displayed inside the column.
-    items: &'a [&'a str],
+    /// Filtered domain items paired with optional inline profile badges.
+    items: &'a [DomainRow<'a>],
     /// Currently highlighted item index within `items`.
     selected: usize,
     /// Whether this column holds keyboard focus on Tab 6.
     focused: bool,
     /// Placeholder message shown when `items` is empty.
     empty_msg: &'a str,
-    /// Title highlight color matching Auto Hostlist or Blacklist status.
+    /// Title highlight color matching active target list or Blacklist status.
     accent: Color,
 }
 
 /// Builds the top search/status strip line for Tab 6 (keybinds live in `[?] Keys`).
-fn build_hostlist_header(state: &AppState, auto_count: usize, black_count: usize) -> Line<'_>
+fn build_hostlist_header(state: &AppState, left_count: usize, black_count: usize) -> Line<'_>
 {
     let t = &state.theme;
+    let mode = state
+        .config
+        .domain_manager_mode;
     if state
         .hostlist
         .filter_editing
@@ -62,6 +70,14 @@ fn build_hostlist_header(state: &AppState, auto_count: usize, black_count: usize
         .filter
         .is_empty()
     {
+        let counts = if mode == DomainManagerMode::CatchAll
+        {
+            format!("Blacklist: {black_count}")
+        }
+        else
+        {
+            format!("{}: {left_count}  Blacklist: {black_count}", mode.label())
+        };
         return Line::from(vec![
             Span::styled(
                 format!(
@@ -74,59 +90,182 @@ fn build_hostlist_header(state: &AppState, auto_count: usize, black_count: usize
                     .fg(t.warn_bright)
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled(
-                format!("Auto: {auto_count}  Blacklist: {black_count}"),
-                Style::default().fg(t.info),
-            ),
+            Span::styled(counts, Style::default().fg(t.info)),
         ]);
     }
-    let focus_label = if state
-        .hostlist
-        .focus
-        == HostlistFocus::AutoHostlist
+    if mode == DomainManagerMode::CatchAll
     {
-        "Auto Hostlist"
+        let note = if state
+            .config
+            .parsed_profiles
+            .is_empty()
+        {
+            "No [[profiles]] loaded yet"
+        }
+        else
+        {
+            "All non-blacklisted domains are intercepted"
+        };
+        return Line::from(vec![
+            Span::styled(format!(" Catch-All   Blacklist: {black_count}   "), Style::default().fg(t.info)),
+            Span::styled(format!("({note})"), Style::default().fg(t.muted)),
+        ]);
     }
-    else
+    let focus_label = match (
+        state
+            .hostlist
+            .focus,
+        mode,
+    )
     {
-        "Blacklist"
+        (HostlistFocus::AutoHostlist, DomainManagerMode::AutoHostlist) => "Auto Hostlist",
+        (HostlistFocus::AutoHostlist, DomainManagerMode::ScannedOnly) => "Targeted Domains",
+        _ => "Blacklist",
     };
+    let left_label = if mode == DomainManagerMode::AutoHostlist { "Auto Hostlist" } else { "Targeted" };
     Line::from(vec![
         Span::styled(
-            format!(" Auto Hostlist: {auto_count}   Blacklist: {black_count}   Focus: {focus_label}"),
+            format!(" {left_label}: {left_count}   Blacklist: {black_count}   Focus: {focus_label}"),
             Style::default().fg(t.info),
         ),
         Span::styled("   (Filter: none)", Style::default().fg(t.muted)),
     ])
 }
 
-/// Renders Tab 6: top status/filter strip plus selectable Auto Hostlist and Blacklist columns.
-pub(crate) fn draw_hostlist_tab(frame: &mut Frame, area: Rect, state: &AppState)
+/// Renders the left-hand `Auto Hostlist` or `Targeted Domains` column when not in Catch-All mode.
+fn draw_left_target_column(frame: &mut Frame, area: Rect, state: &AppState) -> usize
 {
     let t = &state.theme;
-    let (banner_rect, cols) = split_banner_and_two_columns(area, 56, 44);
-
-    let auto_items = state
-        .hostlist
-        .filtered_auto(&state.config);
-    let black_items = state
-        .hostlist
-        .filtered_blacklist(&state.config);
-    let auto_on = !state
+    let mode = state
         .config
-        .autohostlist_paths
-        .is_empty();
+        .domain_manager_mode;
+    let add_lbl = state
+        .keybinds
+        .hostlist
+        .add_auto
+        .primary_label();
 
-    let header_line = build_hostlist_header(state, auto_items.len(), black_items.len());
-    let bar = Paragraph::new(header_line).block(panel_block(
-        if auto_on
+    let (title, rows, empty_msg): (String, Vec<DomainRow<'_>>, String) = if mode
+        == DomainManagerMode::AutoHostlist
+    {
+        let items = state
+            .hostlist
+            .filtered_auto(&state.config);
+        let name = state
+            .config
+            .autohostlist_paths
+            .first()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .unwrap_or("autohostlist.txt");
+        let rows: Vec<DomainRow<'_>> = items
+            .into_iter()
+            .map(|d| (d, None))
+            .collect();
+        let empty = if state
+            .config
+            .autohostlist_entries
+            .is_empty()
         {
-            " Auto Hostlist & Blacklist Manager "
+            format!("No learned domains yet - press '{add_lbl}' to add or wait for live failures")
         }
         else
         {
-            " Auto Hostlist (off) & Blacklist Manager "
+            "No Auto Hostlist entries match filter".to_owned()
+        };
+        (format!(" Auto Hostlist ({}) [{name}] ", rows.len()), rows, empty)
+    }
+    else
+    {
+        let items = state
+            .hostlist
+            .filtered_targeted(&state.config);
+        let rows: Vec<DomainRow<'_>> = items
+            .into_iter()
+            .map(|entry| {
+                (
+                    entry
+                        .domain
+                        .as_str(),
+                    Some(entry.profile_badge()),
+                )
+            })
+            .collect();
+        let empty = if state
+            .config
+            .targeted_entries
+            .is_empty()
+        {
+            format!("No targeted domains configured - press '{add_lbl}' to add")
+        }
+        else
+        {
+            "No Targeted entries match filter".to_owned()
+        };
+        (format!(" Targeted Domains ({}) [hostlist_domains] ", rows.len()), rows, empty)
+    };
+
+    let count = rows.len();
+    draw_domain_column(
+        frame,
+        &DomainColumnView {
+            area,
+            title: &title,
+            items: &rows,
+            selected: state
+                .hostlist
+                .auto_sel,
+            focused: state
+                .hostlist
+                .focus
+                == HostlistFocus::AutoHostlist,
+            empty_msg: &empty_msg,
+            accent: t.ok_bright,
         },
+        state,
+    );
+    count
+}
+
+/// Renders Tab 6: top mode/filter strip plus mode-adaptive target and Blacklist columns.
+pub(crate) fn draw_hostlist_tab(frame: &mut Frame, area: Rect, state: &AppState)
+{
+    let t = &state.theme;
+    let mode = state
+        .config
+        .domain_manager_mode;
+    let (banner_rect, cols) = split_banner_and_two_columns(area, 56, 44);
+    let black_items: Vec<DomainRow<'_>> = state
+        .hostlist
+        .filtered_blacklist(&state.config)
+        .into_iter()
+        .map(|d| (d, None))
+        .collect();
+
+    let (left_count, black_area) = if mode == DomainManagerMode::CatchAll
+    {
+        (0, cols[0].union(cols[1]))
+    }
+    else
+    {
+        (draw_left_target_column(frame, cols[0], state), cols[1])
+    };
+
+    let panel_title = if mode == DomainManagerMode::CatchAll
+        && state
+            .config
+            .parsed_profiles
+            .is_empty()
+    {
+        " Domain Manager [No Config] ".to_owned()
+    }
+    else
+    {
+        format!(" Domain Manager [{}] ", mode.label())
+    };
+    let header_line = build_hostlist_header(state, left_count, black_items.len());
+    let bar = Paragraph::new(header_line).block(panel_block(
+        &panel_title,
         if state
             .hostlist
             .filter_editing
@@ -141,90 +280,49 @@ pub(crate) fn draw_hostlist_tab(frame: &mut Frame, area: Rect, state: &AppState)
     ));
     frame.render_widget(bar, banner_rect);
 
-    let auto_title = if auto_on
-    {
-        let name = state
-            .config
-            .autohostlist_paths
-            .first()
-            .and_then(|p| p.file_name())
-            .and_then(|n| n.to_str())
-            .unwrap_or("autohostlist.txt");
-        format!(" Auto Hostlist ({}) [{name}] ", auto_items.len())
-    }
-    else
-    {
-        format!(" Auto Hostlist ({}, off) ", auto_items.len())
-    };
-    let auto_empty = if !auto_on
-    {
-        "Auto Hostlist is off (set Tab 1 Domain Scope to Auto Hostlist)".to_owned()
-    }
-    else if state
-        .config
-        .autohostlist_entries
-        .is_empty()
-    {
-        format!(
-            "No learned domains yet — press '{}' to add or wait for live failures",
-            state
-                .keybinds
-                .hostlist
-                .add_auto
-                .primary_label()
-        )
-    }
-    else
-    {
-        "No Auto Hostlist entries match filter".to_owned()
-    };
-    draw_domain_column(
-        frame,
-        &DomainColumnView {
-            area: cols[0],
-            title: &auto_title,
-            items: &auto_items,
-            selected: state
-                .hostlist
-                .auto_sel,
-            focused: state
-                .hostlist
-                .focus
-                == HostlistFocus::AutoHostlist,
-            empty_msg: &auto_empty,
-            accent: t.ok_bright,
-        },
-        state,
-    );
-
     let black_empty = if state
         .config
         .exclude_entries
         .is_empty()
     {
-        format!(
-            "No excluded domains - press '{}' to blacklist or '{}' on Auto Hostlist",
-            state
-                .keybinds
-                .hostlist
-                .add_blacklist
-                .primary_label(),
-            state
-                .keybinds
-                .hostlist
-                .move_entry
-                .joined_label()
-        )
+        let blk_lbl = state
+            .keybinds
+            .hostlist
+            .add_blacklist
+            .primary_label();
+        if mode == DomainManagerMode::CatchAll
+        {
+            format!("No excluded domains - press '{blk_lbl}' to blacklist domains from Catch-All")
+        }
+        else
+        {
+            format!(
+                "No excluded domains - press '{blk_lbl}' to blacklist or '{}' from left pane",
+                state
+                    .keybinds
+                    .hostlist
+                    .move_entry
+                    .joined_label()
+            )
+        }
     }
     else
     {
         "No Blacklist entries match filter".to_owned()
     };
+    let black_title = if mode == DomainManagerMode::CatchAll
+    {
+        format!(" Blacklist ({}) [hostlist_exclude] ", black_items.len())
+    }
+    else
+    {
+        format!(" Blacklist ({}) ", black_items.len())
+    };
     draw_domain_column(
         frame,
         &DomainColumnView {
-            area: cols[1],
-            title: &format!(" Blacklist ({}) ", black_items.len()),
+            area: black_area,
+            title: &black_title,
             items: &black_items,
             selected: state
                 .hostlist
@@ -273,7 +371,7 @@ fn draw_domain_column(frame: &mut Frame, view: &DomainColumnView<'_>, state: &Ap
     );
     let rows: Vec<ListItem> = (start..end)
         .map(|idx| {
-            let domain = view.items[idx];
+            let (domain, ref badge) = view.items[idx];
             let is_sel = idx == view.selected;
             let prefix = if is_sel && view.focused
             {
@@ -287,24 +385,34 @@ fn draw_domain_column(frame: &mut Frame, view: &DomainColumnView<'_>, state: &Ap
             {
                 "  "
             };
-            let style = if is_sel && view.focused
+            let (base_style, badge_style) = if is_sel && view.focused
             {
-                Style::default()
+                let active = Style::default()
                     .fg(Color::Black)
                     .bg(t.accent_bright)
-                    .add_modifier(Modifier::BOLD)
+                    .add_modifier(Modifier::BOLD);
+                (active, active)
             }
             else if is_sel
             {
-                Style::default()
-                    .fg(view.accent)
-                    .add_modifier(Modifier::BOLD)
+                (
+                    Style::default()
+                        .fg(view.accent)
+                        .add_modifier(Modifier::BOLD),
+                    Style::default().fg(t.muted),
+                )
             }
             else
             {
-                Style::default().fg(t.text)
+                (Style::default().fg(t.text), Style::default().fg(t.muted))
             };
-            ListItem::new(Line::from(Span::styled(format!("{prefix}{domain}"), style)))
+            let mut spans = vec![Span::styled(format!("{prefix}{domain}"), base_style)];
+            if let Some(tag) = badge
+                && !tag.is_empty()
+            {
+                spans.push(Span::styled(format!("  [{tag}]"), badge_style));
+            }
+            ListItem::new(Line::from(spans))
         })
         .collect();
     let list = List::new(rows).block(panel_block(view.title, border, view.accent));

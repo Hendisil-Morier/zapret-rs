@@ -10,7 +10,8 @@ use crate::control::Request;
 /// Symlink-safe TOML/hostlist writers, Web UI server primitives, and domain cleaners.
 use crate::tools::{
     DEFAULT_WEB_BIND, WebAuth, WebConfig, WebServerHandle, expand_tilde, mutate_exclude_domains_toml,
-    mutate_hostlist_file, parse_clean_domain, start_web_server, write_config_nofollow,
+    mutate_hostlist_file, mutate_profile_domains_toml, parse_clean_domain, start_web_server,
+    write_config_nofollow,
 };
 /// Re-exported clipboard / OSC 52 writer used by Web UI passcode actions and tests.
 pub use crate::tui::clipboard::copy_to_clipboard;
@@ -312,18 +313,75 @@ fn submit_launch_web_ui(
     Ok(())
 }
 
-/// Executes the confirmed Tab 3 domain list or Web UI modal action and returns any reload request.
+/// Resolves the current active `nfqws2.toml` string from memory or falls back to `cfg_path` on disk.
+pub(crate) fn resolve_source_toml(state: &AppState, cfg_path: &std::path::Path) -> String
+{
+    if !state
+        .config
+        .active_toml
+        .trim()
+        .is_empty()
+    {
+        state
+            .config
+            .active_toml
+            .clone()
+    }
+    else
+    {
+        std::fs::read_to_string(cfg_path).unwrap_or_default()
+    }
+}
+
+/// Applies targeted profile addition (and optional Blacklist removal) for [`PromptKind::AddTargetedDomain`].
+fn submit_add_targeted_domain(
+    state: &mut AppState,
+    raw_input: &str,
+    profile_indices: &[usize],
+    remove_from_blacklist: bool,
+) -> Result<Option<Request>, String>
+{
+    let cfg_path = expand_tilde(
+        &state
+            .finder
+            .output_path,
+    );
+    let source_toml = resolve_source_toml(state, &cfg_path);
+    let mut updated =
+        mutate_profile_domains_toml(&source_toml, raw_input, profile_indices, true, cfg_path.parent())?;
+    let clean = parse_clean_domain(raw_input).unwrap_or_else(|| raw_input.to_owned());
+    let banner = if remove_from_blacklist
+    {
+        updated = mutate_exclude_domains_toml(&updated, &clean, false, cfg_path.parent())?;
+        format!("Moved {clean} to Target Profiles")
+    }
+    else
+    {
+        format!("Added {clean} to {} profile(s)", profile_indices.len())
+    };
+    commit_updated_toml(state, updated, &banner).map(Some)
+}
+
+/// Executes the confirmed Tab 3/6 domain list or Web UI modal action and returns any reload request.
 pub(crate) fn submit_prompt_modal(state: &mut AppState, web_ui: &mut Option<ActiveWebUi>) -> Option<Request>
 {
-    let (kind, raw_input) = state
+    let (kind, raw_input, target_indices, remove_from_blacklist) = state
         .prompt_modal
         .as_ref()
         .map(|m| {
+            let indices: Vec<usize> = m
+                .target_profiles
+                .iter()
+                .filter(|(_, _, on)| *on)
+                .map(|(idx, _, _)| *idx)
+                .collect();
             (
                 m.kind,
                 m.input
                     .trim()
                     .to_owned(),
+                indices,
+                m.remove_from_blacklist,
             )
         })?;
 
@@ -336,21 +394,7 @@ pub(crate) fn submit_prompt_modal(state: &mut AppState, web_ui: &mut Option<Acti
                     .finder
                     .output_path,
             );
-            let source_toml = if !state
-                .config
-                .active_toml
-                .trim()
-                .is_empty()
-            {
-                state
-                    .config
-                    .active_toml
-                    .clone()
-            }
-            else
-            {
-                std::fs::read_to_string(&cfg_path).unwrap_or_default()
-            };
+            let source_toml = resolve_source_toml(state, &cfg_path);
             mutate_exclude_domains_toml(&source_toml, &raw_input, true, cfg_path.parent()).and_then(
                 |updated| {
                     let clean = parse_clean_domain(&raw_input).unwrap_or_else(|| raw_input.clone());
@@ -359,6 +403,10 @@ pub(crate) fn submit_prompt_modal(state: &mut AppState, web_ui: &mut Option<Acti
             )
         }
         PromptKind::AddAutoHostlist => submit_add_autohostlist(state, &raw_input),
+        PromptKind::AddTargetedDomain =>
+        {
+            submit_add_targeted_domain(state, &raw_input, &target_indices, remove_from_blacklist)
+        }
         PromptKind::LaunchWebUi => submit_launch_web_ui(state, web_ui, &raw_input).map(|()| None),
     };
 
