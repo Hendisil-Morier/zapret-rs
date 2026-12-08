@@ -154,6 +154,10 @@ body = "Domains automatically learned by nfqws2 failure detection or added manua
 title = "Blacklist (Excluded Domains)"
 body = "Domains skipped by DPI desync profiles so direct traffic passes untouched. Add with {key:hostlist.add_blacklist}, delete with {key:hostlist.delete}, or restore to Auto Hostlist with {key:hostlist.move_entry}."
 
+[hostlist.unconfigured]
+title = "No Active Config"
+body = "Domain management requires at least one [[profiles]] entry in nfqws2.toml. Run Strategy Finder on Tab 1 or create or load a config on Tab 3 first."
+
 # ---------------------------------------------------------------------------
 # Tab 7: Settings (config.toml)
 # ---------------------------------------------------------------------------

@@ -8,6 +8,8 @@ use crossterm::event::{KeyCode, KeyEvent};
 /// Bounding layout rectangles aligned with tab panel renderers.
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 
+/// Domain manager mode selector determining whether Tab 6 hints show the onboarding panel.
+use crate::tools::DomainManagerMode;
 /// Contextual hint catalog identifier enum and ordered variant slice.
 use crate::tui::hints::HintId;
 /// Tab 6 Auto Hostlist versus Blacklist focus selector.
@@ -152,11 +154,17 @@ pub(crate) fn resolve_hint_context(state: &AppState, body: Rect) -> Option<(Hint
             let (_, cols) = split_banner_and_two_columns(body, 56, 44);
             Some(
                 match state
-                    .hostlist
-                    .focus
+                    .config
+                    .domain_manager_mode
                 {
-                    HostlistFocus::AutoHostlist => (HintId::HostlistAuto, cols[0]),
-                    HostlistFocus::Blacklist => (HintId::HostlistBlacklist, cols[1]),
+                    DomainManagerMode::Unconfigured => (HintId::HostlistUnconfigured, cols[0].union(cols[1])),
+                    _ => match state
+                        .hostlist
+                        .focus
+                    {
+                        HostlistFocus::AutoHostlist => (HintId::HostlistAuto, cols[0]),
+                        HostlistFocus::Blacklist => (HintId::HostlistBlacklist, cols[1]),
+                    },
                 },
             )
         }

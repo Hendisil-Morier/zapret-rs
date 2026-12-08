@@ -27,6 +27,7 @@ fn detects_domain_manager_mode_across_auto_scanned_catch_all_and_mixed()
         AppConfig::from_toml_str("[[profiles]]\nname = \"all\"\nfilter_l7 = [\"tls\"]\n", None)
             .expect("catchall cfg");
     assert_eq!(detect_domain_manager_mode(&catchall_cfg), DomainManagerMode::CatchAll);
+    assert_eq!(detect_domain_manager_mode(&AppConfig::default()), DomainManagerMode::Unconfigured);
 }
 
 #[test]

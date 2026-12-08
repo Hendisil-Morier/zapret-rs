@@ -268,3 +268,41 @@ fn tab6_catch_all_mode_renders_full_width_blacklist_and_locks_focus()
         0
     );
 }
+
+#[test]
+fn tab6_unconfigured_mode_shows_onboarding_and_blocks_domain_prompts()
+{
+    let mut state = AppState::new(None, None, false);
+    state.set_active_toml(String::new());
+    state.handle_key(key(KeyCode::Char('6')));
+
+    let area = Rect::new(0, 0, 100, 28);
+    let mut term = Terminal::new(TestBackend::new(area.width, area.height)).expect("term");
+    term.draw(|f| draw_app(f, &state))
+        .expect("draw unconfigured");
+    let screen: String = term
+        .backend()
+        .buffer()
+        .content()
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(screen.contains("Domain Manager [No Config]"));
+    assert!(screen.contains("No Active Config"));
+    assert!(!screen.contains("press 'b' to blacklist domains from Catch-All"));
+
+    for ch in ['a', 'b', 'd', 'm', 'x']
+    {
+        assert_eq!(state.handle_key(key(KeyCode::Char(ch))), AppAction::None);
+        assert!(
+            state
+                .prompt_modal
+                .is_none()
+        );
+        assert!(
+            state
+                .status_banner
+                .contains("No [[profiles]] in nfqws2.toml yet")
+        );
+    }
+}

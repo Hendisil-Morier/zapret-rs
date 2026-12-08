@@ -7,8 +7,10 @@ use ratatui::layout::{Position, Rect};
 
 /// Mode enum and targeted `hostlist_domains` entry descriptors rendered in Tab 6.
 use crate::tools::{DomainManagerMode, TargetedDomainEntry};
-/// Offline test wrappers delegating to `hostlist_ops`.
-use crate::tui::hostlist_ops::{delete_selected_hostlist_domain, move_selected_hostlist_entry};
+/// Offline test wrappers delegating to `hostlist_ops` and shared unconfigured status copy.
+use crate::tui::hostlist_ops::{
+    UNCONFIGURED_DOMAINS_MSG, delete_selected_hostlist_domain, move_selected_hostlist_entry,
+};
 /// Shared mouse two-column splitter and windowed row click mapper.
 use crate::tui::mouse::{click_windowed_row, split_header_and_columns};
 /// Centered prompt modals used when adding targeted, autohostlist, or blacklist domains.
@@ -98,13 +100,17 @@ impl HostlistTabState
             DomainManagerMode::ScannedOnly => self
                 .filtered_targeted(config)
                 .len(),
-            DomainManagerMode::CatchAll => 0,
+            DomainManagerMode::CatchAll | DomainManagerMode::Unconfigured => 0,
         }
     }
 
     /// Returns the currently highlighted domain in the focused column, if any.
     pub fn selected_domain(&self, config: &ConfigTabState) -> Option<String>
     {
+        if config.domain_manager_mode == DomainManagerMode::Unconfigured
+        {
+            return None;
+        }
         match self.focus
         {
             HostlistFocus::AutoHostlist => match config.domain_manager_mode
@@ -121,7 +127,7 @@ impl HostlistTabState
                             .domain
                             .clone()
                     }),
-                DomainManagerMode::CatchAll => None,
+                DomainManagerMode::CatchAll | DomainManagerMode::Unconfigured => None,
             },
             HostlistFocus::Blacklist => self
                 .filtered_blacklist(config)
@@ -253,17 +259,12 @@ impl AppState
             }
             DomainManagerMode::CatchAll =>
             {
-                self.status_banner = if self
-                    .config
-                    .parsed_profiles
-                    .is_empty()
-                {
-                    "No [[profiles]] in nfqws2.toml yet; scan or load a config first.".to_owned()
-                }
-                else
-                {
-                    "Catch-all applies to all non-blacklisted domains; press 'b' to blacklist.".to_owned()
-                };
+                self.status_banner =
+                    "Catch-all applies to all non-blacklisted domains; press 'b' to blacklist.".to_owned();
+            }
+            DomainManagerMode::Unconfigured =>
+            {
+                self.status_banner = UNCONFIGURED_DOMAINS_MSG.to_owned();
             }
         }
     }
@@ -271,6 +272,14 @@ impl AppState
     /// Handles `[m]` / `[x]` entry transfers according to active `DomainManagerMode` and column focus.
     fn trigger_move_entry_action(&mut self) -> AppAction
     {
+        if self
+            .config
+            .domain_manager_mode
+            == DomainManagerMode::Unconfigured
+        {
+            self.status_banner = UNCONFIGURED_DOMAINS_MSG.to_owned();
+            return AppAction::None;
+        }
         let Some(domain) = self
             .hostlist
             .selected_domain(&self.config)
@@ -305,6 +314,11 @@ impl AppState
                     self.status_banner =
                         "Catch-all handles all non-blacklisted domains; press 'd' to remove from Blacklist."
                             .to_owned();
+                    return AppAction::None;
+                }
+                DomainManagerMode::Unconfigured =>
+                {
+                    self.status_banner = UNCONFIGURED_DOMAINS_MSG.to_owned();
                     return AppAction::None;
                 }
             }
@@ -358,11 +372,10 @@ impl AppState
         {
             if self
                 .config
-                .parsed_profiles
-                .is_empty()
+                .domain_manager_mode
+                == DomainManagerMode::Unconfigured
             {
-                self.status_banner =
-                    "No [[profiles]] in nfqws2.toml yet; scan or load a config first.".to_owned();
+                self.status_banner = UNCONFIGURED_DOMAINS_MSG.to_owned();
             }
             else
             {
@@ -374,13 +387,23 @@ impl AppState
             .contains(key)
         {
             if self
+                .config
+                .domain_manager_mode
+                == DomainManagerMode::Unconfigured
+            {
+                self.status_banner = UNCONFIGURED_DOMAINS_MSG.to_owned();
+            }
+            else if self
                 .hostlist
                 .selected_domain(&self.config)
                 .is_some()
             {
                 return AppAction::DeleteSelectedDomain;
             }
-            self.status_banner = "No domain selected to remove.".to_owned();
+            else
+            {
+                self.status_banner = "No domain selected to remove.".to_owned();
+            }
         }
         else if hl
             .move_entry
@@ -421,7 +444,7 @@ impl AppState
             if self
                 .config
                 .domain_manager_mode
-                != DomainManagerMode::CatchAll
+                .is_two_column()
             {
                 self.hostlist
                     .toggle_focus();
@@ -512,6 +535,13 @@ pub(crate) fn handle_hostlist_mouse(
 )
 {
     let cols = split_header_and_columns(body, 56, 44);
+    if state
+        .config
+        .domain_manager_mode
+        == DomainManagerMode::Unconfigured
+    {
+        return;
+    }
     if state
         .config
         .domain_manager_mode

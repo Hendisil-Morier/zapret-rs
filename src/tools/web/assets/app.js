@@ -297,7 +297,9 @@
         ? "Select target [[profiles]] entries below to intercept additional hostnames."
         : data.mode === "catch_all"
           ? "Catch-All mode applies to all non-blacklisted domains."
-          : "Inline hostlist_domains entries configured in active TOML profiles.";
+          : data.mode === "unconfigured"
+            ? "No [[profiles]] configured in nfqws2.toml yet."
+            : "Inline hostlist_domains entries configured in active TOML profiles.";
       const checksBox = $("targeted-profile-checks");
       checksBox.replaceChildren();
       targets.forEach((p, idx) => {

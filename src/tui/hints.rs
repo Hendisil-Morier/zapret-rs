@@ -143,6 +143,8 @@ hint_ids! {
     SettingsResetHints => "settings.reset_hints",
     /// Tab 7 interactive Keybindings remapping pane.
     SettingsKeybinds => "settings.keybinds",
+    /// Tab 6 onboarding panel shown when `nfqws2.toml` has no active profiles yet.
+    HostlistUnconfigured => "hostlist.unconfigured",
 }
 
 /// Resolved `(title, body)` copy displayed inside a contextual hint popup.

@@ -24,9 +24,11 @@ pub enum DomainManagerMode
     AutoHostlist,
     /// Inline `hostlist_domains` scoping is active without `hostlist_auto`.
     ScannedOnly,
-    /// Unscoped catch-all profiles (or no profiles / external-only lists); blacklist-focused view.
-    #[default]
+    /// Unscoped catch-all profiles (or external-only lists); blacklist-focused view.
     CatchAll,
+    /// Empty or unloaded configuration without any `[[profiles]]` entries yet.
+    #[default]
+    Unconfigured,
 }
 
 impl DomainManagerMode
@@ -39,7 +41,14 @@ impl DomainManagerMode
             Self::AutoHostlist => "Auto Hostlist",
             Self::ScannedOnly => "Scanned Only",
             Self::CatchAll => "Catch-All",
+            Self::Unconfigured => "No Config",
         }
+    }
+
+    /// Returns `true` when Tab 6 renders both a target column and a Blacklist column.
+    pub const fn is_two_column(self) -> bool
+    {
+        matches!(self, Self::AutoHostlist | Self::ScannedOnly)
     }
 }
 
@@ -91,6 +100,12 @@ impl TargetedDomainEntry
 /// Detects the primary Tab 6 mode from parsed [`AppConfig`] profiles.
 pub fn detect_domain_manager_mode(cfg: &AppConfig) -> DomainManagerMode
 {
+    if cfg
+        .profiles
+        .is_empty()
+    {
+        return DomainManagerMode::Unconfigured;
+    }
     if cfg
         .profiles
         .iter()

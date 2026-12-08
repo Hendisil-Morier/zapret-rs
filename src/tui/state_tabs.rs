@@ -262,7 +262,7 @@ impl AppState
             .profile_targets
             .clear();
         self.config
-            .domain_manager_mode = DomainManagerMode::CatchAll;
+            .domain_manager_mode = DomainManagerMode::Unconfigured;
         let cfg_path = expand_tilde(
             &self
                 .finder

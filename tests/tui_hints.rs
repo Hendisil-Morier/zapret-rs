@@ -36,6 +36,23 @@ fn unique_temp_dir(prefix: &str) -> std::path::PathBuf
     dir
 }
 
+/// Builds an isolated [`AppState`] with a temp `config.toml` and `hostlist_auto` profile.
+fn isolated_hint_state() -> AppState
+{
+    let dir = unique_temp_dir("zapret_hints_state");
+    let cfg_path = dir.join("config.toml");
+    let nfq_path = dir.join("nfqws2.toml");
+    fs::write(
+        &nfq_path,
+        "qnum = 200\nfwmark = 0x40000000\n\n[[profiles]]\nfilter_tcp = [\"443\"]\nhostlist_auto = \"autohostlist.txt\"\n",
+    )
+    .expect("write isolated nfqws2.toml");
+    let body = "nfqws2_config = \"./nfqws2.toml\"\n";
+    fs::write(&cfg_path, body).expect("write isolated config.toml");
+    let (resolved, _) = parse_app_config_str(body, cfg_path, Some(&dir)).expect("parse isolated config.toml");
+    AppState::from_startup_config(resolved, None)
+}
+
 /// Ensures every [`HintId`] maps 1:1 to a non-empty entry in compiled `config/hints.toml`.
 #[test]
 fn embedded_hints_cover_all_ids_with_non_empty_copy()
@@ -287,7 +304,7 @@ fn hint_state_permanent_dismiss_and_manual_toggle_transitions()
 #[test]
 fn app_state_hint_hotkeys_toggle_and_mute_session()
 {
-    let mut state = AppState::new(None, None, false);
+    let mut state = isolated_hint_state();
     assert!(
         !state
             .hints
@@ -335,7 +352,7 @@ fn app_state_hint_hotkeys_toggle_and_mute_session()
 #[test]
 fn app_state_hint_hotkeys_persist_dismiss_and_respect_editing()
 {
-    let mut state = AppState::new(None, None, false);
+    let mut state = isolated_hint_state();
     assert_eq!(state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE)), AppAction::None);
     assert_eq!(
         state.handle_key(KeyEvent::new(KeyCode::Char('D'), KeyModifiers::SHIFT)),
@@ -426,7 +443,7 @@ fn click_footer_chip(state: &mut AppState, label: &str) -> AppAction
 #[test]
 fn rendered_hint_popup_renders_status_note_and_handles_hide_click()
 {
-    let mut state = AppState::new(None, None, false);
+    let mut state = isolated_hint_state();
     state
         .finder
         .focus_idx = 8; // NoNft includes live privilege note
@@ -455,7 +472,7 @@ fn rendered_hint_popup_renders_status_note_and_handles_hide_click()
 #[test]
 fn rendered_hint_popup_handles_never_and_mute_all_mouse_clicks()
 {
-    let mut state = AppState::new(None, None, false);
+    let mut state = isolated_hint_state();
     state
         .finder
         .focus_idx = 8;
@@ -489,7 +506,7 @@ fn rendered_hint_popup_handles_never_and_mute_all_mouse_clicks()
 #[test]
 fn narrow_viewport_hint_popup_clamps_cleanly()
 {
-    let mut state = AppState::new(None, None, false);
+    let mut state = isolated_hint_state();
     state.handle_key(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE));
     let rows = render_rows(&state, 52, 16);
     assert!(
@@ -502,7 +519,7 @@ fn narrow_viewport_hint_popup_clamps_cleanly()
 #[test]
 fn multi_tab_hint_targets_resolve_and_respect_inline_filter_suppression()
 {
-    let mut state = AppState::new(None, None, false);
+    let mut state = isolated_hint_state();
     let cases = [
         ('2', Some(HintId::RunInspector), "? Packet Inspector"),
         ('3', Some(HintId::ConfigToml), "? nfqws2.toml Preview"),
@@ -555,13 +572,17 @@ fn multi_tab_hint_targets_resolve_and_respect_inline_filter_suppression()
             .hints
             .visible
     );
+
+    state.set_active_toml(String::new());
+    state.handle_key(KeyEvent::new(KeyCode::Char('6'), KeyModifiers::NONE));
+    assert_eq!(active_hint_id(&state), Some(HintId::HostlistUnconfigured));
 }
 
 /// Verifies the `[?] Keys` help modal renders updated `toggle_hint` and `dismiss_hint_forever` bindings.
 #[test]
 fn help_modal_displays_hint_toggle_and_dismiss_keybinds()
 {
-    let mut state = AppState::new(None, None, false);
+    let mut state = isolated_hint_state();
     state.handle_key(KeyEvent::new(KeyCode::Char('?'), KeyModifiers::NONE));
     assert!(state.help_open);
     let screen = render_rows(&state, 120, 32).join("\n");

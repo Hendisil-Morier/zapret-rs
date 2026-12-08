@@ -16,6 +16,36 @@ use crate::tui::theme::{highlight_nft, highlight_toml, panel_block};
 /// Focused panel selector for the Config tab.
 use crate::tui::types::ConfigFocus;
 
+/// Formats `nfqws2.toml (<path>)<suffix>` while left-truncating long paths so validation tags stay visible.
+fn format_toml_panel_title(path: &str, suffix: &str, max_width: u16) -> String
+{
+    let overhead = " nfqws2.toml () "
+        .chars()
+        .count()
+        + suffix
+            .chars()
+            .count();
+    let avail = usize::from(max_width.saturating_sub(2)).saturating_sub(overhead);
+    let len = path
+        .chars()
+        .count();
+    if len <= avail
+    {
+        return format!(" nfqws2.toml ({path}){suffix} ");
+    }
+    if avail < 6
+    {
+        return format!(" nfqws2.toml{suffix} ");
+    }
+    let tail_chars = avail.saturating_sub(3);
+    let skip = len.saturating_sub(tail_chars);
+    let tail: String = path
+        .chars()
+        .skip(skip)
+        .collect();
+    format!(" nfqws2.toml (...{tail}){suffix} ")
+}
+
 /// Renders Tab 3: scrollable `nfqws2.toml` preview, `nftables` script, and capability diagnostics.
 pub(crate) fn draw_config_tab(frame: &mut Frame, area: Rect, state: &AppState)
 {
@@ -68,11 +98,12 @@ pub(crate) fn draw_config_tab(frame: &mut Frame, area: Rect, state: &AppState)
                     Style::default().fg(t.muted),
                 )),
             ],
-            format!(
-                " nfqws2.toml ({}) ",
-                state
+            format_toml_panel_title(
+                &state
                     .finder
-                    .output_path
+                    .output_path,
+                "",
+                cols[0].width,
             ),
             if toml_focused { t.accent_bright } else { t.frame },
             t.accent_bright,
@@ -93,11 +124,12 @@ pub(crate) fn draw_config_tab(frame: &mut Frame, area: Rect, state: &AppState)
                     .active_toml,
                 t,
             ),
-            format!(
-                " nfqws2.toml ({}) [INVALID: {short}] ",
-                state
+            format_toml_panel_title(
+                &state
                     .finder
-                    .output_path
+                    .output_path,
+                &format!(" [INVALID: {short}]"),
+                cols[0].width,
             ),
             t.err,
             t.err_bright,
@@ -112,15 +144,18 @@ pub(crate) fn draw_config_tab(frame: &mut Frame, area: Rect, state: &AppState)
                     .active_toml,
                 t,
             ),
-            format!(
-                " nfqws2.toml ({}) [VALID: {} profiles] ",
-                state
+            format_toml_panel_title(
+                &state
                     .finder
                     .output_path,
-                state
-                    .config
-                    .parsed_profiles
-                    .len()
+                &format!(
+                    " [VALID: {} profiles]",
+                    state
+                        .config
+                        .parsed_profiles
+                        .len()
+                ),
+                cols[0].width,
             ),
             if toml_focused { t.accent_bright } else { t.ok },
             t.ok_bright,

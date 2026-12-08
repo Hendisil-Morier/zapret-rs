@@ -233,12 +233,13 @@ fn read_domains_json(config_path: &Path) -> serde_json::Value
         .map_or_else(Vec::new, extract_hostlist_domains);
     let mode = parsed
         .as_ref()
-        .map_or(DomainManagerMode::CatchAll, detect_domain_manager_mode);
+        .map_or(DomainManagerMode::Unconfigured, detect_domain_manager_mode);
     let mode_str = match mode
     {
         DomainManagerMode::AutoHostlist => "auto",
         DomainManagerMode::ScannedOnly => "scanned",
         DomainManagerMode::CatchAll => "catch_all",
+        DomainManagerMode::Unconfigured => "unconfigured",
     };
     let profile_targets: Vec<serde_json::Value> = parsed
         .as_ref()

@@ -93,22 +93,18 @@ fn build_hostlist_header(state: &AppState, left_count: usize, black_count: usize
             Span::styled(counts, Style::default().fg(t.info)),
         ]);
     }
+    if mode == DomainManagerMode::Unconfigured
+    {
+        return Line::from(vec![
+            Span::styled(" No Config   ", Style::default().fg(t.info)),
+            Span::styled("(No [[profiles]] loaded yet)", Style::default().fg(t.muted)),
+        ]);
+    }
     if mode == DomainManagerMode::CatchAll
     {
-        let note = if state
-            .config
-            .parsed_profiles
-            .is_empty()
-        {
-            "No [[profiles]] loaded yet"
-        }
-        else
-        {
-            "All non-blacklisted domains are intercepted"
-        };
         return Line::from(vec![
             Span::styled(format!(" Catch-All   Blacklist: {black_count}   "), Style::default().fg(t.info)),
-            Span::styled(format!("({note})"), Style::default().fg(t.muted)),
+            Span::styled("(All non-blacklisted domains are intercepted)", Style::default().fg(t.muted)),
         ]);
     }
     let focus_label = match (
@@ -242,27 +238,16 @@ pub(crate) fn draw_hostlist_tab(frame: &mut Frame, area: Rect, state: &AppState)
         .map(|d| (d, None))
         .collect();
 
-    let (left_count, black_area) = if mode == DomainManagerMode::CatchAll
-    {
-        (0, cols[0].union(cols[1]))
-    }
-    else
+    let (left_count, black_area) = if mode.is_two_column()
     {
         (draw_left_target_column(frame, cols[0], state), cols[1])
-    };
-
-    let panel_title = if mode == DomainManagerMode::CatchAll
-        && state
-            .config
-            .parsed_profiles
-            .is_empty()
-    {
-        " Domain Manager [No Config] ".to_owned()
     }
     else
     {
-        format!(" Domain Manager [{}] ", mode.label())
+        (0, cols[0].union(cols[1]))
     };
+
+    let panel_title = format!(" Domain Manager [{}] ", mode.label());
     let header_line = build_hostlist_header(state, left_count, black_items.len());
     let bar = Paragraph::new(header_line).block(panel_block(
         &panel_title,
@@ -279,6 +264,12 @@ pub(crate) fn draw_hostlist_tab(frame: &mut Frame, area: Rect, state: &AppState)
         t.info,
     ));
     frame.render_widget(bar, banner_rect);
+
+    if mode == DomainManagerMode::Unconfigured
+    {
+        draw_unconfigured_hostlist(frame, black_area, state);
+        return;
+    }
 
     let black_empty = if state
         .config
@@ -336,6 +327,23 @@ pub(crate) fn draw_hostlist_tab(frame: &mut Frame, area: Rect, state: &AppState)
         },
         state,
     );
+}
+
+/// Renders the full-width onboarding notice on Tab 6 when `nfqws2.toml` has no active `[[profiles]]`.
+fn draw_unconfigured_hostlist(frame: &mut Frame, area: Rect, state: &AppState)
+{
+    let t = &state.theme;
+    let body = vec![
+        Line::from(Span::styled("  No nfqws2.toml profiles are loaded yet.", Style::default().fg(t.text))),
+        Line::from(Span::styled(
+            "  Run Strategy Finder on Tab 1 ('1') or load/create nfqws2.toml on Tab 3 ('3') to manage domains.",
+            Style::default().fg(t.muted),
+        )),
+    ];
+    let p = Paragraph::new(body)
+        .wrap(Wrap { trim: false })
+        .block(panel_block(" No Active Config ", t.frame, t.info));
+    frame.render_widget(p, area);
 }
 
 /// Renders one selectable, cursor-highlighted domain column inside Tab 6.

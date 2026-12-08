@@ -331,7 +331,8 @@ fn tui_renders_all_three_tabs_cleanly_in_headless_test_backend()
 
         state.tab = ActiveTab::Hostlist;
         let host_screen = render_to_string(&state, w, h);
-        assert!(host_screen.contains("Domain Manager") && host_screen.contains("Blacklist"));
+        assert!(host_screen.contains("Domain Manager"));
+        assert!(host_screen.contains("Blacklist") || host_screen.contains("No Active Config"));
     }
 }
 

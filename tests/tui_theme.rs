@@ -281,6 +281,10 @@ fn verify_config_and_hostlist_tab_focus(state: &mut AppState)
         ConfigFocus::Toml
     );
 
+    state.set_active_toml(
+        "qnum = 200\nfwmark = 0x40000000\n\n[[profiles]]\nname = \"auto\"\nhostlist_auto = \"autohostlist.txt\"\n"
+            .to_owned(),
+    );
     state.handle_key(key(KeyCode::Char('6')));
     assert_eq!(state.tab, ActiveTab::Hostlist);
     state.handle_key(key(KeyCode::Tab));

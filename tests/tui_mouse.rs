@@ -203,6 +203,9 @@ fn mouse_interacts_with_finder_run_config_and_speed_panels()
     state.tab = ActiveTab::Hostlist;
     state
         .config
+        .domain_manager_mode = zapret_rs::tools::DomainManagerMode::AutoHostlist;
+    state
+        .config
         .autohostlist_entries = vec!["a.example".to_owned(), "b.example".to_owned()];
     state
         .config

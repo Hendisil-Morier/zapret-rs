@@ -14,6 +14,10 @@ use crate::tui::state::AppState;
 /// Shared TOML update/persist helper and active-TOML fallback resolver.
 use crate::tui::web_actions::{commit_updated_toml, resolve_source_toml};
 
+/// Status message displayed across Tab 6 when `nfqws2.toml` lacks active `[[profiles]]`.
+pub(crate) const UNCONFIGURED_DOMAINS_MSG: &str =
+    "No [[profiles]] in nfqws2.toml yet; scan on Tab 1 or load a config on Tab 3.";
+
 /// Persists an updated `hostlist_exclude_domains` change to `nfqws2.toml` and queues live reload.
 fn commit_exclude_mutation(state: &mut AppState, domain: &str, add: bool, label: &str) -> Option<Request>
 {
@@ -88,6 +92,11 @@ pub(crate) fn delete_selected_hostlist_domain(state: &mut AppState) -> Option<Re
             }
         }
         DomainManagerMode::CatchAll => None,
+        DomainManagerMode::Unconfigured =>
+        {
+            state.status_banner = UNCONFIGURED_DOMAINS_MSG.to_owned();
+            None
+        }
     }
 }
 
@@ -157,6 +166,11 @@ pub(crate) fn move_selected_hostlist_entry(state: &mut AppState) -> Option<Reque
         {
             state.status_banner =
                 "Catch-all handles all non-blacklisted domains; press 'd' to un-blacklist.".to_owned();
+            None
+        }
+        (_, DomainManagerMode::Unconfigured) =>
+        {
+            state.status_banner = UNCONFIGURED_DOMAINS_MSG.to_owned();
             None
         }
     }
