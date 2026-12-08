@@ -17,13 +17,14 @@ pub mod ipset;
 
 pub use crate::protocol::{sanitize_http_host, sanitize_wire_hostname};
 pub use autohost_triggers::{
-    check_tcp_incoming_trigger, check_tcp_retrans_trigger, check_udp_trigger, is_tcp_retransmission,
-    seq_within,
+    TcpIncomingFailReason, check_tcp_incoming_trigger, check_tcp_incoming_trigger_reason,
+    check_tcp_retrans_trigger, check_udp_trigger, is_tcp_retransmission, seq_within,
 };
 pub use autohostlist::{
     AutoHostlistAction, AutoHostlistRecordCtx, AutoHostlistSettings, DEFAULT_MAX_AUTOHOSTLIST_ENTRIES,
     MAX_AUTOHOSTLIST_FAIL_THRESHOLD, MAX_AUTOHOSTLIST_RETRANS_THRESHOLD, MIN_AUTOHOSTLIST_FAIL_THRESHOLD,
-    MIN_AUTOHOSTLIST_RETRANS_THRESHOLD, promote_autohost, record_autohost_failure, reset_autohost_failure,
+    MIN_AUTOHOSTLIST_RETRANS_THRESHOLD, promote_autohost, record_autohost_failure,
+    record_autohost_failure_with_reason, reset_autohost_failure,
 };
 pub use hostfail::{DEFAULT_MAX_HOSTFAIL_ENTRIES, HostFailEntry, HostFailPool, safe_parent_domain};
 

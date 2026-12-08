@@ -164,6 +164,13 @@ fn run_probes(
             && (probe.check)(payload)
         {
             *l7payload = probe.l7p;
+            if probe.l7p == L7Payload::TlsServerHello
+                && let Some(entry_rc) = ctrack
+            {
+                entry_rc
+                    .borrow_mut()
+                    .server_hello_seen = true;
+            }
             if *l7proto == L7Proto::Unknown
             {
                 *l7proto = probe.l7;

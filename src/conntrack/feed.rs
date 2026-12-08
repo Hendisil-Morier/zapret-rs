@@ -126,6 +126,10 @@ pub(crate) fn feed_packet(
         }
         else if (tcp.flags & (TH_FIN | TH_RST)) != 0
         {
+            if !b_reverse
+            {
+                entry.client_closed = true;
+            }
             entry.pos.state = ConnState::Fin;
         }
         else if entry.pos.state == ConnState::Syn

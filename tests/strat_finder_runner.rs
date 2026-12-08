@@ -157,7 +157,7 @@ fn nft_script_renders_multiline_bypass_queue_and_fwmark_guard()
     assert!(script.contains("meta mark & 0x40000000 != 0 accept"));
     assert!(script.contains("tcp dport { 80, 443 } queue num 210 bypass"));
     assert!(script.contains("udp dport { 443 } queue num 210 bypass"));
-    assert!(script.contains("tcp sport { 80, 443 } ct original packets 1-6 queue num 210 bypass"));
+    assert!(script.contains("tcp sport { 80, 443 } ct reply packets 1-6 queue num 210 bypass"));
     // forward chain excludes tunnel egress for dport rules and captures early WAN replies.
     let forward_start = script
         .find("chain forward {")
@@ -169,7 +169,7 @@ fn nft_script_renders_multiline_bypass_queue_and_fwmark_guard()
     assert!(forward_block.contains("oifname != \"tailscale0\" tcp dport { 80, 443 } queue num 210 bypass"));
     assert!(forward_block.contains("oifname != \"tailscale0\" udp dport { 443 } queue num 210 bypass"));
     assert!(forward_block.contains(
-        "iifname != \"tailscale0\" tcp sport { 80, 443 } ct original packets 1-6 queue num 210 bypass"
+        "iifname != \"tailscale0\" tcp sport { 80, 443 } ct reply packets 1-6 queue num 210 bypass"
     ));
 }
 

@@ -290,6 +290,17 @@ pub fn record_autohost_failure(
     no_subdomains: bool,
 ) -> AutoHostlistAction
 {
+    record_autohost_failure_with_reason(ctx, hostname, no_subdomains, None)
+}
+
+/// Records one detected failure with an optional diagnostic `reason` written ahead of the fail counter line.
+pub fn record_autohost_failure_with_reason(
+    ctx: &mut AutoHostlistRecordCtx<'_>,
+    hostname: &str,
+    no_subdomains: bool,
+    reason: Option<&str>,
+) -> AutoHostlistAction
+{
     let Some(clean_host) = sanitize_wire_hostname(hostname)
     else
     {
@@ -312,6 +323,10 @@ pub fn record_autohost_failure(
     if count == 0
     {
         return AutoHostlistAction::Ignored;
+    }
+    if let Some(detail) = reason
+    {
+        ctx.log(&clean_host, detail);
     }
     ctx.log(
         &clean_host,

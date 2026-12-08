@@ -48,13 +48,12 @@ fn write_dport_queue_rules(
     }
 }
 
-/// Appends an early server-reply conntrack queue rule (`ct original packets 1-6`) to `script`.
+/// Appends an early server-reply conntrack queue rule (`ct reply packets 1-6`) to `script`.
 fn write_sport_reply_rule(script: &mut String, prefix: &str, qnum: u16, tcp_ranges: &[(u16, u16)])
 {
     for expr in fmt_port_exprs(tcp_ranges)
     {
-        let _ =
-            writeln!(script, "    {prefix}tcp sport {expr} ct original packets 1-6 queue num {qnum} bypass");
+        let _ = writeln!(script, "    {prefix}tcp sport {expr} ct reply packets 1-6 queue num {qnum} bypass");
     }
 }
 

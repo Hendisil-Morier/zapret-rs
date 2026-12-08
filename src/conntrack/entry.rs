@@ -88,6 +88,10 @@ pub struct CtrackEntry
     pub req_retrans_counter: u8,
     /// True once autohostlist failure detection has finalized for this connection.
     pub failure_detect_finalized: bool,
+    /// True once the client endpoint has sent an outgoing `TH_FIN` or `TH_RST` segment.
+    pub client_closed: bool,
+    /// True once an incoming `TlsServerHello` record has been observed on this connection.
+    pub server_hello_seen: bool,
     /// First observed TTL / Hop Limit from incoming packets (`0` until observed).
     pub incoming_ttl: u8,
     /// Explicit purge flag marked by cutoff logic (`ConntrackPoolPurge` evicts when `true`).
@@ -149,6 +153,8 @@ impl CtrackEntry
             profile_searched: false,
             req_retrans_counter: 0,
             failure_detect_finalized: false,
+            client_closed: false,
+            server_hello_seen: false,
             incoming_ttl: 0,
             cutoff: false,
             lua_in_cutoff: false,

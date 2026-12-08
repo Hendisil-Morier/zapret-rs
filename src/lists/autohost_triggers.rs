@@ -40,6 +40,12 @@ pub fn check_tcp_retrans_trigger(entry: &mut CtrackEntry, settings: &AutoHostlis
         let client = &entry
             .pos
             .client;
+        if entry.server_hello_seen && !is_tcp_retransmission(client)
+        {
+            entry.failure_detect_finalized = true;
+            entry.req_retrans_counter = RETRANS_COUNTER_STOP;
+            return Some(false);
+        }
         let max_seq = client
             .seq0
             .wrapping_add(settings.retrans_maxseq);
@@ -67,21 +73,117 @@ pub fn check_tcp_retrans_trigger(entry: &mut CtrackEntry, settings: &AutoHostlis
     None
 }
 
-/// Evaluates an incoming server TCP segment for RST, TLS fatal Alert, premature FIN, or HTTP DPI block pages.
-pub fn check_tcp_incoming_trigger(
+/// Specific wire condition that caused [`check_tcp_incoming_trigger_reason`] to declare a failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TcpIncomingFailReason
+{
+    /// Server or DPI sent `TH_RST` at relative server sequence `rseq`.
+    Rst
+    {
+        /// Relative server sequence offset (`seq_last - seq0`).
+        rseq: u32,
+    },
+    /// Plaintext TLS fatal Alert record arrived at relative server sequence `rseq`.
+    TlsFatalAlert
+    {
+        /// Relative server sequence offset (`seq_last - seq0`).
+        rseq: u32,
+    },
+    /// HTTP DPI block or cross-domain redirect arrived at relative server sequence `rseq`.
+    HttpDpiBlock
+    {
+        /// Relative server sequence offset (`seq_last - seq0`).
+        rseq: u32,
+    },
+    /// Server closed with `TH_FIN` at relative server sequence `rseq` before sending L7 payload bytes.
+    EarlyFin
+    {
+        /// Relative server sequence offset (`seq_last - seq0`).
+        rseq: u32,
+    },
+}
+
+impl TcpIncomingFailReason
+{
+    /// Formats the diagnostic summary string written to `--hostlist-auto-debug`.
+    pub fn format_debug(self) -> String
+    {
+        match self
+        {
+            Self::Rst { rseq } => format!("rseq {rseq} : incoming RST"),
+            Self::TlsFatalAlert { rseq } => format!("rseq {rseq} : incoming TLS fatal alert"),
+            Self::HttpDpiBlock { rseq } => format!("rseq {rseq} : redirect to another domain"),
+            Self::EarlyFin { rseq } => format!("rseq {rseq} : incoming early FIN"),
+        }
+    }
+}
+
+/// Checks non-RST incoming server segments within `incoming_maxseq` for TLS alert, HTTP block, or early FIN.
+fn classify_incoming_l7_fail(
+    entry: &CtrackEntry,
+    tcp_flags: u8,
+    payload: Option<&[u8]>,
+    l7payload: L7Payload,
+    rseq: u32,
+) -> Option<TcpIncomingFailReason>
+{
+    if payload.is_some_and(is_tls_fatal_alert)
+    {
+        return Some(TcpIncomingFailReason::TlsFatalAlert { rseq });
+    }
+    if l7payload == L7Payload::HttpReply
+        && let (Some(data), Some(host)) = (
+            payload,
+            entry
+                .hostname
+                .as_deref(),
+        )
+        && !data.is_empty()
+        && http_reply_looks_like_dpi_block(data, host, entry.hostname_is_ip)
+    {
+        return Some(TcpIncomingFailReason::HttpDpiBlock { rseq });
+    }
+    let is_early_fin = (tcp_flags & TH_FIN) != 0
+        && payload.is_none_or(<[u8]>::is_empty)
+        && entry
+            .pos
+            .server
+            .pdcounter
+            == 0
+        && entry
+            .pos
+            .client
+            .pdcounter
+            > 0
+        && matches!(entry.l7proto, L7Proto::Tls | L7Proto::Http);
+    is_early_fin.then_some(TcpIncomingFailReason::EarlyFin { rseq })
+}
+
+/// Evaluates an incoming server TCP segment and returns `Some(Err(reason))` on DPI failure,
+/// `Some(Ok(()))` once `incoming_maxseq` is exceeded cleanly, or `None` when undecided.
+pub fn check_tcp_incoming_trigger_reason(
     entry: &mut CtrackEntry,
     tcp_flags: u8,
     payload: Option<&[u8]>,
     l7payload: L7Payload,
     settings: &AutoHostlistSettings,
-) -> Option<bool>
+) -> Option<Result<(), TcpIncomingFailReason>>
 {
+    if l7payload == L7Payload::TlsServerHello
+    {
+        entry.server_hello_seen = true;
+    }
     if !entry.hostname_ah_check || entry.failure_detect_finalized || settings.incoming_maxseq == 0
     {
         return None;
     }
     if (tcp_flags & TH_SYN) != 0
     {
+        return None;
+    }
+    if entry.client_closed
+    {
+        entry.failure_detect_finalized = true;
         return None;
     }
 
@@ -99,9 +201,10 @@ pub fn check_tcp_incoming_trigger(
     if (tcp_flags & TH_RST) != 0
     {
         entry.failure_detect_finalized = true;
-        return Some(seq_within(server.seq_last, server.seq0, max_seq));
+        return seq_within(server.seq_last, server.seq0, max_seq)
+            .then_some(Err(TcpIncomingFailReason::Rst { rseq }))
+            .or(Some(Ok(())));
     }
-
     if rseq == 0
     {
         return None;
@@ -115,40 +218,24 @@ pub fn check_tcp_incoming_trigger(
     )
     {
         entry.failure_detect_finalized = true;
-        return Some(false);
+        return Some(Ok(()));
     }
 
-    let is_tls_alert = payload.is_some_and(is_tls_fatal_alert);
-    let is_http_block = l7payload == L7Payload::HttpReply
-        && match (
-            payload,
-            entry
-                .hostname
-                .as_deref(),
-        )
-        {
-            (Some(data), Some(host)) if !data.is_empty() =>
-            {
-                http_reply_looks_like_dpi_block(data, host, entry.hostname_is_ip)
-            }
-            _ => false,
-        };
-    let is_early_fin = (tcp_flags & TH_FIN) != 0
-        && payload.is_none_or(<[u8]>::is_empty)
-        && server.pdcounter == 0
-        && entry
-            .pos
-            .client
-            .pdcounter
-            > 0
-        && matches!(entry.l7proto, L7Proto::Tls | L7Proto::Http);
-
-    if !(is_tls_alert || is_http_block || is_early_fin)
-    {
-        return None;
-    }
+    let reason = classify_incoming_l7_fail(entry, tcp_flags, payload, l7payload, rseq)?;
     entry.failure_detect_finalized = true;
-    Some(true)
+    Some(Err(reason))
+}
+
+/// Evaluates an incoming server TCP segment for RST, TLS fatal Alert, premature FIN, or HTTP DPI block pages.
+pub fn check_tcp_incoming_trigger(
+    entry: &mut CtrackEntry,
+    tcp_flags: u8,
+    payload: Option<&[u8]>,
+    l7payload: L7Payload,
+    settings: &AutoHostlistSettings,
+) -> Option<bool>
+{
+    check_tcp_incoming_trigger_reason(entry, tcp_flags, payload, l7payload, settings).map(|res| res.is_err())
 }
 
 /// Evaluates UDP packet counters for unidirectional client stalls vs server replies (`process_udp_fail`).

@@ -195,7 +195,7 @@ func = "fake"
     assert!(script.contains("tcp dport { 80, 443 } queue num 210 bypass"));
     assert!(script.contains("tcp dport 8080-8082 queue num 210 bypass"));
     assert!(script.contains("udp dport 50000-50099 queue num 210 bypass"));
-    assert!(script.contains("tcp sport 8080-8082 ct original packets 1-6 queue num 210 bypass"));
+    assert!(script.contains("tcp sport 8080-8082 ct reply packets 1-6 queue num 210 bypass"));
 }
 
 /// Verifies `LineReader` preserves leading frame bytes when a read times out mid-line.
