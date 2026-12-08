@@ -4,6 +4,13 @@ All notable changes to `zapret-rs` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.8.2] - 2026-12-09
+
+### Fixed
+
+- **Autohostlist Teardown Guards, Trigger Reason Logging & `ct reply packets` (`src/tools/strat/nft_script.rs`, `src/conntrack/`, `src/desync/autohost.rs`, `src/lists/autohost_triggers.rs`, `src/lists/autohostlist.rs`):** Fixed `write_sport_reply_rule` to match server replies via `ct reply packets 1-6`, tracked `client_closed` and `server_hello_seen` across conntrack/probe state so client-initiated closes and post-`ServerHello` forward traffic finalize flows cleanly without counting spurious RST/FIN failures, and logged concrete failure triggers (`TcpIncomingFailReason`, retransmission threshold, or UDP packet counts) to `hostlist_auto_debug`.
+- **Tab 6 `Unconfigured` State & Tab 3 Path Truncation (`src/tools/strat/domain_toml.rs`, `src/tui/render_hostlist.rs`, `src/tui/hostlist_tab.rs`, `src/tui/render_config.rs`, `src/tools/web/ops.rs`):** Added `DomainManagerMode::Unconfigured` (`No Config` / `"unconfigured"` / `HintId::HostlistUnconfigured`) when `nfqws2.toml` lacks `[[profiles]]` so Tab 6 shows an onboarding notice instead of prompting `Catch-All` blacklisting, added `format_toml_panel_title` path left-truncation so `[VALID:` / `[INVALID:` tags remain visible on long paths, and isolated host-dependent TUI tests.
+
 ## [2.8.1] - 2026-12-08
 
 ### Fixed
