@@ -141,8 +141,8 @@ pub mod workers;
 
 /// Re-exported shared telemetry counters, verdicts, decoded records, and builder.
 pub use crate::telemetry::{PacketCounters, PacketRecord, PacketVerdict, build_packet_record};
-/// Re-exported centralized app configuration loader, persistent Finder prefs, and keybind types.
-pub use app_config::{FinderPrefs, ResolvedAppConfig};
+/// Re-exported centralized app configuration loader, root options, persistent Finder prefs, and keybind types.
+pub use app_config::{AppRootOptions, FinderPrefs, ResolvedAppConfig};
 /// Re-exported Tab 1 active network targeting and circular TOML rendering helpers.
 pub use finder_net::{discover_active_network_label, render_finder_scan_toml, resolve_finder_network_target};
 /// Re-exported contextual hint catalog types, identifiers, and keybind placeholder resolver.

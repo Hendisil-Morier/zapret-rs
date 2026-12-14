@@ -158,11 +158,14 @@ delete = ["X", "Del"]
         "X/Del"
     );
 
+    let sock = PathBuf::from("/run/zapret.sock");
     let serialized = render_app_config_toml(
-        Some("profiles/custom-nfqws2.toml"),
-        Some("/opt/zapret/lua"),
-        true,
-        Some(PathBuf::from("/run/zapret.sock").as_path()),
+        zapret_rs::tui::AppRootOptions {
+            nfqws2_config: Some("profiles/custom-nfqws2.toml"),
+            lua_dir: Some("/opt/zapret/lua"),
+            no_nft: true,
+            control_socket: Some(sock.as_path()),
+        },
         &resolved.theme,
         &resolved.keybinds,
     )

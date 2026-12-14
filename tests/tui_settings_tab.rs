@@ -54,25 +54,9 @@ fn assert_surgical_settings_save_and_reset(
     theme_path: &std::path::Path,
 )
 {
-    let msg = save_settings_surgically(
-        &state.app_config_path,
-        &state
-            .finder
-            .output_path,
-        &state
-            .finder
-            .lua_dir_input,
-        state
-            .finder
-            .no_nft,
-        state
-            .run
-            .control_socket_override
-            .as_deref(),
-        state.theme,
-        &state.keybinds,
-    )
-    .expect("surgical save");
+    let msg =
+        save_settings_surgically(&state.app_config_path, state.root_options(), state.theme, &state.keybinds)
+            .expect("surgical save");
     assert!(msg.contains("theme.toml"), "expected sibling theme note: {msg}");
 
     let saved_cfg = fs::read_to_string(cfg_path).expect("read saved config");
@@ -97,14 +81,22 @@ fn assert_surgical_settings_save_and_reset(
     );
     save_settings_surgically(
         &state.app_config_path,
-        &state
-            .finder
-            .output_path,
-        &state
-            .finder
-            .lua_dir_input,
-        false,
-        None,
+        zapret_rs::tui::AppRootOptions {
+            nfqws2_config: Some(
+                state
+                    .finder
+                    .output_path
+                    .as_str(),
+            ),
+            lua_dir: Some(
+                state
+                    .finder
+                    .lua_dir_input
+                    .as_str(),
+            ),
+            no_nft: false,
+            control_socket: None,
+        },
         state.theme,
         &state.keybinds,
     )
@@ -230,7 +222,7 @@ fn finder_prefs_persist_sparsely_in_config_toml_and_reload()
     use zapret_rs::tools::{DomainScope, ScanLevel};
     use zapret_rs::tui::IpMode;
     use zapret_rs::tui::app_config::parse_app_config_str;
-    use zapret_rs::tui::app_config_save::save_settings_surgically_with_finder;
+    use zapret_rs::tui::app_config_save::{PersistentPrefs, save_settings_surgically_with_prefs};
 
     let dir = std::env::temp_dir().join(format!("zapret-rs-finder-prefs-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -256,17 +248,10 @@ fn finder_prefs_persist_sparsely_in_config_toml_and_reload()
         .domain_scope = DomainScope::AutoHostlist;
 
     let prefs = state.finder_prefs();
-    save_settings_surgically_with_finder(
+    save_settings_surgically_with_prefs(
         &cfg_path,
-        &state
-            .finder
-            .output_path,
-        &state
-            .finder
-            .lua_dir_input,
-        false,
-        None,
-        Some(&prefs),
+        state.root_options(),
+        PersistentPrefs { finder: Some(&prefs), ..Default::default() },
         state.theme,
         &state.keybinds,
     )
@@ -394,7 +379,7 @@ fn surgical_save_handles_theme_import_dotted_keys_and_invalid_abort()
 
     // 1. `[theme]\nimport` preserves the import block and updates sibling `theme.toml`.
     let dracula = Theme::from_preset("dracula").expect("dracula preset");
-    save_settings_surgically(&cfg_path, "", "", false, None, dracula, &Keybinds::default())
+    save_settings_surgically(&cfg_path, Default::default(), dracula, &Keybinds::default())
         .expect("save with [theme].import must succeed");
     let saved_cfg = fs::read_to_string(&cfg_path).expect("read config.toml");
     assert!(saved_cfg.contains("[theme]"));
@@ -405,8 +390,13 @@ fn surgical_save_handles_theme_import_dotted_keys_and_invalid_abort()
     // 2. Root dotted/inline keys do not cause duplicate-key parse failures on save.
     fs::write(&cfg_path, "theme.preset = \"tokyo\"\nkeybinds = { }\n")
         .expect("write dotted/inline config.toml");
-    save_settings_surgically(&cfg_path, "", "", true, None, dracula, &Keybinds::default())
-        .expect("save replacing dotted/inline keys must succeed");
+    save_settings_surgically(
+        &cfg_path,
+        zapret_rs::tui::AppRootOptions { no_nft: true, ..Default::default() },
+        dracula,
+        &Keybinds::default(),
+    )
+    .expect("save replacing dotted/inline keys must succeed");
     let reparsed = fs::read_to_string(&cfg_path).expect("read reparsed config.toml");
     let (parsed_cfg, has_theme) = parse_app_config_str(&reparsed, cfg_path.clone(), cfg_path.parent())
         .expect("updated config.toml parses cleanly");
@@ -417,7 +407,7 @@ fn surgical_save_handles_theme_import_dotted_keys_and_invalid_abort()
     fs::write(&theme_path, "preset = \"neon\"\n").expect("reset theme.toml");
     fs::write(&cfg_path, "[theme]\nimport = \"./theme.toml\"\n[unknown_bad_section]\nfoo = 1\n")
         .expect("write invalid config.toml");
-    let err = save_settings_surgically(&cfg_path, "", "", false, None, dracula, &Keybinds::default())
+    let err = save_settings_surgically(&cfg_path, Default::default(), dracula, &Keybinds::default())
         .expect_err("invalid config.toml must fail validation");
     assert!(!err.is_empty());
     let untouched_theme = fs::read_to_string(&theme_path).expect("theme.toml must remain untouched");
@@ -481,16 +471,7 @@ fn tab7_autohostlist_debug_edits_persists_and_resets_cleanly()
 
     save_settings_surgically_with_prefs(
         &cfg_path,
-        &state
-            .finder
-            .output_path,
-        &state
-            .finder
-            .lua_dir_input,
-        state
-            .finder
-            .no_nft,
-        None,
+        state.root_options(),
         PersistentPrefs {
             finder: None,
             hints: None,
@@ -517,16 +498,7 @@ fn tab7_autohostlist_debug_edits_persists_and_resets_cleanly()
     );
     save_settings_surgically_with_prefs(
         &cfg_path,
-        &state
-            .finder
-            .output_path,
-        &state
-            .finder
-            .lua_dir_input,
-        state
-            .finder
-            .no_nft,
-        None,
+        state.root_options(),
         PersistentPrefs {
             finder: None,
             hints: None,

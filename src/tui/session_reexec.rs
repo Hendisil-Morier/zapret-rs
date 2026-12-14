@@ -81,30 +81,7 @@ impl ReexecSnapshot
                 .output_path
                 .clone(),
             pending_action: state.pending_caps_action,
-            app_config_toml: render_app_config_toml(
-                Some(
-                    state
-                        .finder
-                        .output_path
-                        .as_str(),
-                ),
-                Some(
-                    state
-                        .finder
-                        .lua_dir_input
-                        .as_str(),
-                ),
-                state
-                    .finder
-                    .no_nft,
-                state
-                    .run
-                    .control_socket_override
-                    .as_deref(),
-                &state.theme,
-                &state.keybinds,
-            )
-            .ok(),
+            app_config_toml: render_app_config_toml(state.root_options(), &state.theme, &state.keybinds).ok(),
             app_config_path: Some(
                 state
                     .app_config_path

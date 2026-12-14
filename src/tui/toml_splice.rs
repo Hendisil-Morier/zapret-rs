@@ -3,6 +3,9 @@
 /// File path formatting for root `control_socket` / `nfqws2_config` / `lua_dir` scalars.
 use std::path::Path;
 
+/// Grouped root-level `config.toml` scalar options spliced into the preamble.
+use crate::tui::app_config::AppRootOptions;
+
 /// Splices `desired` `(key, optional_rendered_value)` pairs into the root TOML preamble, keeping comments.
 pub(crate) fn splice_root_scalars(doc: &str, desired: &[(&str, Option<String>)]) -> String
 {
@@ -64,25 +67,35 @@ pub(crate) fn update_single_root_string_scalar(doc: &str, key: &str, val: Option
 /// Updates `nfqws2_config`, `lua_dir`, `no_nft`, `control_socket`, and optional `autohostlist_debug` in preamble.
 pub(crate) fn update_root_scalars(
     doc: &str,
-    nfqws2_config: &str,
-    lua_dir: Option<&str>,
-    no_nft: bool,
-    control_socket: Option<&Path>,
+    root: AppRootOptions<'_>,
     autohostlist_debug: Option<Option<&Path>>,
 ) -> String
 {
+    let nfq_trimmed = root
+        .nfqws2_config
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let lua_trimmed = root
+        .lua_dir
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let mut desired: Vec<(&str, Option<String>)> = vec![
-        ("nfqws2_config", (!nfqws2_config.is_empty()).then(|| toml_str(nfqws2_config))),
-        ("lua_dir", lua_dir.map(toml_str)),
-        ("no_nft", no_nft.then(|| "true".to_owned())),
+        ("nfqws2_config", nfq_trimmed.map(toml_str)),
+        ("lua_dir", lua_trimmed.map(toml_str)),
+        (
+            "no_nft",
+            root.no_nft
+                .then(|| "true".to_owned()),
+        ),
         (
             "control_socket",
-            control_socket.map(|p| {
-                toml_str(
-                    &p.display()
-                        .to_string(),
-                )
-            }),
+            root.control_socket
+                .map(|p| {
+                    toml_str(
+                        &p.display()
+                            .to_string(),
+                    )
+                }),
         ),
     ];
     if let Some(dbg) = autohostlist_debug

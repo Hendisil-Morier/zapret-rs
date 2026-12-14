@@ -6,6 +6,7 @@ use std::path::Path;
 /// Shared `nfqws2.toml` default path, `~/` expander, and auto-detected Lua folder check.
 use crate::tools::{default_output_config_path, detect_lua_dir, expand_tilde};
 /// Theme and config table constructors for sparse TOML diffing.
+pub use crate::tui::app_config::AppRootOptions;
 use crate::tui::app_config::{FinderPrefs, ResolvedAppConfig, parse_app_config_str, save_app_config_to_path};
 /// Path expansion and imported fragment classification helpers.
 use crate::tui::app_config_import::resolve_import_path;
@@ -148,44 +149,53 @@ pub struct PersistentPrefs<'a>
     pub autohostlist_debug: Option<Option<&'a Path>>,
 }
 
+/// Normalizes scalar root `config.toml` fields, omitting empty strings and auto-detected Lua paths.
+fn normalize_root_options(root: AppRootOptions<'_>) -> AppRootOptions<'_>
+{
+    AppRootOptions {
+        nfqws2_config: root
+            .nfqws2_config
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+        lua_dir: explicit_lua_dir(root.lua_dir),
+        no_nft: root.no_nft,
+        control_socket: root.control_socket,
+    }
+}
+
 /// Formats active settings concisely using grouped `[finder]` and `[hints]` preferences.
-#[allow(clippy::too_many_arguments)]
 pub fn render_sparse_app_config_with_prefs(
-    nfqws2_config: Option<&str>,
-    lua_dir: Option<&str>,
-    no_nft: bool,
-    control_socket: Option<&Path>,
+    root: AppRootOptions<'_>,
     prefs: PersistentPrefs<'_>,
     theme: Option<Theme>,
     import_path: Option<&str>,
     keybinds: &Keybinds,
 ) -> Result<String, String>
 {
-    let mut root = toml::Table::new();
+    let norm = normalize_root_options(root);
+    let mut table = toml::Table::new();
     if let Some(imp) = import_path.filter(|s| {
         !s.trim()
             .is_empty()
     })
     {
-        root.insert("import".to_owned(), toml::Value::String(imp.to_owned()));
+        table.insert("import".to_owned(), toml::Value::String(imp.to_owned()));
     }
-    if let Some(cfg) = nfqws2_config
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
+    if let Some(cfg) = norm.nfqws2_config
     {
-        root.insert("nfqws2_config".to_owned(), toml::Value::String(cfg.to_owned()));
+        table.insert("nfqws2_config".to_owned(), toml::Value::String(cfg.to_owned()));
     }
-    if let Some(lua) = explicit_lua_dir(lua_dir)
+    if let Some(lua) = norm.lua_dir
     {
-        root.insert("lua_dir".to_owned(), toml::Value::String(lua.to_owned()));
+        table.insert("lua_dir".to_owned(), toml::Value::String(lua.to_owned()));
     }
-    if no_nft
+    if norm.no_nft
     {
-        root.insert("no_nft".to_owned(), toml::Value::Boolean(true));
+        table.insert("no_nft".to_owned(), toml::Value::Boolean(true));
     }
-    if let Some(sock) = control_socket
+    if let Some(sock) = norm.control_socket
     {
-        root.insert(
+        table.insert(
             "control_socket".to_owned(),
             toml::Value::String(
                 sock.display()
@@ -195,7 +205,7 @@ pub fn render_sparse_app_config_with_prefs(
     }
     if let Some(Some(dbg)) = prefs.autohostlist_debug
     {
-        root.insert(
+        table.insert(
             "autohostlist_debug".to_owned(),
             toml::Value::String(
                 dbg.display()
@@ -206,71 +216,35 @@ pub fn render_sparse_app_config_with_prefs(
     if let Some(f) = prefs.finder
         && let Some(tbl) = sparse_diff_table(f)
     {
-        root.insert("finder".to_owned(), toml::Value::Table(tbl));
+        table.insert("finder".to_owned(), toml::Value::Table(tbl));
     }
     if let Some(h) = prefs.hints
         && let Some(tbl) = sparse_diff_table(h)
     {
-        root.insert("hints".to_owned(), toml::Value::Table(tbl));
+        table.insert("hints".to_owned(), toml::Value::Table(tbl));
     }
     if let Some(t) = theme
     {
-        root.insert("theme".to_owned(), toml::Value::Table(sparse_theme_table(t)));
+        table.insert("theme".to_owned(), toml::Value::Table(sparse_theme_table(t)));
     }
     if let Some(kb) = sparse_keybinds_table(keybinds)
     {
-        root.insert("keybinds".to_owned(), toml::Value::Table(kb));
+        table.insert("keybinds".to_owned(), toml::Value::Table(kb));
     }
-    let body = toml::to_string_pretty(&root).map_err(|err| format!("serialize config.toml failed: {err}"))?;
+    let body =
+        toml::to_string_pretty(&table).map_err(|err| format!("serialize config.toml failed: {err}"))?;
     Ok(format!("{SPARSE_HEADER}{body}"))
-}
-
-/// Formats active settings concisely (omitting defaults, uncustomized keybinds, and default Finder prefs).
-#[allow(clippy::too_many_arguments)]
-pub fn render_sparse_app_config_with_finder(
-    nfqws2_config: Option<&str>,
-    lua_dir: Option<&str>,
-    no_nft: bool,
-    control_socket: Option<&Path>,
-    finder: Option<&FinderPrefs>,
-    theme: Option<Theme>,
-    import_path: Option<&str>,
-    keybinds: &Keybinds,
-) -> Result<String, String>
-{
-    render_sparse_app_config_with_prefs(
-        nfqws2_config,
-        lua_dir,
-        no_nft,
-        control_socket,
-        PersistentPrefs { finder, hints: None, autohostlist_debug: None },
-        theme,
-        import_path,
-        keybinds,
-    )
 }
 
 /// Formats active settings concisely (omitting defaults and uncustomized keybinds).
 pub fn render_sparse_app_config(
-    nfqws2_config: Option<&str>,
-    lua_dir: Option<&str>,
-    no_nft: bool,
-    control_socket: Option<&Path>,
+    root: AppRootOptions<'_>,
     theme: Option<Theme>,
     import_path: Option<&str>,
     keybinds: &Keybinds,
 ) -> Result<String, String>
 {
-    render_sparse_app_config_with_finder(
-        nfqws2_config,
-        lua_dir,
-        no_nft,
-        control_socket,
-        None,
-        theme,
-        import_path,
-        keybinds,
-    )
+    render_sparse_app_config_with_prefs(root, PersistentPrefs::default(), theme, import_path, keybinds)
 }
 
 /// Returns `lua_dir` only when set and different from the auto-detected system Lua directory.
@@ -304,12 +278,14 @@ pub fn ensure_default_app_config_file(resolved: &ResolvedAppConfig, active_lua_d
         .with_file_name("theme.toml")
         .exists();
     let rendered = render_sparse_app_config_with_prefs(
-        Some(&default_nfq),
-        Some(active_lua_dir),
-        resolved.no_nft,
-        resolved
-            .control_socket
-            .as_deref(),
+        AppRootOptions {
+            nfqws2_config: Some(&default_nfq),
+            lua_dir: Some(active_lua_dir),
+            no_nft: resolved.no_nft,
+            control_socket: resolved
+                .control_socket
+                .as_deref(),
+        },
         PersistentPrefs {
             finder: None,
             hints: None,
@@ -330,13 +306,9 @@ pub fn ensure_default_app_config_file(resolved: &ResolvedAppConfig, active_lua_d
 }
 
 /// Saves Tab 7 settings sparsely (preserving omitted `[finder]` / `[hints]` sections unless passed).
-#[allow(clippy::too_many_arguments)]
 pub fn save_settings_surgically_with_prefs(
     app_cfg_path: &Path,
-    nfqws2_config: &str,
-    lua_dir: &str,
-    no_nft: bool,
-    control_socket: Option<&Path>,
+    root: AppRootOptions<'_>,
     prefs: PersistentPrefs<'_>,
     theme: Theme,
     keybinds: &Keybinds,
@@ -345,16 +317,7 @@ pub fn save_settings_surgically_with_prefs(
     let Ok(existing) = std::fs::read_to_string(app_cfg_path)
     else
     {
-        let fresh = render_sparse_app_config_with_prefs(
-            Some(nfqws2_config),
-            Some(lua_dir),
-            no_nft,
-            control_socket,
-            prefs,
-            Some(theme),
-            None,
-            keybinds,
-        )?;
+        let fresh = render_sparse_app_config_with_prefs(root, prefs, Some(theme), None, keybinds)?;
         save_app_config_to_path(app_cfg_path, &fresh)?;
         return Ok(format!("Saved {}", app_cfg_path.display()));
     };
@@ -397,14 +360,7 @@ pub fn save_settings_surgically_with_prefs(
     }
 
     let stripped = strip_root_assignments(&existing, &strip_prefixes);
-    let mut updated = update_root_scalars(
-        &stripped,
-        nfqws2_config.trim(),
-        explicit_lua_dir(Some(lua_dir)),
-        no_nft,
-        control_socket,
-        prefs.autohostlist_debug,
-    );
+    let mut updated = update_root_scalars(&stripped, normalize_root_options(root), prefs.autohostlist_debug);
 
     if let Some(f) = prefs.finder
     {
@@ -453,52 +409,15 @@ pub fn save_settings_surgically_with_prefs(
     Ok(format!("Saved {}{}", app_cfg_path.display(), note))
 }
 
-/// Saves Tab 7 settings sparsely (preserving `[finder]` unless `finder` is passed explicitly).
-#[allow(clippy::too_many_arguments)]
-pub fn save_settings_surgically_with_finder(
-    app_cfg_path: &Path,
-    nfqws2_config: &str,
-    lua_dir: &str,
-    no_nft: bool,
-    control_socket: Option<&Path>,
-    finder: Option<&FinderPrefs>,
-    theme: Theme,
-    keybinds: &Keybinds,
-) -> Result<String, String>
-{
-    save_settings_surgically_with_prefs(
-        app_cfg_path,
-        nfqws2_config,
-        lua_dir,
-        no_nft,
-        control_socket,
-        PersistentPrefs { finder, hints: None, autohostlist_debug: None },
-        theme,
-        keybinds,
-    )
-}
-
 /// Saves Tab 7 settings sparsely, preserving comments, `import` lines, `[finder]`, and `theme.toml`.
 pub fn save_settings_surgically(
     app_cfg_path: &Path,
-    nfqws2_config: &str,
-    lua_dir: &str,
-    no_nft: bool,
-    control_socket: Option<&Path>,
+    root: AppRootOptions<'_>,
     theme: Theme,
     keybinds: &Keybinds,
 ) -> Result<String, String>
 {
-    save_settings_surgically_with_finder(
-        app_cfg_path,
-        nfqws2_config,
-        lua_dir,
-        no_nft,
-        control_socket,
-        None,
-        theme,
-        keybinds,
-    )
+    save_settings_surgically_with_prefs(app_cfg_path, root, PersistentPrefs::default(), theme, keybinds)
 }
 
 /// Persists only one sparse `[section]` block inside `app_cfg_path`, preserving all other sections.

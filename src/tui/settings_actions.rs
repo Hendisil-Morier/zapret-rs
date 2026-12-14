@@ -29,19 +29,7 @@ pub(crate) fn save_app_config_from_settings(state: &mut AppState)
     let finder = state.finder_prefs();
     match crate::tui::app_config_save::save_settings_surgically_with_prefs(
         &state.app_config_path,
-        &state
-            .finder
-            .output_path,
-        &state
-            .finder
-            .lua_dir_input,
-        state
-            .finder
-            .no_nft,
-        state
-            .run
-            .control_socket_override
-            .as_deref(),
+        state.root_options(),
         crate::tui::app_config_save::PersistentPrefs {
             finder: Some(&finder),
             hints: Some(

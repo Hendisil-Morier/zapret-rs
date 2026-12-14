@@ -303,17 +303,28 @@ pub fn parse_app_config_str(
 /// Re-exported sparse diff-only config generator and surgical saver for tests and callers.
 pub use crate::tui::app_config_save::{ensure_default_app_config_file, render_sparse_app_config};
 
+/// Scalar root-level `config.toml` preamble options shared across config renders and surgical saves.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AppRootOptions<'a>
+{
+    /// Active or overridden `nfqws2.toml` path (`None` or empty omits it).
+    pub nfqws2_config: Option<&'a str>,
+    /// Active Lua script directory (`None`, empty, or auto-detected value omits it).
+    pub lua_dir: Option<&'a str>,
+    /// Manual firewall rule management flag (`--no-nft`).
+    pub no_nft: bool,
+    /// Optional daemon control IPC socket or loopback endpoint override.
+    pub control_socket: Option<&'a Path>,
+}
+
 /// Serializes active TUI paths, sparse `[theme]`, and custom `[keybinds.*]` into `config.toml`.
 pub fn render_app_config_toml(
-    nfqws2_config: Option<&str>,
-    lua_dir: Option<&str>,
-    no_nft: bool,
-    control_socket: Option<&Path>,
+    root: AppRootOptions<'_>,
     theme: &Theme,
     keybinds: &Keybinds,
 ) -> Result<String, String>
 {
-    render_sparse_app_config(nfqws2_config, lua_dir, no_nft, control_socket, Some(*theme), None, keybinds)
+    render_sparse_app_config(root, Some(*theme), None, keybinds)
 }
 
 /// Writes `toml` symlink-safely to `path`.

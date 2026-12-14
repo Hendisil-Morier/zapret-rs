@@ -12,8 +12,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// Interactive path expansion and persistent daemon override model from `config.toml`.
 use crate::tools::{DaemonAppOverrides, expand_tilde};
-/// Centralized TUI `config.toml` defaults, persistent Finder preferences, and startup resolution types.
-use crate::tui::app_config::{FinderPrefs, ResolvedAppConfig, default_app_config_path};
+/// Centralized TUI `config.toml` defaults, root options, persistent Finder preferences, and startup resolution types.
+use crate::tui::app_config::{AppRootOptions, FinderPrefs, ResolvedAppConfig, default_app_config_path};
 /// Sparse surgical persistence helper writing `[finder]` updates into `config.toml`.
 use crate::tui::app_config_save::save_finder_prefs_only;
 /// Application clipboard shortcut detector mapping `Ctrl+v` / `Ctrl+y` cleanly before mode dispatch.
@@ -196,6 +196,30 @@ impl AppState
     {
         self.finder
             .to_prefs()
+    }
+
+    /// Borrows active scalar `config.toml` preamble options from current form and run state.
+    pub fn root_options(&self) -> AppRootOptions<'_>
+    {
+        AppRootOptions {
+            nfqws2_config: Some(
+                self.finder
+                    .output_path
+                    .as_str(),
+            ),
+            lua_dir: Some(
+                self.finder
+                    .lua_dir_input
+                    .as_str(),
+            ),
+            no_nft: self
+                .finder
+                .no_nft,
+            control_socket: self
+                .run
+                .control_socket_override
+                .as_deref(),
+        }
     }
 
     /// Applies persisted [`FinderPrefs`] onto the active Tab 1 form state.

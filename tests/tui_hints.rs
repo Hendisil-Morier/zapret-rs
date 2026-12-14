@@ -199,10 +199,7 @@ fn hints_prefs_parse_strictly_and_save_surgically()
 
     let mut hints = HintsPrefs::default();
     let default_rendered = render_sparse_app_config_with_prefs(
-        None,
-        None,
-        false,
-        None,
+        zapret_rs::tui::AppRootOptions::default(),
         PersistentPrefs { finder: None, hints: Some(&hints), autohostlist_debug: None },
         None,
         None,
@@ -215,10 +212,7 @@ fn hints_prefs_parse_strictly_and_save_surgically()
     hints.dismiss_forever(HintId::FinderDomains);
     save_settings_surgically_with_prefs(
         &cfg_path,
-        "",
-        "",
-        true,
-        None,
+        zapret_rs::tui::AppRootOptions { no_nft: true, ..Default::default() },
         PersistentPrefs { finder: None, hints: Some(&hints), autohostlist_debug: None },
         Theme::neon(),
         &Keybinds::default(),

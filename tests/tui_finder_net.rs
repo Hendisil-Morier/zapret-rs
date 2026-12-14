@@ -146,10 +146,7 @@ fn finder_prefs_circular_and_network_scope_persist_through_config_toml()
 
     let prefs = state.finder_prefs();
     let saved = render_sparse_app_config_with_prefs(
-        None,
-        None,
-        false,
-        None,
+        zapret_rs::tui::AppRootOptions::default(),
         PersistentPrefs { finder: Some(&prefs), hints: None, autohostlist_debug: None },
         None,
         None,
