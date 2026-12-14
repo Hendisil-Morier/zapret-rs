@@ -7,6 +7,8 @@ use std::path::PathBuf;
 
 /// `~/` path expansion and symlink-safe file writing.
 use crate::tools::{expand_tilde, write_config_nofollow};
+/// Contextual hint identifiers embedded in Tab 5 Strategy Scan and Speed Test rows.
+use crate::tui::hints::HintId;
 /// Reused Tab 4 speed sample and before/after delta formatters.
 use crate::tui::speed::{Change, compare, describe_sample};
 /// Application state summarized in the exported debug report.
@@ -113,6 +115,7 @@ pub(crate) fn check_finder_summary(state: &AppState) -> ComponentCheck
         };
         return ComponentCheck {
             name: "Strategy Scan",
+            hint: HintId::StatusStrategyScan,
             health,
             summary,
             detail: "Switch to Tab 1 and press 'r' to probe domains and discover working desync strategies."
@@ -147,6 +150,7 @@ pub(crate) fn check_finder_summary(state: &AppState) -> ComponentCheck
         .collect();
     ComponentCheck {
         name: "Strategy Scan",
+        hint: HintId::StatusStrategyScan,
         health,
         summary: format!(
             "{} target(s) | {} matched, {} profile(s)",
@@ -178,6 +182,7 @@ pub(crate) fn check_speed_summary(state: &AppState) -> ComponentCheck
     {
         return ComponentCheck {
             name: "Speed Test",
+            hint: HintId::StatusSpeedTest,
             health: ComponentHealth::Ok,
             summary: format!("{phase} (not run yet)"),
             detail: "Switch to Tab 4 and press 'r' to measure before/after latency and throughput."
@@ -209,6 +214,7 @@ pub(crate) fn check_speed_summary(state: &AppState) -> ComponentCheck
     let health = if broke > 0 || blocked > 0 { ComponentHealth::Warn } else { ComponentHealth::Ok };
     ComponentCheck {
         name: "Speed Test",
+        hint: HintId::StatusSpeedTest,
         health,
         summary: format!(
             "{phase} | {} row(s): {fixed} fixed, {compared} compared, {blocked} blocked, {broke} broke",

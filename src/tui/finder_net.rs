@@ -16,6 +16,8 @@ use crate::config::format_mac_address;
 use crate::rawsend::{NetworkIdentityCache, NetworkSnapshot, probe_active_network};
 /// Strategy scanning report, circular cover builder, and per-network TOML rendering APIs.
 use crate::tools::{ActiveNetworkTarget, NetworkScope};
+/// Contextual hint identifier attached to the Tab 5 Active Network row.
+use crate::tui::hints::HintId;
 /// TUI state queried for attached daemon network summary and active color theme.
 use crate::tui::state::AppState;
 /// Tab 5 diagnostic row types returned by [`check_active_network`].
@@ -128,6 +130,7 @@ pub(crate) fn check_active_network(state: &AppState) -> ComponentCheck
             let source = if from_daemon { "attached daemon IPC" } else { "local 1 Hz discovery" };
             ComponentCheck {
                 name: "Active Network",
+                hint: HintId::StatusNetwork,
                 health: ComponentHealth::Ok,
                 summary: summary.clone(),
                 detail: format!(
@@ -137,6 +140,7 @@ pub(crate) fn check_active_network(state: &AppState) -> ComponentCheck
         }
         None => ComponentCheck {
             name: "Active Network",
+            hint: HintId::StatusNetwork,
             health: ComponentHealth::Warn,
             summary: "unavailable".to_owned(),
             detail: "No active default-route interface, Wi-Fi SSID, or gateway MAC detected yet; global fallback profiles remain eligible."

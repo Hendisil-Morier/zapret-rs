@@ -10,6 +10,8 @@ use std::process::{Command, Stdio};
 use crate::tools::{DnsPreset, DnsStatus, resolve_lua_scripts};
 /// Live Tab 1 (`Strategy Scan`) and Tab 4 (`Speed Test`) summary rows reused from the report module.
 use crate::tui::debug_report::{check_finder_summary, check_speed_summary};
+/// Contextual hint identifiers embedded directly on each Tab 5 component row.
+use crate::tui::hints::HintId;
 /// Control socket / loopback IPC auto-detection.
 use crate::tui::remote::detect_control_socket;
 /// Application state inspected during component status collection.
@@ -37,6 +39,8 @@ pub struct ComponentCheck
 {
     /// Short component label (`Privileges`, `Packet Driver`, `Lua Scripts`, etc.).
     pub name: &'static str,
+    /// Contextual help topic shown when `[F1]` / `[h]` opens on this row.
+    pub hint: HintId,
     /// Operational health level.
     pub health: ComponentHealth,
     /// Concise single-line status summary rendered in the table.
@@ -46,10 +50,11 @@ pub struct ComponentCheck
 }
 
 /// Builds a placeholder [`ComponentCheck`] row shown while background status checks are running.
-fn pending_check(name: &'static str, detail: &str) -> ComponentCheck
+fn pending_check(name: &'static str, hint: HintId, detail: &str) -> ComponentCheck
 {
     ComponentCheck {
         name,
+        hint,
         health: ComponentHealth::Ok,
         summary: "Checking...".to_owned(),
         detail: detail.to_owned(),
@@ -101,10 +106,15 @@ pub fn collect_component_statuses_with_cache(
         (
             pending_check(
                 "Packet Driver",
+                HintId::StatusDriver,
                 "Checking WinDivert / nftables driver availability in background.",
             ),
-            pending_check("Probe (curl)", "Checking curl capabilities in background."),
-            pending_check("DNS Resolver", "Querying OS DNS/DoH configuration in background."),
+            pending_check("Probe (curl)", HintId::StatusProbe, "Checking curl capabilities in background."),
+            pending_check(
+                "DNS Resolver",
+                HintId::StatusDns,
+                "Querying OS DNS/DoH configuration in background.",
+            ),
         )
     }
     else
@@ -193,6 +203,7 @@ fn check_web_ui(state: &AppState) -> ComponentCheck
             };
             ComponentCheck {
                 name: "Web UI",
+                hint: HintId::StatusWebUi,
                 health: ComponentHealth::Ok,
                 summary: format!("Listening at {url} ({auth_desc})"),
                 detail: format!(
@@ -202,6 +213,7 @@ fn check_web_ui(state: &AppState) -> ComponentCheck
         }
         None => ComponentCheck {
             name: "Web UI",
+            hint: HintId::StatusWebUi,
             health: ComponentHealth::Warn,
             summary: format!("Stopped (press '{web_lbl}' to start)"),
             detail: format!(
@@ -232,6 +244,7 @@ fn build_dns_resolver_check_with_keys(
     {
         return ComponentCheck {
             name: "DNS Resolver",
+            hint: HintId::StatusDns,
             health: ComponentHealth::Warn,
             summary: format!("No DNS detected on {} (preset: {preset})", st.interface),
             detail: format!(
@@ -249,6 +262,7 @@ fn build_dns_resolver_check_with_keys(
         .map_or_else(String::new, |e| format!(" | {e}"));
     ComponentCheck {
         name: "DNS Resolver",
+        hint: HintId::StatusDns,
         health: ComponentHealth::Ok,
         summary: format!("{list} on {}{enc_suffix}", st.interface),
         detail: format!(
@@ -274,6 +288,7 @@ fn check_privileges(state: &AppState) -> ComponentCheck
         {
             ComponentCheck {
                 name: "Privileges",
+                hint: HintId::StatusPrivileges,
                 health: ComponentHealth::Ok,
                 summary: "Administrator (elevated)".to_owned(),
                 detail: "Process token is elevated; WinDivert driver loading is permitted.".to_owned(),
@@ -283,6 +298,7 @@ fn check_privileges(state: &AppState) -> ComponentCheck
         {
             ComponentCheck {
                 name: "Privileges",
+                hint: HintId::StatusPrivileges,
                 health: ComponentHealth::Err,
                 summary: "Standard user (not elevated)".to_owned(),
                 detail: format!(
@@ -299,6 +315,7 @@ fn check_privileges(state: &AppState) -> ComponentCheck
         {
             ComponentCheck {
                 name: "Privileges",
+                hint: HintId::StatusPrivileges,
                 health: ComponentHealth::Ok,
                 summary: format!(
                     "UID {} | CAP_NET_ADMIN+RAW active",
@@ -313,6 +330,7 @@ fn check_privileges(state: &AppState) -> ComponentCheck
         {
             ComponentCheck {
                 name: "Privileges",
+                hint: HintId::StatusPrivileges,
                 health: ComponentHealth::Err,
                 summary: format!(
                     "UID {} | missing network caps",
@@ -365,6 +383,7 @@ fn check_lua_scripts(state: &AppState) -> ComponentCheck
                 .unwrap_or_else(|| ".".to_owned());
             ComponentCheck {
                 name: "Lua Scripts",
+                hint: HintId::StatusLua,
                 health: ComponentHealth::Ok,
                 summary: format!("{} script(s) in {dir}", paths.len()),
                 detail: format!(
@@ -381,6 +400,7 @@ fn check_lua_scripts(state: &AppState) -> ComponentCheck
         }
         Err(err) => ComponentCheck {
             name: "Lua Scripts",
+            hint: HintId::StatusLua,
             health: ComponentHealth::Err,
             summary: "Lua scripts missing".to_owned(),
             detail: err,
@@ -404,6 +424,7 @@ fn check_config(state: &AppState) -> ComponentCheck
             .primary_label();
         return ComponentCheck {
             name: "Config",
+            hint: HintId::StatusConfig,
             health: ComponentHealth::Warn,
             summary: format!(
                 "No active config ({})",
@@ -422,6 +443,7 @@ fn check_config(state: &AppState) -> ComponentCheck
     {
         return ComponentCheck {
             name: "Config",
+            hint: HintId::StatusConfig,
             health: ComponentHealth::Err,
             summary: format!(
                 "Invalid TOML ({})",
@@ -434,6 +456,7 @@ fn check_config(state: &AppState) -> ComponentCheck
     }
     ComponentCheck {
         name: "Config",
+        hint: HintId::StatusConfig,
         health: ComponentHealth::Ok,
         summary: format!(
             "Valid ({} profile(s))",
@@ -531,5 +554,11 @@ fn check_daemon_ipc(state: &AppState, win_svc_note: Option<&str>) -> ComponentCh
         RunStatus::Error(_) => ComponentHealth::Err,
         _ => ComponentHealth::Ok,
     };
-    ComponentCheck { name: "Daemon & IPC", health, summary: base_summary, detail }
+    ComponentCheck {
+        name: "Daemon & IPC",
+        hint: HintId::StatusDaemonIpc,
+        health,
+        summary: base_summary,
+        detail,
+    }
 }

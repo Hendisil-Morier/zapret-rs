@@ -20,6 +20,8 @@ use crate::tools::{CurlProbeBackend, DnsStatus, ScServiceState, detect_dns_statu
 /// `curl` probe backend, OS DNS snapshot, Windows runner state enum, and background query helpers.
 #[cfg(windows)]
 use crate::tools::{is_windows_task_installed, query_windows_service_state};
+/// Contextual hint identifier attached to external driver and probe rows.
+use crate::tui::hints::HintId;
 /// Mutable TUI application state updated when a background probe completes.
 use crate::tui::state::AppState;
 /// Component health status structs constructed by external checks.
@@ -74,6 +76,7 @@ fn check_packet_driver_raw(exe_path: &str, no_nft: bool) -> ComponentCheck
         {
             (Ok(_), true) => ComponentCheck {
                 name: "Packet Driver",
+                hint: HintId::StatusDriver,
                 health: ComponentHealth::Ok,
                 summary: "WinDivert.dll + WinDivert64.sys ready".to_owned(),
                 detail: "WinDivert 2.2 DLL loaded cleanly and WinDivert64.sys kernel driver is present."
@@ -81,6 +84,7 @@ fn check_packet_driver_raw(exe_path: &str, no_nft: bool) -> ComponentCheck
             },
             (Ok(_), false) => ComponentCheck {
                 name: "Packet Driver",
+                hint: HintId::StatusDriver,
                 health: ComponentHealth::Warn,
                 summary: "WinDivert.dll loaded; WinDivert64.sys not beside exe".to_owned(),
                 detail: "WinDivert.dll loaded, but WinDivert64.sys was not found next to zapret-rs.exe or in System32\\drivers. Keep WinDivert64.sys in the same folder as zapret-rs.exe."
@@ -88,6 +92,7 @@ fn check_packet_driver_raw(exe_path: &str, no_nft: bool) -> ComponentCheck
             },
             (Err(err), _) => ComponentCheck {
                 name: "Packet Driver",
+                hint: HintId::StatusDriver,
                 health: ComponentHealth::Err,
                 summary: "WinDivert.dll unavailable".to_owned(),
                 detail: format!(
@@ -103,6 +108,7 @@ fn check_packet_driver_raw(exe_path: &str, no_nft: bool) -> ComponentCheck
         {
             return ComponentCheck {
                 name: "Packet Driver",
+                hint: HintId::StatusDriver,
                 health: ComponentHealth::Warn,
                 summary: "NFQUEUE | manual nftables (--no-nft)".to_owned(),
                 detail: "Automatic nftables management is disabled (--no-nft); ensure your own NFQUEUE rules are loaded."
@@ -126,6 +132,7 @@ fn check_packet_driver_raw(exe_path: &str, no_nft: bool) -> ComponentCheck
                     .to_owned();
                 ComponentCheck {
                     name: "Packet Driver",
+                    hint: HintId::StatusDriver,
                     health: ComponentHealth::Ok,
                     summary: format!("NFQUEUE + {ver}"),
                     detail: format!("Detected {ver} for automatic temporary nftables queue rules."),
@@ -133,6 +140,7 @@ fn check_packet_driver_raw(exe_path: &str, no_nft: bool) -> ComponentCheck
             }
             Ok(out) => ComponentCheck {
                 name: "Packet Driver",
+                hint: HintId::StatusDriver,
                 health: ComponentHealth::Err,
                 summary: format!("nft exited with {}", out.status),
                 detail: "nft binary returned non-zero status; pass --no-nft or verify nftables installation."
@@ -140,6 +148,7 @@ fn check_packet_driver_raw(exe_path: &str, no_nft: bool) -> ComponentCheck
             },
             Err(err) => ComponentCheck {
                 name: "Packet Driver",
+                hint: HintId::StatusDriver,
                 health: ComponentHealth::Err,
                 summary: "nft binary not found".to_owned(),
                 detail: format!("Failed to run nft ({err}). Install nftables or launch with --no-nft."),
@@ -180,6 +189,7 @@ fn check_curl_probe() -> ComponentCheck
             {
                 ComponentCheck {
                     name: "Probe (curl)",
+                    hint: HintId::StatusProbe,
                     health: ComponentHealth::Ok,
                     summary: format!("{short_ver} (HTTP/3 ready)"),
                     detail: format!("{first_line} — HTTP/1.1, TLS 1.2/1.3, and HTTP/3 probes are supported."),
@@ -189,6 +199,7 @@ fn check_curl_probe() -> ComponentCheck
             {
                 ComponentCheck {
                     name: "Probe (curl)",
+                    hint: HintId::StatusProbe,
                     health: ComponentHealth::Warn,
                     summary: format!("{short_ver} (no HTTP/3)"),
                     detail: format!(
@@ -199,6 +210,7 @@ fn check_curl_probe() -> ComponentCheck
         }
         Ok(out) => ComponentCheck {
             name: "Probe (curl)",
+            hint: HintId::StatusProbe,
             health: ComponentHealth::Err,
             summary: format!("curl exited with {}", out.status),
             detail:
@@ -207,6 +219,7 @@ fn check_curl_probe() -> ComponentCheck
         },
         Err(err) => ComponentCheck {
             name: "Probe (curl)",
+            hint: HintId::StatusProbe,
             health: ComponentHealth::Err,
             summary: "curl not found on PATH".to_owned(),
             detail: format!("Failed to execute curl ({err}). Install curl and ensure it is on PATH."),

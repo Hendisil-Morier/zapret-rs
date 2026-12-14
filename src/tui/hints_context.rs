@@ -27,7 +27,7 @@ use crate::tui::theme::split_banner_and_two_columns;
 /// Navigation, action, tab-focus, and Tab 1 panel/status enums.
 use crate::tui::types::{ActiveTab, AppAction, ConfigFocus, FinderFocus, FinderStatus, RunFocus};
 
-/// Ordered Tab 1 Finder field identifiers matching `FinderField::ALL`.
+/// Ordered Finder hint targets aligned 1:1 with `FinderField::ALL`.
 pub const FINDER_FIELD_HINTS: &[HintId] = {
     /// Unqualified Tab 1 hint variants aligned 1:1 with `FinderField::ALL`.
     use HintId::*;
@@ -48,21 +48,6 @@ pub const FINDER_FIELD_HINTS: &[HintId] = {
         FinderNetworkScope,
     ]
 };
-
-/// Ordered Tab 5 check labels paired explicitly with their [`HintId`] targets.
-pub const STATUS_CHECK_HINTS: &[(&str, HintId)] = &[
-    ("Privileges", HintId::StatusPrivileges),
-    ("Packet Driver", HintId::StatusDriver),
-    ("Lua Scripts", HintId::StatusLua),
-    ("Probe (curl)", HintId::StatusProbe),
-    ("DNS Resolver", HintId::StatusDns),
-    ("Config", HintId::StatusConfig),
-    ("Daemon & IPC", HintId::StatusDaemonIpc),
-    ("Web UI", HintId::StatusWebUi),
-    ("Strategy Scan", HintId::StatusStrategyScan),
-    ("Speed Test", HintId::StatusSpeedTest),
-    ("Active Network", HintId::StatusNetwork),
-];
 
 /// Ordered Tab 7 option row [`HintId`] targets matching `SettingRow::ALL`.
 pub const SETTING_ROW_HINTS: &[HintId] = &[
@@ -183,15 +168,13 @@ pub(crate) fn resolve_hint_context(state: &AppState, body: Rect) -> Option<(Hint
             let sel = state
                 .status
                 .selected;
-            let name = state
+            let checks = &state
                 .status
-                .checks
+                .checks;
+            let hint_id = checks
                 .get(sel)?
-                .name;
-            let (_, hint_id) = STATUS_CHECK_HINTS
-                .iter()
-                .find(|&&(candidate, _)| candidate == name)?;
-            Some((*hint_id, row_anchor(STATUS_CHECK_HINTS.len(), sel, rows[0], 2).1))
+                .hint;
+            Some((hint_id, row_anchor(checks.len(), sel, rows[0], 2).1))
         }
         ActiveTab::Hostlist =>
         {

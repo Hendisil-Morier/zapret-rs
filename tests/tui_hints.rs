@@ -24,9 +24,10 @@ use zapret_rs::tui::app_config_save::{
 use zapret_rs::tui::{
     AppAction, AppState, DEFAULT_HINTS_TOML, HintCatalog, HintId, HintState, HintsMode, HintsPrefs, Keybinds,
     Theme, active_hint_id, draw_app,
-    hints_context::{FINDER_FIELD_HINTS, SETTING_ROW_HINTS, STATUS_CHECK_HINTS},
+    hints_context::{FINDER_FIELD_HINTS, SETTING_ROW_HINTS},
     mouse::handle_mouse_event,
     resolve_key_placeholders,
+    status_check::collect_component_statuses,
 };
 
 /// Generates a unique temporary directory under `$TMPDIR` for test isolation.
@@ -593,7 +594,7 @@ fn help_modal_displays_hint_toggle_and_dismiss_keybinds()
     assert!(screen.contains("[D] Dismiss Active Hint"));
 }
 
-/// Ensures explicit `hints_context` hint slices align 1:1 with Tab 1, Tab 5, and Tab 7 fields.
+/// Ensures explicit `hints_context` hint slices and Tab 5 `ComponentCheck::hint` entries remain aligned.
 #[test]
 fn hint_id_slice_ranges_remain_aligned()
 {
@@ -602,9 +603,31 @@ fn hint_id_slice_ranges_remain_aligned()
     assert_eq!(FINDER_FIELD_HINTS[11], HintId::FinderDomainScope);
     assert_eq!(FINDER_FIELD_HINTS[12], HintId::FinderCircular);
     assert_eq!(FINDER_FIELD_HINTS[13], HintId::FinderNetworkScope);
-    assert_eq!(STATUS_CHECK_HINTS[0], ("Privileges", HintId::StatusPrivileges));
-    assert_eq!(STATUS_CHECK_HINTS[9], ("Speed Test", HintId::StatusSpeedTest));
-    assert_eq!(STATUS_CHECK_HINTS[10], ("Active Network", HintId::StatusNetwork));
+    let mut state = isolated_hint_state();
+    state
+        .status
+        .refresh_pending = true;
+    let checks = collect_component_statuses(&state);
+    let actual: Vec<(&str, HintId)> = checks
+        .iter()
+        .map(|c| (c.name, c.hint))
+        .collect();
+    assert_eq!(
+        actual,
+        vec![
+            ("Privileges", HintId::StatusPrivileges),
+            ("Packet Driver", HintId::StatusDriver),
+            ("Lua Scripts", HintId::StatusLua),
+            ("Probe (curl)", HintId::StatusProbe),
+            ("DNS Resolver", HintId::StatusDns),
+            ("Config", HintId::StatusConfig),
+            ("Daemon & IPC", HintId::StatusDaemonIpc),
+            ("Web UI", HintId::StatusWebUi),
+            ("Strategy Scan", HintId::StatusStrategyScan),
+            ("Speed Test", HintId::StatusSpeedTest),
+            ("Active Network", HintId::StatusNetwork),
+        ]
+    );
     assert_eq!(SETTING_ROW_HINTS[0], HintId::SettingsTheme);
     assert_eq!(SETTING_ROW_HINTS[6], HintId::SettingsResetHints);
 }
