@@ -24,6 +24,7 @@ use zapret_rs::tui::app_config_save::{
 use zapret_rs::tui::{
     AppAction, AppState, DEFAULT_HINTS_TOML, HintCatalog, HintId, HintState, HintsMode, HintsPrefs, Keybinds,
     Theme, active_hint_id, draw_app,
+    finder_specs::FINDER_FIELD_SPECS,
     hints_context::{FINDER_FIELD_HINTS, SETTING_ROW_HINTS},
     mouse::handle_mouse_event,
     resolve_key_placeholders,
@@ -588,15 +589,20 @@ fn help_modal_displays_hint_toggle_and_dismiss_keybinds()
     assert!(screen.contains("[D] Dismiss Active Hint"));
 }
 
-/// Ensures explicit `hints_context` hint slices and Tab 5 `ComponentCheck::hint` entries remain aligned.
+/// Ensures `FINDER_FIELD_SPECS`, `hints_context` slices, and Tab 5 `ComponentCheck::hint` entries remain aligned.
 #[test]
 fn hint_id_slice_ranges_remain_aligned()
 {
+    assert_eq!(FINDER_FIELD_SPECS.len(), zapret_rs::tui::FinderField::ALL.len());
     assert_eq!(FINDER_FIELD_HINTS.len(), zapret_rs::tui::FinderField::ALL.len());
-    assert_eq!(FINDER_FIELD_HINTS[0], HintId::FinderDomains);
-    assert_eq!(FINDER_FIELD_HINTS[11], HintId::FinderDomainScope);
-    assert_eq!(FINDER_FIELD_HINTS[12], HintId::FinderCircular);
-    assert_eq!(FINDER_FIELD_HINTS[13], HintId::FinderNetworkScope);
+    for (idx, (&field, spec)) in zapret_rs::tui::FinderField::ALL
+        .iter()
+        .zip(FINDER_FIELD_SPECS.iter())
+        .enumerate()
+    {
+        assert_eq!(spec.field, field, "FinderField spec mismatch at index {idx}");
+        assert_eq!(spec.hint, FINDER_FIELD_HINTS[idx], "Finder hint mismatch at index {idx}");
+    }
     let mut state = isolated_hint_state();
     state
         .status

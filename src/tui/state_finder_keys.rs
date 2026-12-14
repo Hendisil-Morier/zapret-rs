@@ -3,8 +3,8 @@
 /// Keyboard key codes, modifiers, and events handled inside the Strategy Finder form and text editor.
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-/// Strategy scan thoroughness cycled by the Strategy Level field.
-use crate::tools::ScanLevel;
+/// Declarative Tab 1 Strategy Finder row descriptors unifying text, boolean, and cycle controls.
+use crate::tui::finder_specs::{FinderFieldKind, finder_field_spec};
 /// Application state updated by Strategy Finder keyboard actions.
 use crate::tui::state::AppState;
 /// Navigation, form descriptors, action results, and scroll/selection helpers.
@@ -174,48 +174,22 @@ impl AppState
     /// Returns character count of the currently focused text field (`0` for non-text fields).
     fn focused_text_buf_len(&self) -> usize
     {
-        match self.focused_field()
+        match finder_field_spec(self.focused_field()).kind
         {
-            FinderField::Domains => self
-                .finder
-                .domains_input
+            FinderFieldKind::Text { get, .. } => get(&self.finder)
                 .chars()
                 .count(),
-            FinderField::LuaDir => self
-                .finder
-                .lua_dir_input
-                .chars()
-                .count(),
-            FinderField::OutputPath => self
-                .finder
-                .output_path
-                .chars()
-                .count(),
-            _ => 0,
+            FinderFieldKind::Bool { .. } | FinderFieldKind::Cycle { .. } => 0,
         }
     }
 
     /// Returns a mutable reference to the active text field buffer, or `None` for non-text fields.
     pub(crate) fn focused_text_buf_mut(&mut self) -> Option<&mut String>
     {
-        match self.focused_field()
+        match finder_field_spec(self.focused_field()).kind
         {
-            FinderField::Domains => Some(
-                &mut self
-                    .finder
-                    .domains_input,
-            ),
-            FinderField::LuaDir => Some(
-                &mut self
-                    .finder
-                    .lua_dir_input,
-            ),
-            FinderField::OutputPath => Some(
-                &mut self
-                    .finder
-                    .output_path,
-            ),
-            _ => None,
+            FinderFieldKind::Text { get_mut, .. } => Some(get_mut(&mut self.finder)),
+            FinderFieldKind::Bool { .. } | FinderFieldKind::Cycle { .. } => None,
         }
     }
 
@@ -421,113 +395,29 @@ impl AppState
         AppAction::None
     }
 
-    /// Returns a mutable reference to the focused Tab 1 boolean toggle, if any.
-    fn focused_bool_mut(&mut self) -> Option<&mut bool>
-    {
-        /// Unqualified boolean field variants toggled by Space or Enter on Tab 1.
-        use FinderField::{Circular, NoNft, ProtoHttp, ProtoHttp3, ProtoTls12, ProtoTls13, StopOnFirst};
-        let field = self.focused_field();
-        let f = &mut self.finder;
-        Some(match field
-        {
-            ProtoHttp =>
-            {
-                &mut f
-                    .prefs
-                    .proto_http
-            }
-            ProtoTls12 =>
-            {
-                &mut f
-                    .prefs
-                    .proto_tls12
-            }
-            ProtoTls13 =>
-            {
-                &mut f
-                    .prefs
-                    .proto_tls13
-            }
-            ProtoHttp3 =>
-            {
-                &mut f
-                    .prefs
-                    .proto_http3
-            }
-            StopOnFirst =>
-            {
-                &mut f
-                    .prefs
-                    .stop_on_first
-            }
-            NoNft => &mut f.no_nft,
-            Circular =>
-            {
-                &mut f
-                    .prefs
-                    .circular
-            }
-            _ => return None,
-        })
-    }
-
     /// Toggles the focused Strategy Finder option or enters text-editing mode for text fields.
     pub(crate) fn activate_focused_finder_field(&mut self)
     {
         self.reset_hint();
-        if let Some(len) = self
-            .focused_text_buf_mut()
-            .map(|buf| buf.len())
+        match finder_field_spec(self.focused_field()).kind
         {
-            self.finder
-                .editing_text = true;
-            self.finder
-                .text_cursor = len;
-            self.status_banner =
-                "Editing field: Left/Right move cursor, Home/End jump, Del deletes forward, Enter/Esc done."
-                    .to_owned();
-            return;
-        }
-        if let Some(flag) = self.focused_bool_mut()
-        {
-            *flag = !*flag;
-            return;
-        }
-        let field = self.focused_field();
-        let prefs = &mut self
-            .finder
-            .prefs;
-        match field
-        {
-            FinderField::IpMode =>
+            FinderFieldKind::Text { get_mut, .. } =>
             {
-                prefs.ip_mode = prefs
-                    .ip_mode
-                    .next();
+                let len = get_mut(&mut self.finder).len();
+                self.finder
+                    .editing_text = true;
+                self.finder
+                    .text_cursor = len;
+                self.status_banner =
+                    "Editing field: Left/Right move cursor, Home/End jump, Del deletes forward, Enter/Esc done."
+                        .to_owned();
             }
-            FinderField::Level =>
+            FinderFieldKind::Bool { get_mut, .. } =>
             {
-                prefs.level = match prefs.level
-                {
-                    ScanLevel::Quick => ScanLevel::Standard,
-                    ScanLevel::Standard => ScanLevel::Force,
-                    ScanLevel::Force => ScanLevel::Quick,
-                };
+                let flag = get_mut(&mut self.finder);
+                *flag = !*flag;
             }
-            FinderField::DomainScope =>
-            {
-                prefs.domain_scope = prefs
-                    .domain_scope
-                    .next();
-            }
-            FinderField::NetworkScope =>
-            {
-                prefs.network_scope = prefs
-                    .network_scope
-                    .next();
-            }
-            _ =>
-            {}
+            FinderFieldKind::Cycle { cycle, .. } => cycle(&mut self.finder),
         }
     }
 }

@@ -24,6 +24,8 @@ pub mod debug_report;
 pub mod editor;
 /// Active network targeting and `circular` failover TOML rendering helpers for Tab 1 Finder.
 pub mod finder_net;
+/// Declarative Tab 1 Strategy Finder row specifications unifying labels, styles, hints, and edits.
+pub mod finder_specs;
 /// Contextual TUI hint catalog embedded from `config/hints.toml` with optional user overrides.
 pub mod hints;
 /// Active focus-to-hint resolution and `AppState` contextual hint lifecycle methods.

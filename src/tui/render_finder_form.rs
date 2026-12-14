@@ -9,6 +9,8 @@ use ratatui::{
     widgets::{List, ListItem},
 };
 
+/// Declarative Tab 1 Strategy Finder field specifications driving row labels, colors, and formatting.
+use crate::tui::finder_specs::{FinderFieldKind, finder_field_spec};
 /// Application state read while rendering Strategy Finder form fields.
 use crate::tui::state::AppState;
 /// Shared panel border helper.
@@ -134,37 +136,6 @@ fn checkbox_span(checked: bool, t: &Theme) -> Span<'static>
     }
 }
 
-/// Builds the `(label, label color, value span)` triple for the `Domain Scope`, `Failover`, and `Network Scope` rows.
-fn scope_row(state: &AppState, field: FinderField) -> (&'static str, Color, Span<'static>)
-{
-    let t = &state.theme;
-    let p = &state
-        .finder
-        .prefs;
-    match field
-    {
-        FinderField::DomainScope => (
-            "Domain Scope ",
-            t.special_bright,
-            Span::styled(
-                p.domain_scope
-                    .label(),
-                Style::default().fg(t.warn_bright),
-            ),
-        ),
-        FinderField::Circular => ("Failover     ", t.warn, checkbox_span(p.circular, t)),
-        FinderField::NetworkScope => (
-            "Network Scope",
-            t.special_bright,
-            Span::styled(
-                crate::tui::finder_net::format_finder_network_scope_label(p.network_scope),
-                Style::default().fg(t.warn_bright),
-            ),
-        ),
-        _ => ("", t.muted, Span::raw("")),
-    }
-}
-
 /// Renders one formatted row for [`FinderField`] inside the left Setup card.
 fn format_form_row(
     state: &AppState,
@@ -174,99 +145,32 @@ fn format_form_row(
 ) -> ListItem<'static>
 {
     let t = &state.theme;
-    let p = &state
-        .finder
-        .prefs;
-    let (label, lbl_col, value_span) = match field
+    let f = &state.finder;
+    let spec = finder_field_spec(field);
+    let lbl_col = (spec.label_color)(t);
+    let value_span = match spec.kind
     {
-        FinderField::Domains =>
+        FinderFieldKind::Text { get, placeholder, value_color, .. } =>
         {
-            let span = if state
-                .finder
-                .domains_input
-                .is_empty()
+            let text = get(f);
+            if text.is_empty()
                 && !focused
+                && let Some(hint) = placeholder
             {
-                Span::styled("<press Enter to type domain(s)>", Style::default().fg(t.muted))
+                Span::styled(hint, Style::default().fg(t.muted))
             }
             else
             {
-                text_field_span(
-                    &state
-                        .finder
-                        .domains_input,
-                    state,
-                    focused,
-                    t.accent_bright,
-                    value_cols,
-                )
-            };
-            ("Domains      ", t.accent_bright, span)
+                text_field_span(text, state, focused, value_color(t), value_cols)
+            }
         }
-        FinderField::ProtoHttp => ("HTTP (80)    ", t.info, checkbox_span(p.proto_http, t)),
-        FinderField::ProtoTls12 => ("TLS 1.2 (443)", t.info, checkbox_span(p.proto_tls12, t)),
-        FinderField::ProtoTls13 => ("TLS 1.3 (443)", t.info, checkbox_span(p.proto_tls13, t)),
-        FinderField::ProtoHttp3 => ("HTTP/3 (UDP) ", t.info, checkbox_span(p.proto_http3, t)),
-        FinderField::IpMode => (
-            "IP Version   ",
-            t.special_bright,
-            Span::styled(
-                p.ip_mode
-                    .label(),
-                Style::default().fg(t.warn_bright),
-            ),
-        ),
-        FinderField::Level => (
-            "Scan Level   ",
-            t.special_bright,
-            Span::styled(
-                p.level
-                    .as_str(),
-                Style::default().fg(t.special_bright),
-            ),
-        ),
-        FinderField::StopOnFirst => ("Stop On First", t.warn, checkbox_span(p.stop_on_first, t)),
-        FinderField::NoNft => (
-            if cfg!(windows) { "Manual Filter" } else { "Manual nft   " },
-            t.warn,
-            checkbox_span(
-                state
-                    .finder
-                    .no_nft,
-                t,
-            ),
-        ),
-        FinderField::LuaDir => (
-            "Lua Dir      ",
-            t.ok_bright,
-            text_field_span(
-                &state
-                    .finder
-                    .lua_dir_input,
-                state,
-                focused,
-                t.info,
-                value_cols,
-            ),
-        ),
-        FinderField::OutputPath => (
-            "Config Path  ",
-            t.ok_bright,
-            text_field_span(
-                &state
-                    .finder
-                    .output_path,
-                state,
-                focused,
-                t.info,
-                value_cols,
-            ),
-        ),
-        FinderField::DomainScope | FinderField::Circular | FinderField::NetworkScope =>
+        FinderFieldKind::Bool { get, .. } => checkbox_span(get(f), t),
+        FinderFieldKind::Cycle { display, value_color, .. } =>
         {
-            scope_row(state, field)
+            Span::styled(display(f).into_owned(), Style::default().fg(value_color(t)))
         }
     };
+    let label = spec.label;
 
     let prefix = if focused { "> " } else { "  " };
     if focused

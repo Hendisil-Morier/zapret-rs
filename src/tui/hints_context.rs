@@ -10,6 +10,8 @@ use ratatui::layout::{Constraint, Direction, Layout, Rect};
 
 /// Domain manager mode selector determining whether Tab 6 hints show the onboarding panel.
 use crate::tools::DomainManagerMode;
+/// Declarative Tab 1 Strategy Finder row specifications supplying per-row contextual [`HintId`] targets.
+use crate::tui::finder_specs::FINDER_FIELD_SPECS;
 /// Contextual hint catalog identifier enum and ordered variant slice.
 use crate::tui::hints::HintId;
 /// Tab 6 Auto Hostlist versus Blacklist focus selector.
@@ -27,27 +29,20 @@ use crate::tui::theme::split_banner_and_two_columns;
 /// Navigation, action, tab-focus, and Tab 1 panel/status enums.
 use crate::tui::types::{ActiveTab, AppAction, ConfigFocus, FinderFocus, FinderStatus, RunFocus};
 
-/// Ordered Finder hint targets aligned 1:1 with `FinderField::ALL`.
-pub const FINDER_FIELD_HINTS: &[HintId] = {
-    /// Unqualified Tab 1 hint variants aligned 1:1 with `FinderField::ALL`.
-    use HintId::*;
-    &[
-        FinderDomains,
-        FinderProtoHttp,
-        FinderProtoTls12,
-        FinderProtoTls13,
-        FinderProtoHttp3,
-        FinderIpMode,
-        FinderLevel,
-        FinderStopOnFirst,
-        FinderNoNft,
-        FinderLuaDir,
-        FinderOutputPath,
-        FinderDomainScope,
-        FinderCircular,
-        FinderNetworkScope,
-    ]
+/// Fixed-size array of Tab 1 Finder hint targets derived at compile time from [`FINDER_FIELD_SPECS`].
+const FINDER_FIELD_HINT_TABLE: [HintId; FINDER_FIELD_SPECS.len()] = {
+    let mut out = [HintId::FinderDomains; FINDER_FIELD_SPECS.len()];
+    let mut i = 0;
+    while i < FINDER_FIELD_SPECS.len()
+    {
+        out[i] = FINDER_FIELD_SPECS[i].hint;
+        i += 1;
+    }
+    out
 };
+
+/// Ordered Finder hint targets aligned 1:1 with `FinderField::ALL`.
+pub const FINDER_FIELD_HINTS: &[HintId] = &FINDER_FIELD_HINT_TABLE;
 
 /// Ordered Tab 7 option row [`HintId`] targets matching `SettingRow::ALL`.
 pub const SETTING_ROW_HINTS: &[HintId] = &[

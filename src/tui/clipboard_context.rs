@@ -2,6 +2,8 @@
 
 /// System clipboard / OSC 52 I/O primitives and single-line text sanitizer.
 use crate::tui::clipboard::{copy_to_clipboard, paste_from_clipboard, sanitize_paste_text};
+/// Declarative Tab 1 Strategy Finder row descriptors providing text-field extractors.
+use crate::tui::finder_specs::{FinderFieldKind, finder_field_spec};
 /// Byte-sliced hex + ASCII formatter reused when copying packet details from Tab 2.
 use crate::tui::inspect_ui::format_hex_dump;
 /// Interactive prompt kind distinguishing plain-text domain entry from Web UI launch.
@@ -14,8 +16,8 @@ use crate::tui::settings_tab::{KEYBIND_ENTRIES, SettingsFocus};
 use crate::tui::speed::describe_sample;
 /// Top-level mutable TUI application state inspected and updated by copy/paste helpers.
 use crate::tui::state::AppState;
-/// Navigation, tab, field, and panel focus enums for context-aware selection resolution.
-use crate::tui::types::{ActiveTab, ConfigFocus, FinderField, FinderFocus, RunFocus};
+/// Navigation, tab, and panel focus enums for context-aware selection resolution.
+use crate::tui::types::{ActiveTab, ConfigFocus, FinderFocus, RunFocus};
 
 /// Extracts copyable text from Tab 1 (`Setup` text buffer, `Results` row, or `Live Scan Log`).
 fn copyable_finder_text(state: &AppState) -> Option<(&'static str, String)>
@@ -24,32 +26,15 @@ fn copyable_finder_text(state: &AppState) -> Option<(&'static str, String)>
         .focus
         .finder
     {
-        FinderFocus::Setup =>
+        FinderFocus::Setup => match finder_field_spec(state.focused_field()).kind
         {
-            let text = match state.focused_field()
+            FinderFieldKind::Text { get, .. } =>
             {
-                FinderField::Domains =>
-                {
-                    &state
-                        .finder
-                        .domains_input
-                }
-                FinderField::LuaDir =>
-                {
-                    &state
-                        .finder
-                        .lua_dir_input
-                }
-                FinderField::OutputPath =>
-                {
-                    &state
-                        .finder
-                        .output_path
-                }
-                _ => return None,
-            };
-            (!text.is_empty()).then(|| ("field value", text.clone()))
-        }
+                let text = get(&state.finder);
+                (!text.is_empty()).then(|| ("field value", text.to_owned()))
+            }
+            FinderFieldKind::Bool { .. } | FinderFieldKind::Cycle { .. } => None,
+        },
         FinderFocus::Results => state
             .finder
             .targets
