@@ -1,5 +1,8 @@
 //! Declarative Tab 7 (`Settings`) option descriptors unifying render, edit, reset, hint, and copy behavior.
 
+/// Optional filesystem paths edited by `control_socket` and `autohostlist_debug` rows.
+use std::path::PathBuf;
+
 /// Path helpers shared across Tab 7 option edit seeds, commits, and resets.
 use crate::tools::{
     default_autohostlist_debug_path, default_output_config_path, detect_lua_dir, expand_tilde,
@@ -62,6 +65,131 @@ fn no_highlight(_: &AppState) -> bool
 fn no_copy(_: &AppState) -> Option<(&'static str, String)>
 {
     None
+}
+
+/// Formats an optional override path, falling back to `empty_label` when unset.
+fn display_opt_path(slot: Option<&PathBuf>, empty_label: &str) -> String
+{
+    slot.map_or_else(
+        || empty_label.to_owned(),
+        |p| {
+            p.display()
+                .to_string()
+        },
+    )
+}
+
+/// Stores an optional override path from Tab 7 inline input and marks Settings dirty.
+fn apply_opt_path(slot: &mut Option<PathBuf>, val: &str, dirty: &mut bool)
+{
+    *slot = (!val.is_empty()).then(|| expand_tilde(val));
+    *dirty = true;
+}
+
+/// Clears an optional override path back to `None` and marks Settings dirty.
+fn reset_opt_path(slot: &mut Option<PathBuf>, dirty: &mut bool)
+{
+    *slot = None;
+    *dirty = true;
+}
+
+/// Extracts `(copy_label, path)` for Tab 7 optional path overrides.
+fn copy_opt_path(slot: Option<&PathBuf>, label: &'static str) -> Option<(&'static str, String)>
+{
+    slot.map(|p| {
+        (
+            label,
+            p.display()
+                .to_string(),
+        )
+    })
+}
+
+/// Formats or seeds the `control_socket` override row (`empty_label` when unset).
+fn ctrl_sock_display(s: &AppState, empty_label: &str) -> String
+{
+    display_opt_path(
+        s.run
+            .control_socket_override
+            .as_ref(),
+        empty_label,
+    )
+}
+
+/// Updates or clears `control_socket_override` and marks Settings dirty.
+fn ctrl_sock_apply(s: &mut AppState, val: &str)
+{
+    apply_opt_path(
+        &mut s
+            .run
+            .control_socket_override,
+        val,
+        &mut s
+            .settings
+            .dirty,
+    );
+}
+
+/// Resets `control_socket_override` back to auto-detection.
+fn ctrl_sock_reset(s: &mut AppState)
+{
+    reset_opt_path(
+        &mut s
+            .run
+            .control_socket_override,
+        &mut s
+            .settings
+            .dirty,
+    );
+}
+
+/// Formats `autohostlist_debug` default seed beside `nfqws2.toml` when unset.
+fn debug_log_seed(s: &AppState) -> String
+{
+    s.daemon_overrides
+        .autohostlist_debug
+        .as_ref()
+        .map_or_else(
+            || {
+                default_autohostlist_debug_path(Some(&expand_tilde(
+                    &s.finder
+                        .output_path,
+                )))
+                .display()
+                .to_string()
+            },
+            |p| {
+                p.display()
+                    .to_string()
+            },
+        )
+}
+
+/// Updates or clears `autohostlist_debug` and marks Settings dirty.
+fn debug_log_apply(s: &mut AppState, val: &str)
+{
+    apply_opt_path(
+        &mut s
+            .daemon_overrides
+            .autohostlist_debug,
+        val,
+        &mut s
+            .settings
+            .dirty,
+    );
+}
+
+/// Clears `autohostlist_debug` back to off.
+fn debug_log_reset(s: &mut AppState)
+{
+    reset_opt_path(
+        &mut s
+            .daemon_overrides
+            .autohostlist_debug,
+        &mut s
+            .settings
+            .dirty,
+    );
 }
 
 /// Ordered Tab 7 option descriptors aligned 1:1 with [`SettingRow::ALL`].
@@ -236,51 +364,18 @@ pub(crate) const SETTING_SPECS: &[SettingSpec] = &[
         label: "control_socket",
         hint: HintId::SettingsControlSocket,
         kind: SettingKind::Path,
-        display: |s| {
-            s.run
-                .control_socket_override
-                .as_ref()
-                .map_or_else(
-                    || "(auto)".to_owned(),
-                    |p| {
-                        p.display()
-                            .to_string()
-                    },
-                )
-        },
+        display: |s| ctrl_sock_display(s, "(auto)"),
         highlight: no_highlight,
-        edit_seed: |s| {
-            s.run
-                .control_socket_override
-                .as_ref()
-                .map_or_else(String::new, |p| {
-                    p.display()
-                        .to_string()
-                })
-        },
-        apply: |s, val| {
-            s.run
-                .control_socket_override = (!val.is_empty()).then(|| expand_tilde(&val));
-            s.settings
-                .dirty = true;
-        },
-        reset: |s| {
-            s.run
-                .control_socket_override = None;
-            s.settings
-                .dirty = true;
-        },
+        edit_seed: |s| ctrl_sock_display(s, ""),
+        apply: |s, val| ctrl_sock_apply(s, &val),
+        reset: ctrl_sock_reset,
         copy: |s| {
-            s.run
-                .control_socket_override
-                .as_ref()
-                .map(|p| {
-                    (
-                        "control_socket path",
-                        p.display()
-                            .to_string(),
-                    )
-                })
+            copy_opt_path(
+                s.run
+                    .control_socket_override
+                    .as_ref(),
+                "control_socket path",
+            )
         },
     },
     SettingSpec {
@@ -346,64 +441,28 @@ pub(crate) const SETTING_SPECS: &[SettingSpec] = &[
         hint: HintId::SettingsAutohostlistDebug,
         kind: SettingKind::Path,
         display: |s| {
-            s.daemon_overrides
-                .autohostlist_debug
-                .as_ref()
-                .map_or_else(
-                    || "(off)".to_owned(),
-                    |p| {
-                        p.display()
-                            .to_string()
-                    },
-                )
+            display_opt_path(
+                s.daemon_overrides
+                    .autohostlist_debug
+                    .as_ref(),
+                "(off)",
+            )
         },
         highlight: |s| {
             s.daemon_overrides
                 .autohostlist_debug
                 .is_some()
         },
-        edit_seed: |s| {
-            s.daemon_overrides
-                .autohostlist_debug
-                .as_ref()
-                .map_or_else(
-                    || {
-                        default_autohostlist_debug_path(Some(&expand_tilde(
-                            &s.finder
-                                .output_path,
-                        )))
-                        .display()
-                        .to_string()
-                    },
-                    |p| {
-                        p.display()
-                            .to_string()
-                    },
-                )
-        },
-        apply: |s, val| {
-            s.daemon_overrides
-                .autohostlist_debug = (!val.is_empty()).then(|| expand_tilde(&val));
-            s.settings
-                .dirty = true;
-        },
-        reset: |s| {
-            s.daemon_overrides
-                .autohostlist_debug = None;
-            s.settings
-                .dirty = true;
-        },
+        edit_seed: debug_log_seed,
+        apply: |s, val| debug_log_apply(s, &val),
+        reset: debug_log_reset,
         copy: |s| {
-            s.daemon_overrides
-                .autohostlist_debug
-                .as_ref()
-                .map(|p| {
-                    (
-                        "autohostlist_debug path",
-                        p.display()
-                            .to_string(),
-                    )
-                })
+            copy_opt_path(
+                s.daemon_overrides
+                    .autohostlist_debug
+                    .as_ref(),
+                "autohostlist_debug path",
+            )
         },
     },
 ];

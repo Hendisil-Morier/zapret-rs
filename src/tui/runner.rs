@@ -365,19 +365,14 @@ pub(crate) fn handle_tui_key_action(
         | AppAction::RestartDaemon
         | AppAction::RunSpeedTest
         | AppAction::CancelSpeedTest => handle_daemon_or_speed_action(action, state, rt),
-        AppAction::DeleteSelectedDomain =>
+        AppAction::DeleteSelectedDomain | AppAction::MoveHostlistEntry | AppAction::ReloadLists =>
         {
-            let req = delete_selected_hostlist_domain(state);
-            forward_remote_reload(state, &rt.tab2_session, req);
-        }
-        AppAction::MoveHostlistEntry =>
-        {
-            let req = move_selected_hostlist_entry(state);
-            forward_remote_reload(state, &rt.tab2_session, req);
-        }
-        AppAction::ReloadLists =>
-        {
-            let req = reload_hostlist_entries(state);
+            let req = match action
+            {
+                AppAction::DeleteSelectedDomain => delete_selected_hostlist_domain(state),
+                AppAction::MoveHostlistEntry => move_selected_hostlist_entry(state),
+                _ => reload_hostlist_entries(state),
+            };
             forward_remote_reload(state, &rt.tab2_session, req);
         }
         AppAction::ToggleAutohostlistDebug => toggle_autohostlist_debug(state),
