@@ -54,7 +54,7 @@ pub(crate) struct SpeedJob
 {
     /// Current phase of the stop -> measure -> start -> measure sequence.
     phase: JobPhase,
-    /// Ordered `(target, ip_family)` pairs matching `state.finder.ip_mode.families()`.
+    /// Ordered `(target, ip_family)` pairs matching `state.finder.prefs.ip_mode.families()`.
     targets: Vec<(SpeedTarget, IpFamily)>,
 }
 
@@ -151,6 +151,7 @@ pub(crate) fn begin_speed_test(
         &eff,
         &state
             .finder
+            .prefs
             .ip_mode
             .families(),
     );

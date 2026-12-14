@@ -195,7 +195,7 @@ impl AppState
     pub fn finder_prefs(&self) -> FinderPrefs
     {
         self.finder
-            .to_prefs()
+            .prefs
     }
 
     /// Borrows active scalar `config.toml` preamble options from current form and run state.
@@ -226,7 +226,7 @@ impl AppState
     pub fn apply_finder_prefs(&mut self, prefs: FinderPrefs)
     {
         self.finder
-            .apply_prefs(prefs);
+            .prefs = prefs;
     }
 
     /// Persists active Tab 1 scan preferences surgically into `self.app_config_path`.

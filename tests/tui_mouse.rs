@@ -92,6 +92,7 @@ fn verify_finder_mouse_panel(state: &mut AppState)
     assert!(
         state
             .finder
+            .prefs
             .proto_http
     );
     handle_mouse_event(state, click(10, 5), AREA);
@@ -99,6 +100,7 @@ fn verify_finder_mouse_panel(state: &mut AppState)
     assert!(
         !state
             .finder
+            .prefs
             .proto_http
     );
 

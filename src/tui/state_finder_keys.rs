@@ -430,13 +430,43 @@ impl AppState
         let f = &mut self.finder;
         Some(match field
         {
-            ProtoHttp => &mut f.proto_http,
-            ProtoTls12 => &mut f.proto_tls12,
-            ProtoTls13 => &mut f.proto_tls13,
-            ProtoHttp3 => &mut f.proto_http3,
-            StopOnFirst => &mut f.stop_on_first,
+            ProtoHttp =>
+            {
+                &mut f
+                    .prefs
+                    .proto_http
+            }
+            ProtoTls12 =>
+            {
+                &mut f
+                    .prefs
+                    .proto_tls12
+            }
+            ProtoTls13 =>
+            {
+                &mut f
+                    .prefs
+                    .proto_tls13
+            }
+            ProtoHttp3 =>
+            {
+                &mut f
+                    .prefs
+                    .proto_http3
+            }
+            StopOnFirst =>
+            {
+                &mut f
+                    .prefs
+                    .stop_on_first
+            }
             NoNft => &mut f.no_nft,
-            Circular => &mut f.circular,
+            Circular =>
+            {
+                &mut f
+                    .prefs
+                    .circular
+            }
             _ => return None,
         })
     }
@@ -463,22 +493,21 @@ impl AppState
             *flag = !*flag;
             return;
         }
-        match self.focused_field()
+        let field = self.focused_field();
+        let prefs = &mut self
+            .finder
+            .prefs;
+        match field
         {
             FinderField::IpMode =>
             {
-                self.finder
-                    .ip_mode = self
-                    .finder
+                prefs.ip_mode = prefs
                     .ip_mode
                     .next();
             }
             FinderField::Level =>
             {
-                self.finder
-                    .level = match self
-                    .finder
-                    .level
+                prefs.level = match prefs.level
                 {
                     ScanLevel::Quick => ScanLevel::Standard,
                     ScanLevel::Standard => ScanLevel::Force,
@@ -487,17 +516,13 @@ impl AppState
             }
             FinderField::DomainScope =>
             {
-                self.finder
-                    .domain_scope = self
-                    .finder
+                prefs.domain_scope = prefs
                     .domain_scope
                     .next();
             }
             FinderField::NetworkScope =>
             {
-                self.finder
-                    .network_scope = self
-                    .finder
+                prefs.network_scope = prefs
                     .network_scope
                     .next();
             }

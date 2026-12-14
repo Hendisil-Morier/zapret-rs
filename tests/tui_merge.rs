@@ -222,6 +222,7 @@ fn tab1_domain_scope_row_cycles_options_and_renders_in_setup_form()
     assert_eq!(
         state
             .finder
+            .prefs
             .domain_scope,
         DomainScope::ScannedOnly
     );
@@ -237,6 +238,7 @@ fn tab1_domain_scope_row_cycles_options_and_renders_in_setup_form()
     assert_eq!(
         state
             .finder
+            .prefs
             .domain_scope,
         DomainScope::AllDomains
     );
@@ -244,6 +246,7 @@ fn tab1_domain_scope_row_cycles_options_and_renders_in_setup_form()
     assert_eq!(
         state
             .finder
+            .prefs
             .domain_scope,
         DomainScope::AutoHostlist
     );
@@ -265,6 +268,7 @@ fn tab1_domain_scope_row_cycles_options_and_renders_in_setup_form()
     assert_eq!(
         state
             .finder
+            .prefs
             .domain_scope,
         DomainScope::ScannedOnly
     );

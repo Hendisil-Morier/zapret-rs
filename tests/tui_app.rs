@@ -88,6 +88,7 @@ fn verify_finder_form_editing(state: &mut AppState)
     assert!(
         !state
             .finder
+            .prefs
             .proto_http
     );
 
@@ -98,6 +99,7 @@ fn verify_finder_form_editing(state: &mut AppState)
     assert_eq!(
         state
             .finder
+            .prefs
             .ip_mode,
         IpMode::V6
     );
@@ -109,6 +111,7 @@ fn verify_finder_form_editing(state: &mut AppState)
     assert_eq!(
         state
             .finder
+            .prefs
             .level,
         ScanLevel::Standard
     );

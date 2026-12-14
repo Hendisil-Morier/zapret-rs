@@ -15,28 +15,23 @@ impl AppState
     /// Returns the currently selected protocol list from the Finder checkboxes.
     pub fn selected_protos(&self) -> Vec<ProbeProtocol>
     {
-        let mut out = Vec::new();
-        if self
+        let p = &self
             .finder
-            .proto_http
+            .prefs;
+        let mut out = Vec::new();
+        if p.proto_http
         {
             out.push(ProbeProtocol::Http);
         }
-        if self
-            .finder
-            .proto_tls12
+        if p.proto_tls12
         {
             out.push(ProbeProtocol::Tls12);
         }
-        if self
-            .finder
-            .proto_tls13
+        if p.proto_tls13
         {
             out.push(ProbeProtocol::Tls13);
         }
-        if self
-            .finder
-            .proto_http3
+        if p.proto_http3
         {
             out.push(ProbeProtocol::Http3);
         }
@@ -61,20 +56,18 @@ impl AppState
         {
             return Err("enable at least one protocol checkbox".to_owned());
         }
+        let p = &self
+            .finder
+            .prefs;
         Ok(ScanConfig {
             domains,
             protos,
-            families: self
-                .finder
+            families: p
                 .ip_mode
                 .families(),
-            level: self
-                .finder
-                .level,
+            level: p.level,
             timeout: Duration::from_secs(2),
-            stop_on_first: self
-                .finder
-                .stop_on_first,
+            stop_on_first: p.stop_on_first,
             force_blocked: false,
         })
     }
@@ -82,20 +75,18 @@ impl AppState
     /// Renders the active OS firewall backend's `(panel_title, filter_text)` preview for Tab 3.
     pub fn filter_preview(&self) -> (&'static str, String)
     {
+        let p = &self
+            .finder
+            .prefs;
         let cfg = ScanConfig {
             domains: Vec::new(),
             protos: self.selected_protos(),
-            families: self
-                .finder
+            families: p
                 .ip_mode
                 .families(),
-            level: self
-                .finder
-                .level,
+            level: p.level,
             timeout: Duration::from_secs(2),
-            stop_on_first: self
-                .finder
-                .stop_on_first,
+            stop_on_first: p.stop_on_first,
             force_blocked: false,
         };
         let (tcp, udp) = cfg.required_ports();

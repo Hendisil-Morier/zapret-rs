@@ -233,18 +233,23 @@ fn finder_prefs_persist_sparsely_in_config_toml_and_reload()
     state.app_config_path = cfg_path.clone();
     state
         .finder
+        .prefs
         .proto_http3 = false;
     state
         .finder
+        .prefs
         .ip_mode = IpMode::Both;
     state
         .finder
+        .prefs
         .level = ScanLevel::Standard;
     state
         .finder
+        .prefs
         .stop_on_first = false;
     state
         .finder
+        .prefs
         .domain_scope = DomainScope::AutoHostlist;
 
     let prefs = state.finder_prefs();
@@ -268,28 +273,33 @@ fn finder_prefs_persist_sparsely_in_config_toml_and_reload()
     assert!(
         !reloaded
             .finder
+            .prefs
             .proto_http3
     );
     assert_eq!(
         reloaded
             .finder
+            .prefs
             .ip_mode,
         IpMode::Both
     );
     assert_eq!(
         reloaded
             .finder
+            .prefs
             .level,
         ScanLevel::Standard
     );
     assert!(
         !reloaded
             .finder
+            .prefs
             .stop_on_first
     );
     assert_eq!(
         reloaded
             .finder
+            .prefs
             .domain_scope,
         DomainScope::AutoHostlist
     );

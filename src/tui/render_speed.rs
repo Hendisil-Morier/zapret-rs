@@ -122,6 +122,7 @@ pub(crate) fn draw_speed_tab(frame: &mut Frame, area: Rect, state: &AppState)
             Span::styled(
                 state
                     .finder
+                    .prefs
                     .ip_mode
                     .label(),
                 Style::default().fg(t.warn_bright),

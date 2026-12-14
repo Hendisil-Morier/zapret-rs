@@ -17,8 +17,8 @@ use crate::runtime::{current_uid_or_zero, has_packet_capture_privileges};
 use crate::telemetry::PacketCounters;
 /// Strategy catalog, scan parameters, domain targeting, and path defaults for Tabs 1 and 6.
 use crate::tools::{
-    CoveredProfile, DEFAULT_STRAT_QNUM, DnsPreset, DomainManagerMode, DomainScope, ProfileTargetInfo,
-    ScanLevel, TargetScanResult, TargetedDomainEntry, default_output_config_path, detect_lua_dir,
+    CoveredProfile, DEFAULT_STRAT_QNUM, DnsPreset, DomainManagerMode, ProfileTargetInfo, TargetScanResult,
+    TargetedDomainEntry, default_output_config_path, detect_lua_dir,
 };
 /// Persistent Tab 1 scan preferences stored in centralized `config.toml`.
 use crate::tui::app_config::FinderPrefs;
@@ -32,8 +32,8 @@ use crate::tui::remote::RemoteDaemonMeta;
 use crate::tui::status_check::ComponentCheck;
 /// Cached slow external probe results populated asynchronously off the UI thread.
 use crate::tui::status_probe::StatusProbeCache;
-/// Live daemon / remote attach status and Strategy Finder enums.
-use crate::tui::types::{FinderStatus, IpMode, RunStatus};
+/// Live daemon / remote attach status and Strategy Finder status enums.
+use crate::tui::types::{FinderStatus, RunStatus};
 
 /// Tab 1 (`Strategy Finder`) form inputs, scan configuration, progress, results, and log state.
 #[derive(Debug, Clone)]
@@ -49,32 +49,14 @@ pub struct FinderState
     pub text_scroll: usize,
     /// Comma/space-separated target domains input buffer.
     pub domains_input: String,
-    /// Enabled HTTP (TCP 80) protocol checkbox.
-    pub proto_http: bool,
-    /// Enabled TLS 1.2 (TCP 443) protocol checkbox.
-    pub proto_tls12: bool,
-    /// Enabled TLS 1.3 (TCP 443) protocol checkbox.
-    pub proto_tls13: bool,
-    /// Enabled HTTP/3 QUIC (UDP 443) protocol checkbox.
-    pub proto_http3: bool,
-    /// Selected IP family mode.
-    pub ip_mode: IpMode,
-    /// Selected scan thoroughness level.
-    pub level: ScanLevel,
-    /// Stop sweeping a target on first working strategy.
-    pub stop_on_first: bool,
+    /// Persistent scan preferences (protocols, IP mode, scan level, stop-on-first, scopes, failover).
+    pub prefs: FinderPrefs,
     /// Skip automatic `nftables` setup/teardown.
     pub no_nft: bool,
     /// Lua scripts directory input buffer.
     pub lua_dir_input: String,
     /// Destination/loaded `nfqws2.toml` path input buffer.
     pub output_path: String,
-    /// Domain scoping mode applied when generating `nfqws2.toml` profiles from a scan.
-    pub domain_scope: DomainScope,
-    /// Emit `circular` failover chains bundling backup passing strategies.
-    pub circular: bool,
-    /// Target network filter mode applied to generated profiles.
-    pub network_scope: crate::tools::NetworkScope,
     /// NFQUEUE number used during strategy finder scans.
     pub qnum: u16,
     /// Firewall mark used for loop prevention.
@@ -119,25 +101,16 @@ impl FinderState
             .unwrap_or_else(default_output_config_path)
             .display()
             .to_string();
-        let mut state = Self {
+        Self {
             focus_idx: 0,
             editing_text: false,
             text_cursor: 0,
             text_scroll: 0,
             domains_input: String::new(),
-            proto_http: true,
-            proto_tls12: true,
-            proto_tls13: true,
-            proto_http3: true,
-            ip_mode: IpMode::V4,
-            level: ScanLevel::Quick,
-            stop_on_first: true,
+            prefs,
             no_nft,
             lua_dir_input,
             output_path,
-            domain_scope: DomainScope::ScannedOnly,
-            circular: false,
-            network_scope: crate::tools::NetworkScope::Global,
             qnum: DEFAULT_STRAT_QNUM,
             fwmark: DEFAULT_DESYNC_FWMARK,
             status: FinderStatus::Idle,
@@ -149,47 +122,19 @@ impl FinderState
             logs: VecDeque::new(),
             result_detail_open: false,
             result_detail_scroll: 0,
-        };
-        state.apply_prefs(prefs);
-        state
+        }
     }
 
     /// Extracts persistent scan preferences into a [`FinderPrefs`] snapshot.
     pub fn to_prefs(&self) -> FinderPrefs
     {
-        FinderPrefs {
-            proto_http: self.proto_http,
-            proto_tls12: self.proto_tls12,
-            proto_tls13: self.proto_tls13,
-            proto_http3: self.proto_http3,
-            ip_mode: self.ip_mode,
-            level: self.level,
-            stop_on_first: self.stop_on_first,
-            domain_scope: self.domain_scope,
-            circular: self.circular,
-            network_scope: self.network_scope,
-        }
+        self.prefs
     }
 
     /// Applies persisted [`FinderPrefs`] fields onto this [`FinderState`].
     pub fn apply_prefs(&mut self, prefs: FinderPrefs)
     {
-        let FinderPrefs {
-            proto_http,
-            proto_tls12,
-            proto_tls13,
-            proto_http3,
-            ip_mode,
-            level,
-            stop_on_first,
-            domain_scope,
-            circular,
-            network_scope,
-        } = prefs;
-        (self.proto_http, self.proto_tls12, self.proto_tls13, self.proto_http3) =
-            (proto_http, proto_tls12, proto_tls13, proto_http3);
-        (self.ip_mode, self.level, self.stop_on_first) = (ip_mode, level, stop_on_first);
-        (self.domain_scope, self.circular, self.network_scope) = (domain_scope, circular, network_scope);
+        self.prefs = prefs;
     }
 }
 

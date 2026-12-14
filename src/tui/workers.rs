@@ -222,6 +222,7 @@ where
     let net_target = crate::tui::finder_net::resolve_finder_network_target(
         state
             .finder
+            .prefs
             .network_scope,
     )?;
 
@@ -261,9 +262,11 @@ where
             .fwmark,
         state
             .finder
+            .prefs
             .domain_scope,
         state
             .finder
+            .prefs
             .circular,
     );
 

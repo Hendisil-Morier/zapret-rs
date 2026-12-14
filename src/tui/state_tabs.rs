@@ -396,6 +396,7 @@ impl AppState
                     &eff,
                     &self
                         .finder
+                        .prefs
                         .ip_mode
                         .families(),
                 )

@@ -58,11 +58,13 @@ fn tab1_circular_and_network_scope_toggle_and_render_in_setup_form()
     assert!(
         !state
             .finder
+            .prefs
             .circular
     );
     assert_eq!(
         state
             .finder
+            .prefs
             .network_scope,
         NetworkScope::Global
     );
@@ -84,6 +86,7 @@ fn tab1_circular_and_network_scope_toggle_and_render_in_setup_form()
     assert!(
         state
             .finder
+            .prefs
             .circular
     );
 
@@ -95,6 +98,7 @@ fn tab1_circular_and_network_scope_toggle_and_render_in_setup_form()
     assert_eq!(
         state
             .finder
+            .prefs
             .network_scope,
         NetworkScope::CurrentSsid
     );
@@ -102,6 +106,7 @@ fn tab1_circular_and_network_scope_toggle_and_render_in_setup_form()
     assert_eq!(
         state
             .finder
+            .prefs
             .network_scope,
         NetworkScope::CurrentIface
     );
@@ -109,6 +114,7 @@ fn tab1_circular_and_network_scope_toggle_and_render_in_setup_form()
     assert_eq!(
         state
             .finder
+            .prefs
             .network_scope,
         NetworkScope::CurrentGateway
     );
@@ -139,9 +145,11 @@ fn finder_prefs_circular_and_network_scope_persist_through_config_toml()
     let mut state = AppState::from_startup_config(defaults, None);
     state
         .finder
+        .prefs
         .circular = true;
     state
         .finder
+        .prefs
         .network_scope = NetworkScope::CurrentSsid;
 
     let prefs = state.finder_prefs();

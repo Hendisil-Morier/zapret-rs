@@ -289,9 +289,11 @@ fn append_finder_section(out: &mut String, state: &AppState)
         "Mode        : {:?} / {:?}",
         state
             .finder
+            .prefs
             .ip_mode,
         state
             .finder
+            .prefs
             .level
     );
     if state

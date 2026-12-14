@@ -138,38 +138,26 @@ fn checkbox_span(checked: bool, t: &Theme) -> Span<'static>
 fn scope_row(state: &AppState, field: FinderField) -> (&'static str, Color, Span<'static>)
 {
     let t = &state.theme;
+    let p = &state
+        .finder
+        .prefs;
     match field
     {
         FinderField::DomainScope => (
             "Domain Scope ",
             t.special_bright,
             Span::styled(
-                state
-                    .finder
-                    .domain_scope
+                p.domain_scope
                     .label(),
                 Style::default().fg(t.warn_bright),
             ),
         ),
-        FinderField::Circular => (
-            "Failover     ",
-            t.warn,
-            checkbox_span(
-                state
-                    .finder
-                    .circular,
-                t,
-            ),
-        ),
+        FinderField::Circular => ("Failover     ", t.warn, checkbox_span(p.circular, t)),
         FinderField::NetworkScope => (
             "Network Scope",
             t.special_bright,
             Span::styled(
-                crate::tui::finder_net::format_finder_network_scope_label(
-                    state
-                        .finder
-                        .network_scope,
-                ),
+                crate::tui::finder_net::format_finder_network_scope_label(p.network_scope),
                 Style::default().fg(t.warn_bright),
             ),
         ),
@@ -186,6 +174,9 @@ fn format_form_row(
 ) -> ListItem<'static>
 {
     let t = &state.theme;
+    let p = &state
+        .finder
+        .prefs;
     let (label, lbl_col, value_span) = match field
     {
         FinderField::Domains =>
@@ -212,53 +203,15 @@ fn format_form_row(
             };
             ("Domains      ", t.accent_bright, span)
         }
-        FinderField::ProtoHttp => (
-            "HTTP (80)    ",
-            t.info,
-            checkbox_span(
-                state
-                    .finder
-                    .proto_http,
-                t,
-            ),
-        ),
-        FinderField::ProtoTls12 => (
-            "TLS 1.2 (443)",
-            t.info,
-            checkbox_span(
-                state
-                    .finder
-                    .proto_tls12,
-                t,
-            ),
-        ),
-        FinderField::ProtoTls13 => (
-            "TLS 1.3 (443)",
-            t.info,
-            checkbox_span(
-                state
-                    .finder
-                    .proto_tls13,
-                t,
-            ),
-        ),
-        FinderField::ProtoHttp3 => (
-            "HTTP/3 (UDP) ",
-            t.info,
-            checkbox_span(
-                state
-                    .finder
-                    .proto_http3,
-                t,
-            ),
-        ),
+        FinderField::ProtoHttp => ("HTTP (80)    ", t.info, checkbox_span(p.proto_http, t)),
+        FinderField::ProtoTls12 => ("TLS 1.2 (443)", t.info, checkbox_span(p.proto_tls12, t)),
+        FinderField::ProtoTls13 => ("TLS 1.3 (443)", t.info, checkbox_span(p.proto_tls13, t)),
+        FinderField::ProtoHttp3 => ("HTTP/3 (UDP) ", t.info, checkbox_span(p.proto_http3, t)),
         FinderField::IpMode => (
             "IP Version   ",
             t.special_bright,
             Span::styled(
-                state
-                    .finder
-                    .ip_mode
+                p.ip_mode
                     .label(),
                 Style::default().fg(t.warn_bright),
             ),
@@ -267,23 +220,12 @@ fn format_form_row(
             "Scan Level   ",
             t.special_bright,
             Span::styled(
-                state
-                    .finder
-                    .level
+                p.level
                     .as_str(),
                 Style::default().fg(t.special_bright),
             ),
         ),
-        FinderField::StopOnFirst => (
-            "Stop On First",
-            t.warn,
-            checkbox_span(
-                state
-                    .finder
-                    .stop_on_first,
-                t,
-            ),
-        ),
+        FinderField::StopOnFirst => ("Stop On First", t.warn, checkbox_span(p.stop_on_first, t)),
         FinderField::NoNft => (
             if cfg!(windows) { "Manual Filter" } else { "Manual nft   " },
             t.warn,
