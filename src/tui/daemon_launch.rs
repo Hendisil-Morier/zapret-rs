@@ -278,6 +278,9 @@ fn start_standalone_daemon_windows(
                 .as_os_str()
                 .to_owned(),
         ]);
+        state
+            .daemon_overrides
+            .append_cli_args(&mut args);
         if let Err(err) = spawn_elevated_windows(bin, &args, true, false)
         {
             return DaemonLaunchOutcome::Failed(err);
@@ -303,6 +306,9 @@ fn start_standalone_daemon_windows(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
+    state
+        .daemon_overrides
+        .append_to_command(&mut cmd);
     let mut child = match cmd.spawn()
     {
         Ok(c) => c,
@@ -437,6 +443,9 @@ fn start_standalone_daemon_unix(
             .no_nft,
     ))
     .stdin(Stdio::null());
+    state
+        .daemon_overrides
+        .append_to_command(&mut cmd);
 
     match cmd.output()
     {

@@ -424,40 +424,21 @@ impl AppState
     /// Returns a mutable reference to the focused Tab 1 boolean toggle, if any.
     fn focused_bool_mut(&mut self) -> Option<&mut bool>
     {
-        match self.focused_field()
+        /// Unqualified boolean field variants toggled by Space or Enter on Tab 1.
+        use FinderField::{Circular, NoNft, ProtoHttp, ProtoHttp3, ProtoTls12, ProtoTls13, StopOnFirst};
+        let field = self.focused_field();
+        let f = &mut self.finder;
+        Some(match field
         {
-            FinderField::ProtoHttp => Some(
-                &mut self
-                    .finder
-                    .proto_http,
-            ),
-            FinderField::ProtoTls12 => Some(
-                &mut self
-                    .finder
-                    .proto_tls12,
-            ),
-            FinderField::ProtoTls13 => Some(
-                &mut self
-                    .finder
-                    .proto_tls13,
-            ),
-            FinderField::ProtoHttp3 => Some(
-                &mut self
-                    .finder
-                    .proto_http3,
-            ),
-            FinderField::StopOnFirst => Some(
-                &mut self
-                    .finder
-                    .stop_on_first,
-            ),
-            FinderField::NoNft => Some(
-                &mut self
-                    .finder
-                    .no_nft,
-            ),
-            _ => None,
-        }
+            ProtoHttp => &mut f.proto_http,
+            ProtoTls12 => &mut f.proto_tls12,
+            ProtoTls13 => &mut f.proto_tls13,
+            ProtoHttp3 => &mut f.proto_http3,
+            StopOnFirst => &mut f.stop_on_first,
+            NoNft => &mut f.no_nft,
+            Circular => &mut f.circular,
+            _ => return None,
+        })
     }
 
     /// Toggles the focused Strategy Finder option or enters text-editing mode for text fields.
@@ -510,6 +491,14 @@ impl AppState
                     .domain_scope = self
                     .finder
                     .domain_scope
+                    .next();
+            }
+            FinderField::NetworkScope =>
+            {
+                self.finder
+                    .network_scope = self
+                    .finder
+                    .network_scope
                     .next();
             }
             _ =>

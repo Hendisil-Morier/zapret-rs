@@ -19,6 +19,9 @@ mouse = true
 # Custom Unix control socket path for attaching to a background daemon.
 # control_socket = "/run/zapret-rs/control.sock"
 
+# Optional autohostlist debug log path (empty/unset disables debug logging).
+# autohostlist_debug = "~/.config/zapret-rs/autohostlist_debug.log"
+
 # Optional modular fragment imports merged underneath local settings:
 # import = "./theme.toml"
 # imports = ["./theme.toml", "./keybinds.toml"]
@@ -32,6 +35,8 @@ ip_mode = "V4"
 level = "quick"
 stop_on_first = true
 domain_scope = "ScannedOnly"
+circular = false
+network_scope = "Global"
 
 [hints]
 mode = "auto"

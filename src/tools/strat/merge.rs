@@ -10,6 +10,10 @@ use serde::{Deserialize, Serialize};
 
 /// Parsed configuration model validated before returning merged TOML.
 use crate::config::AppConfig;
+/// Canonical gateway MAC parser normalizing filter signature keys across formats.
+use crate::config::parse_mac_address;
+/// Network scoping injection helper wrapped by [`render_nfqws2_toml_with_options`].
+use crate::tools::strat::net_scope::{ActiveNetworkTarget, inject_network_scope_toml};
 /// Base strategy TOML renderer wrapped by [`render_nfqws2_toml_scoped`].
 use crate::tools::strat::toml::{CoveredProfile, TomlRenderOptions, render_nfqws2_toml};
 
@@ -113,6 +117,22 @@ pub fn render_nfqws2_toml_scoped(
     out
 }
 
+/// Renders scoped `nfqws2.toml` profiles and attaches optional per-network filters (`filter_ssid`/`iface`/`gateway`).
+pub fn render_nfqws2_toml_with_options(
+    profiles: &[CoveredProfile],
+    opts: &TomlRenderOptions,
+    scope: DomainScope,
+    net_target: Option<&ActiveNetworkTarget>,
+) -> String
+{
+    let base = render_nfqws2_toml_scoped(profiles, opts, scope);
+    match net_target
+    {
+        Some(target) => inject_network_scope_toml(&base, target),
+        None => base,
+    }
+}
+
 /// Extracts unique, trimmed inline `hostlist_domains` entries across every profile in `cfg`.
 pub fn extract_hostlist_domains(cfg: &AppConfig) -> Vec<String>
 {
@@ -154,17 +174,79 @@ fn read_str_array(table: &toml::Table, key: &str) -> Vec<String>
         .unwrap_or_default()
 }
 
-/// Canonical `(filter_l3, filter_tcp, filter_udp, filter_l7)` signature for comparing profile slots.
-type FilterSignature = (Vec<String>, Vec<String>, Vec<String>, Vec<String>);
+/// Reads an optional boolean key from `table[key]`, defaulting to `false`.
+fn read_bool_flag(table: &toml::Table, key: &str) -> bool
+{
+    table
+        .get(key)
+        .and_then(toml::Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// Normalized network filter identity `(ssid, ssid_neg, iface, iface_neg, gw_macs, gw_neg)`.
+type NetworkFilterSignature = (Vec<String>, bool, Vec<String>, bool, Vec<String>, bool);
+
+/// Canonical `(filter_l3, filter_tcp, filter_udp, filter_l7, network_filters)` signature for comparing slots.
+type FilterSignature = (Vec<String>, Vec<String>, Vec<String>, Vec<String>, NetworkFilterSignature);
+
+/// Normalizes gateway MAC strings so uppercase/hyphenated variants compare identically in merge slots.
+fn normalized_gateway_list(table: &toml::Table) -> Vec<String>
+{
+    read_str_array(table, "filter_gateway")
+        .into_iter()
+        .map(|raw| {
+            let trimmed = raw.trim();
+            if let Some(rest) = trimmed.strip_prefix('~')
+                && let Ok(mac) = parse_mac_address(rest)
+            {
+                return format!("~{}", crate::config::format_mac_address(mac));
+            }
+            if let Ok(mac) = parse_mac_address(trimmed)
+            {
+                return crate::config::format_mac_address(mac);
+            }
+            trimmed.to_ascii_lowercase()
+        })
+        .collect()
+}
+
+/// Returns `true` when `prof` configures `filter_ssid`, `filter_iface`, or `filter_gateway`.
+fn has_network_filters(prof: &toml::Table) -> bool
+{
+    !read_str_array(prof, "filter_ssid").is_empty()
+        || !read_str_array(prof, "filter_iface").is_empty()
+        || !read_str_array(prof, "filter_gateway").is_empty()
+}
+
+/// Orders profiles so specific network rules evaluate ahead of unscoped global rules.
+fn profile_merge_precedence(prof: &toml::Table) -> u8
+{
+    match (has_network_filters(prof), is_slot_scope(prof))
+    {
+        (true, false) => 0,
+        (true, true) => 1,
+        (false, false) => 2,
+        (false, true) => 3,
+    }
+}
 
 /// Builds the canonical [`FilterSignature`] tuple for `prof`.
 fn filter_signature(prof: &toml::Table) -> FilterSignature
 {
+    let net_sig = (
+        read_str_array(prof, "filter_ssid"),
+        read_bool_flag(prof, "filter_ssid_neg"),
+        read_str_array(prof, "filter_iface"),
+        read_bool_flag(prof, "filter_iface_neg"),
+        normalized_gateway_list(prof),
+        read_bool_flag(prof, "filter_gateway_neg"),
+    );
     (
         read_str_array(prof, "filter_l3"),
         read_str_array(prof, "filter_tcp"),
         read_str_array(prof, "filter_udp"),
         read_str_array(prof, "filter_l7"),
+        net_sig,
     )
 }
 
@@ -223,7 +305,12 @@ fn replace_slot_scope_profile(
     });
     if let Some(fresh) = slot
     {
-        merged_profiles.push(fresh);
+        let fresh_prec = profile_merge_precedence(&fresh);
+        let insert_idx = merged_profiles
+            .iter()
+            .position(|p| profile_merge_precedence(p) > fresh_prec)
+            .unwrap_or(merged_profiles.len());
+        merged_profiles.insert(insert_idx, fresh);
     }
 }
 
@@ -391,10 +478,11 @@ pub fn merge_nfqws2_toml(existing_toml: &str, new_toml: &str) -> Result<String, 
             continue;
         }
 
-        // Insert new domain-scoped profiles ahead of trailing catch-all / autolist fallbacks.
+        // Insert new profiles ahead of lower-precedence slots (network-scoped before unscoped fallback).
+        let new_prec = profile_merge_precedence(&new_prof);
         let insert_idx = merged_profiles
             .iter()
-            .position(is_slot_scope)
+            .position(|p| profile_merge_precedence(p) > new_prec)
             .unwrap_or(merged_profiles.len());
         merged_profiles.insert(insert_idx, new_prof);
     }

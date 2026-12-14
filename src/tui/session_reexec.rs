@@ -8,8 +8,8 @@ use std::path::PathBuf;
 /// Serialization helpers for preserving TUI form state across seamless `setcap` restarts.
 use serde::{Deserialize, Serialize};
 
-/// Tilde path expansion used when restoring an alternate `nfqws2.toml` destination.
-use crate::tools::expand_tilde;
+/// Tilde path expansion and persistent daemon override model preserved across restarts.
+use crate::tools::{DaemonAppOverrides, expand_tilde};
 /// Persistent Finder preferences, centralized `config.toml` codec, and keybinding serializer.
 use crate::tui::app_config::{FinderPrefs, parse_app_config_str, render_app_config_toml};
 /// Application state updated from restored snapshot payloads.
@@ -49,6 +49,9 @@ pub(crate) struct ReexecSnapshot
     /// Centralized `config.toml` target path preserved across seamless `exec()` restarts.
     #[serde(default)]
     pub app_config_path: Option<PathBuf>,
+    /// Persistent `config.toml` daemon overrides preserved across seamless `exec()` restarts.
+    #[serde(default)]
+    pub daemon_overrides: DaemonAppOverrides,
 }
 
 impl ReexecSnapshot
@@ -107,6 +110,9 @@ impl ReexecSnapshot
                     .app_config_path
                     .clone(),
             ),
+            daemon_overrides: state
+                .daemon_overrides
+                .clone(),
         }
     }
 
@@ -171,6 +177,7 @@ impl ReexecSnapshot
         {
             state.app_config_path = path;
         }
+        state.daemon_overrides = snap.daemon_overrides;
         if let Some(raw_app_cfg) = snap.app_config_toml
             && let Ok((parsed, _)) = parse_app_config_str(
                 &raw_app_cfg,

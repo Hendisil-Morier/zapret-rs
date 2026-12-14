@@ -10,8 +10,8 @@ use std::path::PathBuf;
 /// Keyboard event primitives handled by [`AppState::handle_key`].
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-/// Interactive path expansion for loading initial `nfqws2.toml`.
-use crate::tools::expand_tilde;
+/// Interactive path expansion and persistent daemon override model from `config.toml`.
+use crate::tools::{DaemonAppOverrides, expand_tilde};
 /// Centralized TUI `config.toml` defaults, persistent Finder preferences, and startup resolution types.
 use crate::tui::app_config::{FinderPrefs, ResolvedAppConfig, default_app_config_path};
 /// Sparse surgical persistence helper writing `[finder]` updates into `config.toml`.
@@ -97,6 +97,8 @@ pub struct AppState
     pub hints: HintState,
     /// When `true`, terminal mouse click and scroll-wheel capture is enabled.
     pub mouse_capture: bool,
+    /// Persistent `config.toml` daemon overrides forwarded into `nfqws2` launches.
+    pub daemon_overrides: DaemonAppOverrides,
 }
 
 impl AppState
@@ -111,6 +113,7 @@ impl AppState
             no_nft,
             mouse: true,
             control_socket: None,
+            daemon_overrides: DaemonAppOverrides::default(),
             finder: FinderPrefs::default(),
             hints: HintsPrefs::default(),
             theme: Theme::neon(),
@@ -166,6 +169,7 @@ impl AppState
             settings: SettingsTabState::default(),
             hints: HintState::from_startup(resolved.hints, catalog),
             mouse_capture: resolved.mouse,
+            daemon_overrides: resolved.daemon_overrides,
         };
         state
             .run

@@ -24,6 +24,8 @@ pub mod firewall;
 pub mod interactive;
 /// Non-destructive `nfqws2.toml` profile merging, slot scoping, and hostlist domain extraction helpers.
 pub mod merge;
+/// Per-network Strategy Finder scoping (`Global`, `CurrentSsid`, `CurrentIface`, `CurrentGateway`).
+pub mod net_scope;
 /// Temporary `nftables` NFQUEUE rule management with RAII teardown (`zapret_strat_finder`).
 pub mod nft;
 /// Pure `nftables` rule script renderer supporting singletons and inclusive port intervals.
@@ -34,6 +36,8 @@ pub mod probe;
 pub mod probe_classify;
 /// In-process NFQUEUE desync worker thread and multi-domain strategy scan orchestrator.
 pub mod runner;
+/// Shared scan-report to `nfqws2.toml` renderer with `circular` failover and network scoping.
+pub mod scan_render;
 /// Strategy ranking, minimal cross-domain set cover, and `nfqws2.toml` serialization.
 pub mod toml;
 /// Windows WinDivert filter-expression [`FirewallBackend`] implementation.
@@ -62,7 +66,7 @@ pub use domain_toml::{
 /// Public API re-exports for blacklist (`hostlist_exclude`) and autohostlist editing.
 pub use exclude::{
     configured_autohostlist_paths, extract_exclude_domains, mutate_exclude_domains_toml,
-    mutate_hostlist_file, parse_clean_domain, read_hostlist_lines,
+    mutate_hostlist_file, mutate_sectioned_hostlist_file, parse_clean_domain, read_hostlist_lines,
 };
 /// Public API re-exports for OS-agnostic firewall backend traits and port collection.
 pub use firewall::{
@@ -77,8 +81,10 @@ pub use interactive::{
 /// Public API re-exports for non-destructive `nfqws2.toml` merging and domain extraction.
 pub use merge::{
     DEFAULT_AUTOHOSTLIST_FILE, DomainScope, extract_hostlist_domains, merge_nfqws2_toml,
-    render_nfqws2_toml_scoped,
+    render_nfqws2_toml_scoped, render_nfqws2_toml_with_options,
 };
+/// Public API re-exports for per-network Strategy Finder scoping and TOML filter injection.
+pub use net_scope::{ActiveNetworkTarget, NetworkScope, inject_network_scope_toml};
 /// Public API re-exports for `strat_finder` temporary `nftables` firewall management.
 pub use nft::{
     NftFirewallBackend, NftQueueGuard, STRAT_FINDER_NFT_TABLE, build_nft_cleanup_cmd, is_nft_perm_denied,
@@ -93,6 +99,8 @@ pub use runner::{
     ProgressEvent, ScanConfig, ScanReport, TargetScanResult, build_scan_base_config,
     domain_strategies_from_targets, prioritize_sticky, run_scan,
 };
+/// Public API re-exports for the shared TUI/Web scan-report TOML renderer.
+pub use scan_render::render_scan_toml;
 /// Public API re-exports for `strat_finder` ranking, set cover, and TOML rendering.
 pub use toml::{
     CoveredProfile, DomainStrategies, StrategyMatch, TomlRenderOptions, rank_matches, render_nfqws2_toml,

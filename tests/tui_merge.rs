@@ -227,7 +227,10 @@ fn tab1_domain_scope_row_cycles_options_and_renders_in_setup_form()
     );
     state
         .finder
-        .focus_idx = FinderField::ALL.len() - 1;
+        .focus_idx = FinderField::ALL
+        .iter()
+        .position(|&f| f == FinderField::DomainScope)
+        .expect("DomainScope row");
     assert_eq!(state.focused_field(), FinderField::DomainScope);
 
     state.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
@@ -319,5 +322,45 @@ fn tab3_auto_hostlist_panel_loads_and_renders_learned_domains()
     assert!(rendered.contains("Auto Hostlist (2)"));
     assert!(rendered.contains("blocked-one.example") && rendered.contains("blocked-two.example"));
 
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn seed_autohostlists_places_global_domains_above_trailing_sections()
+{
+    use zapret_rs::lists::{SectionedHostlistEntry, read_sectioned_hostlist_entries};
+    use zapret_rs::tools::render_nfqws2_toml_scoped;
+
+    let dir = temp_cfg_dir("autolist-seed-global");
+    let cfg_path = dir.join("nfqws2.toml");
+    let autolist_path = dir.join("autohostlist.txt");
+
+    let strat = build_catalog(ProbeProtocol::Tls13, ScanLevel::Quick, IpFamily::V4)[0].clone();
+    let cfg_toml = render_nfqws2_toml_scoped(
+        &[CoveredProfile { strategy: strat, domains: vec!["seed.example".to_owned()], avg_latency_ms: 40 }],
+        &TomlRenderOptions::default(),
+        DomainScope::AutoHostlist,
+    );
+    fs::write(&cfg_path, &cfg_toml).expect("write nfqws2.toml");
+    fs::write(&autolist_path, "[ssid:OtherWifi]\nother.example\n").expect("write sectioned autolist");
+
+    let mut state = AppState::new(Some(cfg_path), None, false);
+    state
+        .finder
+        .domains_input = "other.example, global-new.example".to_owned();
+    seed_autohostlists_from_domains(&mut state);
+
+    let entries = read_sectioned_hostlist_entries(&autolist_path);
+    assert_eq!(
+        entries,
+        vec![
+            SectionedHostlistEntry { section: None, domain: "other.example".to_owned() },
+            SectionedHostlistEntry { section: None, domain: "global-new.example".to_owned() },
+            SectionedHostlistEntry {
+                section: Some("ssid:OtherWifi".to_owned()),
+                domain: "other.example".to_owned(),
+            },
+        ]
+    );
     let _ = fs::remove_dir_all(&dir);
 }

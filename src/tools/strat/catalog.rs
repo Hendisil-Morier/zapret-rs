@@ -8,10 +8,10 @@ use std::str::FromStr;
 /// Serialization support for storing user-selected scan level in TUI `config.toml`.
 use serde::{Deserialize, Serialize};
 
-/// Profile, action, L7 filter, and packet-range models constructed by the catalog.
+/// Profile, action, L7 filter, network filter, and packet-range models constructed by the catalog.
 use crate::config::{
-    DesyncAction, DesyncProfile, IcmpFilter, IppFilter, L7Payload, L7Proto, MarkFilter, PacketRange,
-    PortFilter, ProfileListsConfig,
+    DesyncAction, DesyncProfile, GatewayFilter, IcmpFilter, IppFilter, L7Payload, L7Proto, MarkFilter,
+    NameFilter, PacketRange, PortFilter, ProfileListsConfig,
 };
 /// Catalog expansion builders separated into `catalog_rules`.
 use crate::tools::strat::catalog_rules::build_catalog_entries;
@@ -280,6 +280,9 @@ impl StrategySpec
             filter_ipp: vec![IppFilter::skip()],
             filter_l7: effective_filter_l7(self.proto, &self.actions),
             filter_mark: MarkFilter::default(),
+            filter_ssid: NameFilter::default(),
+            filter_iface: NameFilter::default(),
+            filter_gateway: GatewayFilter::default(),
             lists,
             actions: self
                 .actions

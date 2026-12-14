@@ -5,7 +5,7 @@ use std::fs;
 /// Standard stdout stream wrapped by the `ratatui` `CrosstermBackend`.
 use std::io::{self, Stdout};
 /// Path resolution for the sibling domain history file beside `nfqws2.toml`.
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// `crossterm` terminal raw-mode, alternate-screen, mouse-capture, and bracketed-paste lifecycle commands.
 use crossterm::{
@@ -18,6 +18,8 @@ use ratatui::{Terminal, backend::CrosstermBackend};
 
 /// Validated `AppConfig` parser used to extract `hostlist_domains` when seeding Tab 1.
 use crate::config::AppConfig;
+/// Sectioned `autohostlist.txt` reader and section-aware domain seeder.
+use crate::lists::{mutate_hostlist_section, read_sectioned_hostlist_entries};
 /// Symlink-safe TOML writer, `~/` expansion, firewall handle, and domain extractor.
 use crate::tools::{
     FirewallHandle, expand_tilde, extract_hostlist_domains, normalize_domain, write_config_nofollow,
@@ -280,6 +282,61 @@ pub fn seed_domains_on_startup(state: &mut AppState)
     }
 }
 
+/// Resolves the shared `autohostlist.txt` target section when all profiles using `path` agree on one network key.
+fn resolve_autohostlist_seed_section(cfg: Option<&AppConfig>, path: &Path) -> Option<String>
+{
+    let profiles = &cfg?.profiles;
+    let mut section: Option<Option<String>> = None;
+    for prof in profiles
+    {
+        if prof
+            .lists
+            .hostlist_auto
+            .as_deref()
+            != Some(path)
+        {
+            continue;
+        }
+        let key = prof.network_section_key();
+        match &section
+        {
+            None => section = Some(key),
+            Some(prev) if *prev != key => return None,
+            Some(_) =>
+            {}
+        }
+    }
+    section.flatten()
+}
+
+/// Inserts missing `domains` into `target_section` of `path` without touching unrelated network sections.
+fn seed_one_autohostlist_path(path: &Path, target_section: Option<&str>, domains: &[String])
+{
+    if !path.exists()
+    {
+        let _ = write_config_nofollow(path, "");
+    }
+    let mut entries = read_sectioned_hostlist_entries(path);
+    for d in domains
+    {
+        let already = entries
+            .iter()
+            .any(|e| {
+                (e.section
+                    .is_none()
+                    || e.section
+                        .as_deref()
+                        == target_section)
+                    && e.domain
+                        .eq_ignore_ascii_case(d)
+            });
+        if !already && let Ok(updated) = mutate_hostlist_section(path, target_section, d, true)
+        {
+            entries = updated;
+        }
+    }
+}
+
 /// Ensures any configured `hostlist_auto` file contains the scanned `domains_input` hostnames.
 pub fn seed_autohostlists_from_domains(state: &mut AppState)
 {
@@ -305,42 +362,24 @@ pub fn seed_autohostlists_from_domains(state: &mut AppState)
     {
         return;
     }
+    let cfg_path = expand_tilde(
+        &state
+            .finder
+            .output_path,
+    );
+    let parsed_cfg = AppConfig::from_toml_str(
+        &state
+            .config
+            .active_toml,
+        cfg_path.parent(),
+    )
+    .ok();
     for path in &state
         .config
         .autohostlist_paths
     {
-        let existing = fs::read_to_string(path).unwrap_or_default();
-        let mut out = existing.clone();
-        if !out.is_empty() && !out.ends_with('\n')
-        {
-            out.push('\n');
-        }
-        let mut changed = false;
-        for d in &domains
-        {
-            let already = existing
-                .lines()
-                .any(|l| {
-                    l.trim()
-                        .eq_ignore_ascii_case(d)
-                });
-            if !already
-                && !out
-                    .lines()
-                    .any(|l| {
-                        l.trim()
-                            .eq_ignore_ascii_case(d)
-                    })
-            {
-                out.push_str(d);
-                out.push('\n');
-                changed = true;
-            }
-        }
-        if changed || !path.exists()
-        {
-            let _ = write_config_nofollow(path, &out);
-        }
+        let target_sec = resolve_autohostlist_seed_section(parsed_cfg.as_ref(), path);
+        seed_one_autohostlist_path(path, target_sec.as_deref(), &domains);
     }
     state.refresh_autohostlist();
 }

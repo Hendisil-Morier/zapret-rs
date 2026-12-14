@@ -7,14 +7,14 @@ use std::cell::RefCell;
 /// Hash map mapping normalized hostname tokens to `HOSTLIST_FLAG_*` bitmasks.
 use std::collections::HashMap;
 /// Filesystem path storage for reloadable hostlist files.
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 /// Single-thread reference counting for deduplicating shared hostlist files across profiles.
 use std::rc::Rc;
 
 /// Modification signature, token line extractor, and streaming gzip/plain loader helpers.
-use crate::lists::file_loader::{
-    FileModSig, load_list_initial, parse_list_line_token, read_list_lines, reload_cached_list,
-};
+use crate::lists::file_loader::{FileModSig, load_list_initial, parse_list_line_token, reload_cached_list};
+/// Single-file section parser loading only lines owned by `HostlistFile::section`.
+use crate::lists::net_section::read_hostlist_pool_section;
 
 /// Flag forbidding subdomain suffix matches (`^` prefix, `HOSTLIST_POOL_FLAG_STRICT_MATCH`).
 pub const HOSTLIST_FLAG_STRICT_MATCH: u32 = 1;
@@ -193,22 +193,14 @@ impl HostlistPool
     }
 }
 
-/// Reads a plain or gzip hostlist file from disk into a fresh [`HostlistPool`].
-fn parse_hostlist_file(path: &Path) -> std::io::Result<HostlistPool>
-{
-    let mut pool = HostlistPool::new();
-    read_list_lines(path, |line| {
-        let _ = pool.add_raw_line(line);
-    })?;
-    Ok(pool)
-}
-
 /// Single inline or file-backed hostlist paired with its cached modification signature (`hostlist_file`).
 #[derive(Debug, Default, Clone)]
 pub struct HostlistFile
 {
     /// Optional backing filesystem path (`None` for inline `--hostlist-domains` pools).
     pub path: Option<PathBuf>,
+    /// Optional `[section]` header inside a shared `autohostlist.txt` (`None` = top-level global section).
+    pub section: Option<String>,
     /// Last loaded `(mtime_sec, mtime_nsec, size)` signature for change detection.
     pub mod_sig: FileModSig,
     /// In-memory hostname/domain pool.
@@ -223,10 +215,16 @@ impl HostlistFile
         Self::default()
     }
 
-    /// Creates an unloaded file-backed [`HostlistFile`] pointing to `path`.
+    /// Creates an unloaded file-backed [`HostlistFile`] pointing to the global section of `path`.
     pub fn from_path(path: PathBuf) -> Self
     {
-        Self { path: Some(path), mod_sig: FileModSig::default(), pool: HostlistPool::new() }
+        Self { path: Some(path), section: None, mod_sig: FileModSig::default(), pool: HostlistPool::new() }
+    }
+
+    /// Creates an unloaded file-backed [`HostlistFile`] scoped to `section` inside `path`.
+    pub fn from_path_section(path: PathBuf, section: Option<String>) -> Self
+    {
+        Self { path: Some(path), section, mod_sig: FileModSig::default(), pool: HostlistPool::new() }
     }
 
     /// Clears `mod_sig` so the next reload check forces a full disk reload (`SIGHUP`).
@@ -236,21 +234,27 @@ impl HostlistFile
             .reset();
     }
 
-    /// Strictly loads the backing file at startup (`test_list_files`), failing on I/O or gzip error.
+    /// Strictly loads the backing file's assigned section at startup (`test_list_files`).
     pub fn load_initial(&mut self) -> std::io::Result<()>
     {
+        let section = self
+            .section
+            .clone();
         load_list_initial(
             self.path
                 .as_deref(),
             &mut self.mod_sig,
             &mut self.pool,
-            parse_hostlist_file,
+            |p| read_hostlist_pool_section(p, section.as_deref()),
         )
     }
 
-    /// Reloads the file if its signature changed, keeping existing entries on transient access error.
+    /// Reloads the file's assigned section if its signature changed, keeping existing entries on error.
     pub fn reload_if_changed(&mut self) -> std::io::Result<bool>
     {
+        let section = self
+            .section
+            .clone();
         reload_cached_list(
             self.path
                 .as_deref(),
@@ -258,7 +262,7 @@ impl HostlistFile
             &mut self.pool,
             "hostlist",
             HostlistPool::clear,
-            parse_hostlist_file,
+            |p| read_hostlist_pool_section(p, section.as_deref()),
         )
     }
 }

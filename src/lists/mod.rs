@@ -14,6 +14,8 @@ pub mod hostlist;
 pub mod ipcache;
 /// Disjoint IPv4/IPv6 CIDR prefix sets, gzip/plain ipset loaders, and dual-IP collections.
 pub mod ipset;
+/// Single-file per-network `autohostlist.txt` section parser and surgical append/remove helpers.
+pub mod net_section;
 
 pub use crate::protocol::{sanitize_http_host, sanitize_wire_hostname};
 pub use autohost_triggers::{
@@ -38,3 +40,8 @@ pub use hostlist::{
 };
 pub use ipcache::{DEFAULT_IPCACHE_LIFETIME_SEC, DEFAULT_IPCACHE_MAX_ENTRIES, IpCache, IpCacheEntry};
 pub use ipset::{IpSet, IpsetCollection, IpsetFile, parse_cidr4, parse_cidr6};
+pub use net_section::{
+    SectionedHostlistEntry, append_to_list_section, mutate_hostlist_section, parse_section_header,
+    read_hostlist_pool_section, read_sectioned_hostlist_entries, unique_domains_from_entries,
+    write_file_nofollow,
+};

@@ -8,11 +8,12 @@ use crossterm::event::KeyEvent;
 
 /// Validated `AppConfig` parser used to locate configured `hostlist_auto` paths.
 use crate::config::AppConfig;
+/// Sectioned `autohostlist.txt` reader exposing per-entry `[ssid:...]` / `[gw:...]` tags for Tab 6 badges.
+use crate::lists::read_sectioned_hostlist_entries;
 /// `~/` path expansion and shared blacklist, autohostlist, and profile-domain helpers.
 use crate::tools::{
     DomainManagerMode, configured_autohostlist_paths, detect_domain_manager_mode, expand_tilde,
     extract_exclude_domains, extract_hostlist_domains, extract_profile_targets, extract_targeted_domains,
-    read_hostlist_lines,
 };
 
 /// Floating confirmation modal built when stopping an attached daemon (`S`).
@@ -235,34 +236,16 @@ impl AppState
     /// Re-reads Tab 6 hostlists and returns `true` only when paths or domain entries actually changed.
     pub fn refresh_autohostlist_if_changed(&mut self) -> bool
     {
-        let prev_paths = std::mem::take(
-            &mut self
-                .config
-                .autohostlist_paths,
-        );
-        let prev_auto = std::mem::take(
-            &mut self
-                .config
-                .autohostlist_entries,
-        );
-        let prev_excl = std::mem::take(
-            &mut self
-                .config
-                .exclude_entries,
-        );
-        let prev_mode = self
-            .config
-            .domain_manager_mode;
-        let prev_targeted = std::mem::take(
-            &mut self
-                .config
-                .targeted_entries,
-        );
-        self.config
-            .profile_targets
+        let c = &mut self.config;
+        let prev_paths = std::mem::take(&mut c.autohostlist_paths);
+        let prev_sec = std::mem::take(&mut c.autohostlist_sectioned);
+        let prev_auto = std::mem::take(&mut c.autohostlist_entries);
+        let prev_excl = std::mem::take(&mut c.exclude_entries);
+        let prev_mode = c.domain_manager_mode;
+        let prev_targeted = std::mem::take(&mut c.targeted_entries);
+        c.profile_targets
             .clear();
-        self.config
-            .domain_manager_mode = DomainManagerMode::Unconfigured;
+        c.domain_manager_mode = DomainManagerMode::Unconfigured;
         let cfg_path = expand_tilde(
             &self
                 .finder
@@ -284,9 +267,24 @@ impl AppState
             let mut domains = BTreeSet::new();
             for path in &seen_paths
             {
-                for line in read_hostlist_lines(path)
+                for entry in read_sectioned_hostlist_entries(path)
                 {
-                    domains.insert(line);
+                    let dup = self
+                        .config
+                        .autohostlist_sectioned
+                        .iter()
+                        .any(|e| {
+                            e.section == entry.section
+                                && e.domain
+                                    .eq_ignore_ascii_case(&entry.domain)
+                        });
+                    if !dup
+                    {
+                        self.config
+                            .autohostlist_sectioned
+                            .push(entry.clone());
+                    }
+                    domains.insert(entry.domain);
                 }
             }
             self.config
@@ -322,6 +320,10 @@ impl AppState
                 != self
                     .config
                     .autohostlist_entries
+            || prev_sec
+                != self
+                    .config
+                    .autohostlist_sectioned
             || prev_excl
                 != self
                     .config

@@ -16,6 +16,8 @@ use crate::tui::hints::HintId;
 use crate::tui::hostlist_tab::HostlistFocus;
 /// Shared Tab 2 vertical pane splitter aligned with `draw_run_tab`.
 use crate::tui::render_run::split_run_tab_rows;
+/// Declarative Tab 7 option descriptors providing per-row contextual [`HintId`] bindings.
+use crate::tui::setting_specs::SETTING_SPECS;
 /// Tab 7 Settings option row/panel focus selector.
 use crate::tui::settings_tab::SettingsFocus;
 /// Application state queried for active tab, panel focus, modals, and text editors.
@@ -25,18 +27,53 @@ use crate::tui::theme::split_banner_and_two_columns;
 /// Navigation, action, tab-focus, and Tab 1 panel/status enums.
 use crate::tui::types::{ActiveTab, AppAction, ConfigFocus, FinderFocus, FinderStatus, RunFocus};
 
-/// Ordered Tab 5 check labels paired 1:1 with [`HintId::ALL`]`[19..29]`.
-const STATUS_CHECK_NAMES: &[&str] = &[
-    "Privileges",
-    "Packet Driver",
-    "Lua Scripts",
-    "Probe (curl)",
-    "DNS Resolver",
-    "Config",
-    "Daemon & IPC",
-    "Web UI",
-    "Strategy Scan",
-    "Speed Test",
+/// Ordered Tab 1 Finder field identifiers matching `FinderField::ALL`.
+pub const FINDER_FIELD_HINTS: &[HintId] = {
+    /// Unqualified Tab 1 hint variants aligned 1:1 with `FinderField::ALL`.
+    use HintId::*;
+    &[
+        FinderDomains,
+        FinderProtoHttp,
+        FinderProtoTls12,
+        FinderProtoTls13,
+        FinderProtoHttp3,
+        FinderIpMode,
+        FinderLevel,
+        FinderStopOnFirst,
+        FinderNoNft,
+        FinderLuaDir,
+        FinderOutputPath,
+        FinderDomainScope,
+        FinderCircular,
+        FinderNetworkScope,
+    ]
+};
+
+/// Ordered Tab 5 check labels paired explicitly with their [`HintId`] targets.
+pub const STATUS_CHECK_HINTS: &[(&str, HintId)] = &[
+    ("Privileges", HintId::StatusPrivileges),
+    ("Packet Driver", HintId::StatusDriver),
+    ("Lua Scripts", HintId::StatusLua),
+    ("Probe (curl)", HintId::StatusProbe),
+    ("DNS Resolver", HintId::StatusDns),
+    ("Config", HintId::StatusConfig),
+    ("Daemon & IPC", HintId::StatusDaemonIpc),
+    ("Web UI", HintId::StatusWebUi),
+    ("Strategy Scan", HintId::StatusStrategyScan),
+    ("Speed Test", HintId::StatusSpeedTest),
+    ("Active Network", HintId::StatusNetwork),
+];
+
+/// Ordered Tab 7 option row [`HintId`] targets matching `SettingRow::ALL`.
+pub const SETTING_ROW_HINTS: &[HintId] = &[
+    HintId::SettingsTheme,
+    HintId::SettingsNfqws2Config,
+    HintId::SettingsLuaDir,
+    HintId::SettingsNoNft,
+    HintId::SettingsControlSocket,
+    HintId::SettingsHintsMode,
+    HintId::SettingsResetHints,
+    HintId::SettingsAutohostlistDebug,
 ];
 
 /// Returns `true` while modal overlays, detail popups, active scans, or inline editors suppress hints.
@@ -87,16 +124,23 @@ fn split2(area: Rect, dir: Direction, c0: Constraint, c1: Constraint) -> [Rect; 
     [parts[0], parts[1]]
 }
 
-/// Computes a 1-row anchor and selects the clamped hint ID from `hints` at `row_idx`.
-fn row_hint(hints: &[HintId], row_idx: usize, list_area: Rect, header_rows: u16) -> (HintId, Rect)
+/// Computes a clamped row index and 1-row screen anchor inside `list_area`.
+fn row_anchor(row_count: usize, row_idx: usize, list_area: Rect, header_rows: u16) -> (usize, Rect)
 {
-    let idx = row_idx.min(hints.len() - 1);
+    let idx = row_idx.min(row_count.saturating_sub(1));
     let row_y = (list_area.y + header_rows + idx as u16).min(
         list_area
             .bottom()
             .saturating_sub(1),
     );
-    (hints[idx], Rect { x: list_area.x, y: row_y, width: list_area.width, height: 1 })
+    (idx, Rect { x: list_area.x, y: row_y, width: list_area.width, height: 1 })
+}
+
+/// Computes a 1-row anchor and selects the clamped hint ID from `hints` at `row_idx`.
+fn row_hint(hints: &[HintId], row_idx: usize, list_area: Rect, header_rows: u16) -> (HintId, Rect)
+{
+    let (idx, anchor) = row_anchor(hints.len(), row_idx, list_area, header_rows);
+    (hints[idx], anchor)
 }
 
 /// Resolves both the active contextual [`HintId`] and its screen anchor rectangle inside `body`.
@@ -144,10 +188,10 @@ pub(crate) fn resolve_hint_context(state: &AppState, body: Rect) -> Option<(Hint
                 .checks
                 .get(sel)?
                 .name;
-            let pos = STATUS_CHECK_NAMES
+            let (_, hint_id) = STATUS_CHECK_HINTS
                 .iter()
-                .position(|&candidate| candidate == name)?;
-            Some((HintId::ALL[19 + pos], row_hint(&HintId::ALL[19..29], sel, rows[0], 2).1))
+                .find(|&&(candidate, _)| candidate == name)?;
+            Some((*hint_id, row_anchor(STATUS_CHECK_HINTS.len(), sel, rows[0], 2).1))
         }
         ActiveTab::Hostlist =>
         {
@@ -176,14 +220,18 @@ pub(crate) fn resolve_hint_context(state: &AppState, body: Rect) -> Option<(Hint
                     .settings
                     .focus
                 {
-                    SettingsFocus::Options => row_hint(
-                        &HintId::ALL[31..38],
-                        state
-                            .settings
-                            .option_sel,
-                        cols[0],
-                        1,
-                    ),
+                    SettingsFocus::Options =>
+                    {
+                        let (idx, anchor) = row_anchor(
+                            SETTING_SPECS.len(),
+                            state
+                                .settings
+                                .option_sel,
+                            cols[0],
+                            1,
+                        );
+                        (SETTING_SPECS[idx].hint, anchor)
+                    }
                     SettingsFocus::Keybinds => (HintId::SettingsKeybinds, cols[1]),
                 },
             )
@@ -205,7 +253,7 @@ fn resolve_finder_hint_context(state: &AppState, body: Rect) -> Option<(HintId, 
             .finder
         {
             FinderFocus::Setup => row_hint(
-                &HintId::ALL[0..12],
+                FINDER_FIELD_HINTS,
                 state
                     .finder
                     .focus_idx,

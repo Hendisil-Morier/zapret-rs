@@ -317,6 +317,7 @@ fn web_bridge_consumes_subscribe_ack_before_command_and_ignores_mismatched_ack()
                 profile_names: Vec::new(),
                 config_path: None,
                 pass_sample_rate: 20,
+                active_network: None,
                 counters: CountersSnapshot::default(),
             };
             let _ = write_message(&mut stream, &Response::Status(status.clone()));

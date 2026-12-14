@@ -3,6 +3,9 @@
 /// Canonical cycle tracking and relative import path resolution.
 use std::path::{Path, PathBuf};
 
+/// Shared relative/tilde path scalar key list normalized during recursive `config.toml` imports.
+use crate::tui::app_config::APP_PATH_KEYS;
+
 /// Theme palette field names recognized when importing a standalone `theme.toml` fragment.
 const THEME_FILE_KEYS: &[&str] = &[
     "preset",
@@ -228,7 +231,7 @@ fn normalize_relative_path_fields(
     expand_home: fn(&str) -> PathBuf,
 )
 {
-    for key in ["nfqws2_config", "lua_dir", "control_socket"]
+    for &key in APP_PATH_KEYS
     {
         if let Some(toml::Value::String(raw)) = table.get_mut(key)
             && let Some(resolved) = resolve_import_path(raw, base_dir, expand_home)

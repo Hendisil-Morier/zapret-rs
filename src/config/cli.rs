@@ -14,6 +14,8 @@ use crate::config::filter::parse_u32_radix;
 use crate::config::l7::parse_l7_disable_mask;
 /// Validated application configuration, Lua init variants, and writable mode.
 use crate::config::model::{AppConfig, LuaInitEntry, WritableDirConfig};
+/// Global SSID, interface, and gateway MAC network filter parsers.
+use crate::config::net_filter::{GatewayFilter, NameFilter};
 /// Conntrack `S:E:F[:U]` timeout parser for `--ctrack-timeouts`.
 use crate::config::runtime_cfg::parse_timeouts;
 /// Shared option-assignment helpers and `control_socket` parser reused across TOML and CLI.
@@ -125,6 +127,24 @@ pub struct CliArgs
     /// Append Lua startup script (`@path` for file, otherwise inline Lua source).
     #[arg(long = "lua-init")]
     pub lua_init: Vec<String>,
+    /// Enable processing only when connected to any matching Wi-Fi SSID.
+    #[arg(long = "ssid-filter", value_delimiter = ',')]
+    pub ssid_filter: Vec<String>,
+    /// Invert `--ssid-filter` matching.
+    #[arg(long = "ssid-filter-neg", num_args = 0..=1, default_missing_value = "true", value_parser = parse_bool_arg)]
+    pub ssid_filter_neg: Option<bool>,
+    /// Enable processing only on matching network interface names.
+    #[arg(long = "iface-filter", value_delimiter = ',')]
+    pub iface_filter: Vec<String>,
+    /// Invert `--iface-filter` matching.
+    #[arg(long = "iface-filter-neg", num_args = 0..=1, default_missing_value = "true", value_parser = parse_bool_arg)]
+    pub iface_filter_neg: Option<bool>,
+    /// Enable processing only when upstream gateway MAC matches.
+    #[arg(long = "gateway-filter", value_delimiter = ',')]
+    pub gateway_filter: Vec<String>,
+    /// Invert `--gateway-filter` matching.
+    #[arg(long = "gateway-filter-neg", num_args = 0..=1, default_missing_value = "true", value_parser = parse_bool_arg)]
+    pub gateway_filter_neg: Option<bool>,
     /// Launch the built-in interactive DPI strategy finder (`nfqws2 --strat-finder --help` for options).
     #[arg(long = "strat-finder")]
     pub strat_finder: bool,
@@ -208,6 +228,25 @@ fn apply_parsed_cli_overrides(cli: &CliArgs, cfg: &mut AppConfig) -> Result<(), 
     {
         cfg.control_socket = parse_control_socket_str(raw_ctrl, None)?;
     }
+    apply_cli_name_filter(&cli.ssid_filter, cli.ssid_filter_neg, &mut cfg.ssid_filter, "ssid_filter")?;
+    apply_cli_name_filter(&cli.iface_filter, cli.iface_filter_neg, &mut cfg.iface_filter, "iface_filter")?;
+    if !cli
+        .gateway_filter
+        .is_empty()
+    {
+        let neg = cli
+            .gateway_filter_neg
+            .unwrap_or(
+                cfg.gateway_filter
+                    .neg,
+            );
+        cfg.gateway_filter = GatewayFilter::parse_macs(&cli.gateway_filter, neg)?;
+    }
+    else if let Some(neg) = cli.gateway_filter_neg
+    {
+        cfg.gateway_filter
+            .neg = neg;
+    }
     for entry in &cli.lua_init
     {
         if let Some(path) = entry.strip_prefix('@')
@@ -226,6 +265,25 @@ fn apply_parsed_cli_overrides(cli: &CliArgs, cfg: &mut AppConfig) -> Result<(), 
             cfg.lua_init
                 .push(LuaInitEntry::Inline(entry.clone()));
         }
+    }
+    Ok(())
+}
+
+/// Applies CLI name-list and negation overrides onto a global [`NameFilter`] field.
+fn apply_cli_name_filter(
+    raw: &[String],
+    neg_override: Option<bool>,
+    target: &mut NameFilter,
+    field: &'static str,
+) -> Result<(), ConfigError>
+{
+    if !raw.is_empty()
+    {
+        *target = NameFilter::parse_names(raw, neg_override.unwrap_or(target.neg), field)?;
+    }
+    else if let Some(neg) = neg_override
+    {
+        target.neg = neg;
     }
     Ok(())
 }

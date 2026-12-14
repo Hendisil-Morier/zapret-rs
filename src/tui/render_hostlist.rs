@@ -42,6 +42,26 @@ struct DomainColumnView<'a>
     accent: Color,
 }
 
+/// Builds the colored `Debug Log: ON/OFF` status span shown on Tab 6's header strip.
+fn debug_status_span(state: &AppState) -> Span<'static>
+{
+    let t = &state.theme;
+    match &state
+        .daemon_overrides
+        .autohostlist_debug
+    {
+        Some(path) =>
+        {
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("autohostlist_debug.log");
+            Span::styled(format!("   Debug Log: ON ({name})"), Style::default().fg(t.warn_bright))
+        }
+        None => Span::styled("   Debug Log: OFF", Style::default().fg(t.muted)),
+    }
+}
+
 /// Builds the top search/status strip line for Tab 6 (keybinds live in `[?] Keys`).
 fn build_hostlist_header(state: &AppState, left_count: usize, black_count: usize) -> Line<'_>
 {
@@ -98,6 +118,7 @@ fn build_hostlist_header(state: &AppState, left_count: usize, black_count: usize
         return Line::from(vec![
             Span::styled(" No Config   ", Style::default().fg(t.info)),
             Span::styled("(No [[profiles]] loaded yet)", Style::default().fg(t.muted)),
+            debug_status_span(state),
         ]);
     }
     if mode == DomainManagerMode::CatchAll
@@ -105,6 +126,7 @@ fn build_hostlist_header(state: &AppState, left_count: usize, black_count: usize
         return Line::from(vec![
             Span::styled(format!(" Catch-All   Blacklist: {black_count}   "), Style::default().fg(t.info)),
             Span::styled("(All non-blacklisted domains are intercepted)", Style::default().fg(t.muted)),
+            debug_status_span(state),
         ]);
     }
     let focus_label = match (
@@ -125,6 +147,7 @@ fn build_hostlist_header(state: &AppState, left_count: usize, black_count: usize
             Style::default().fg(t.info),
         ),
         Span::styled("   (Filter: none)", Style::default().fg(t.muted)),
+        debug_status_span(state),
     ])
 }
 
@@ -146,7 +169,7 @@ fn draw_left_target_column(frame: &mut Frame, area: Rect, state: &AppState) -> u
     {
         let items = state
             .hostlist
-            .filtered_auto(&state.config);
+            .filtered_auto_rows(&state.config);
         let name = state
             .config
             .autohostlist_paths
@@ -154,9 +177,25 @@ fn draw_left_target_column(frame: &mut Frame, area: Rect, state: &AppState) -> u
             .and_then(|p| p.file_name())
             .and_then(|n| n.to_str())
             .unwrap_or("autohostlist.txt");
+        let has_scoped = state
+            .config
+            .autohostlist_sectioned
+            .iter()
+            .any(|e| {
+                e.section
+                    .is_some()
+            });
         let rows: Vec<DomainRow<'_>> = items
             .into_iter()
-            .map(|d| (d, None))
+            .map(|(d, sec)| {
+                let badge = match (sec, has_scoped)
+                {
+                    (Some(tag), _) => Some(tag.to_owned()),
+                    (None, true) => Some("global".to_owned()),
+                    (None, false) => None,
+                };
+                (d, badge)
+            })
             .collect();
         let empty = if state
             .config

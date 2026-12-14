@@ -18,6 +18,8 @@ use crate::config::error::ConfigError;
 use crate::config::l7::parse_l7_disable_mask;
 /// Validated runtime application configuration, startup script variants, control socket, and writable mode.
 use crate::config::model::{AppConfig, ControlSocketConfig, LuaInitEntry, WritableDirConfig};
+/// Global SSID, interface, and gateway MAC network filter parsers.
+use crate::config::net_filter::{GatewayFilter, NameFilter};
 /// Per-profile TOML schema and validated [`crate::config::DesyncProfile`] builder.
 use crate::config::profile_schema::{RawProfile, build_profile};
 /// Conntrack timeout parser for TOML `ctrack_timeouts`.
@@ -136,6 +138,21 @@ struct RawConfig
     /// Ordered list of startup Lua scripts or inline chunks.
     #[serde(default)]
     lua_init: Vec<RawLuaInit>,
+    /// Global Wi-Fi SSID filter enabling packet processing only on matching networks.
+    #[serde(default)]
+    ssid_filter: Vec<String>,
+    /// Invert positive `ssid_filter` matches.
+    ssid_filter_neg: Option<bool>,
+    /// Global network interface filter restricting packet processing to matching interfaces.
+    #[serde(default)]
+    iface_filter: Vec<String>,
+    /// Invert positive `iface_filter` matches.
+    iface_filter_neg: Option<bool>,
+    /// Global default-gateway MAC filter restricting packet processing to matching gateways.
+    #[serde(default)]
+    gateway_filter: Vec<String>,
+    /// Invert positive `gateway_filter` matches.
+    gateway_filter_neg: Option<bool>,
     /// Custom Lua binary blobs merged over built-in defaults.
     #[serde(default)]
     blobs: BTreeMap<String, RawBlobSpec>,
@@ -315,6 +332,23 @@ fn apply_scalar_fields(
         Some(RawControlSocket::Enabled(false)) => ControlSocketConfig::Disabled,
         Some(RawControlSocket::Path(raw_val)) => parse_control_socket_str(raw_val, base_dir)?,
     };
+    cfg.ssid_filter = NameFilter::parse_names(
+        &raw.ssid_filter,
+        raw.ssid_filter_neg
+            .unwrap_or(false),
+        "ssid_filter",
+    )?;
+    cfg.iface_filter = NameFilter::parse_names(
+        &raw.iface_filter,
+        raw.iface_filter_neg
+            .unwrap_or(false),
+        "iface_filter",
+    )?;
+    cfg.gateway_filter = GatewayFilter::parse_macs(
+        &raw.gateway_filter,
+        raw.gateway_filter_neg
+            .unwrap_or(false),
+    )?;
     Ok(())
 }
 

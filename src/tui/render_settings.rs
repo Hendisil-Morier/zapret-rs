@@ -11,8 +11,10 @@ use ratatui::{
 
 /// Cached default keybinding baseline used to highlight customized keymaps cleanly.
 use crate::tui::keybind_schema::default_keybinds;
-/// Selected column, setting row, and ordered keybinding entry descriptors on Tab 7.
-use crate::tui::settings_tab::{KEYBIND_ENTRIES, SettingRow, SettingsFocus};
+/// Declarative Tab 7 option descriptors providing labels, formatters, and highlights.
+use crate::tui::setting_specs::SETTING_SPECS;
+/// Selected column and ordered keybinding entry descriptors on Tab 7.
+use crate::tui::settings_tab::{KEYBIND_ENTRIES, SettingsFocus};
 /// Shared TUI state rendered inside Tab 7.
 use crate::tui::state::AppState;
 /// Shared bordered panel, banner splitter, and inline cursor banner helpers.
@@ -163,16 +165,34 @@ fn column_focus_border(state: &AppState, col: SettingsFocus) -> (bool, Color)
     (focused, border)
 }
 
+/// Left-truncates long option values with `...` so trailing path filenames remain visible.
+fn left_truncate_value(val: &str, max_width: usize) -> String
+{
+    let len = val
+        .chars()
+        .count();
+    if len <= max_width || max_width < 6
+    {
+        return val.to_owned();
+    }
+    let keep = max_width - 3;
+    let tail: String = val
+        .chars()
+        .skip(len - keep)
+        .collect();
+    format!("...{tail}")
+}
+
 /// Renders the left `Options` column (`Theme Preset`, paths, and `--no-nft` toggle).
 fn draw_options_column(frame: &mut Frame, area: Rect, state: &AppState)
 {
     let t = &state.theme;
     let (focused, border) = column_focus_border(state, SettingsFocus::Options);
 
-    let items: Vec<ListItem> = SettingRow::ALL
+    let items: Vec<ListItem> = SETTING_SPECS
         .iter()
         .enumerate()
-        .map(|(idx, &row)| {
+        .map(|(idx, spec)| {
             let selected = idx
                 == state
                     .settings
@@ -189,18 +209,40 @@ fn draw_options_column(frame: &mut Frame, area: Rect, state: &AppState)
             {
                 "  "
             };
-            let (label, val) = option_label_and_value(state, row, selected);
-            let bg = if selected { t.highlight_bg } else { Color::Reset };
-            let val_col = if (row == SettingRow::NoNft
+            let editing = selected
                 && state
-                    .finder
-                    .no_nft)
-                || (row == SettingRow::HintsMode
-                    && state
-                        .hints
-                        .prefs
-                        .mode
-                        == crate::tui::hints_state::HintsMode::Off)
+                    .settings
+                    .editing_option;
+            let label = spec.label;
+            let val = if editing
+            {
+                format_inline_cursor_value(
+                    &state
+                        .settings
+                        .edit_buf,
+                    state
+                        .settings
+                        .edit_cursor,
+                )
+            }
+            else
+            {
+                let raw_val = (spec.display)(state);
+                let val_budget = usize::from(
+                    area.width
+                        .saturating_sub(2),
+                )
+                .saturating_sub(
+                    prefix.len()
+                        + label
+                            .len()
+                            .max(14)
+                        + 1,
+                );
+                left_truncate_value(&raw_val, val_budget)
+            };
+            let bg = if selected { t.highlight_bg } else { Color::Reset };
+            let val_col = if (spec.highlight)(state)
             {
                 t.warn_bright
             }
@@ -238,118 +280,6 @@ fn draw_options_column(frame: &mut Frame, area: Rect, state: &AppState)
 
     let list = List::new(items).block(panel_block(" App Options (config.toml) ", border, t.accent_bright));
     frame.render_widget(list, area);
-}
-
-/// Formats display label and current value string for one [`SettingRow`].
-fn option_label_and_value(state: &AppState, row: SettingRow, selected: bool) -> (&'static str, String)
-{
-    if selected
-        && state
-            .settings
-            .editing_option
-    {
-        let name = match row
-        {
-            SettingRow::Nfqws2Config => "nfqws2_config",
-            SettingRow::LuaDir => "lua_dir",
-            SettingRow::ControlSocket => "control_socket",
-            _ => "value",
-        };
-        return (
-            name,
-            format_inline_cursor_value(
-                &state
-                    .settings
-                    .edit_buf,
-                state
-                    .settings
-                    .edit_cursor,
-            ),
-        );
-    }
-    match row
-    {
-        SettingRow::ThemePreset => (
-            "theme.preset",
-            state
-                .theme
-                .name
-                .to_owned(),
-        ),
-        SettingRow::Nfqws2Config => (
-            "nfqws2_config",
-            state
-                .finder
-                .output_path
-                .clone(),
-        ),
-        SettingRow::LuaDir =>
-        {
-            let v = if state
-                .finder
-                .lua_dir_input
-                .is_empty()
-            {
-                "(auto)".to_owned()
-            }
-            else
-            {
-                state
-                    .finder
-                    .lua_dir_input
-                    .clone()
-            };
-            ("lua_dir", v)
-        }
-        SettingRow::NoNft => (
-            "no_nft",
-            if state
-                .finder
-                .no_nft
-            {
-                "true (manual)"
-            }
-            else
-            {
-                "false (auto)"
-            }
-            .to_owned(),
-        ),
-        SettingRow::ControlSocket => (
-            "control_socket",
-            state
-                .run
-                .control_socket_override
-                .as_ref()
-                .map_or_else(
-                    || "(auto)".to_owned(),
-                    |p| {
-                        p.display()
-                            .to_string()
-                    },
-                ),
-        ),
-        SettingRow::HintsMode => (
-            "hints.mode",
-            state
-                .hints
-                .prefs
-                .mode
-                .label()
-                .to_owned(),
-        ),
-        SettingRow::ResetHints => (
-            "hints.dismissed",
-            format!(
-                "{} hidden (Enter resets)",
-                state
-                    .hints
-                    .prefs
-                    .dismissed
-                    .len()
-            ),
-        ),
-    }
 }
 
 /// Renders the right scrollable `Keybindings` table highlighting customized rows and active capture.

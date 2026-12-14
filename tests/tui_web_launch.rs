@@ -153,9 +153,9 @@ fn web_ui_launches_serves_healthz_displays_in_tabs_and_stops_on_second_w()
     // Clicking the Tab 2 Web UI URL or Copy/Stop chips dispatches corresponding actions.
     state.tab = ActiveTab::Run;
     let area = Rect::new(0, 0, 120, 32);
-    // Row 8 is inside Tab 2 controller card at y=3(header) + 5(Web UI line).
-    assert_eq!(handle_mouse_event(&mut state, click(20, 8), area), AppAction::OpenWebUi);
-    assert_eq!(handle_mouse_event(&mut state, click(55, 8), area), AppAction::CopyWebPasscode);
+    // Row 9 is inside Tab 2 controller card at y=3(header) + 6(Web UI line after Active Network).
+    assert_eq!(handle_mouse_event(&mut state, click(20, 9), area), AppAction::OpenWebUi);
+    assert_eq!(handle_mouse_event(&mut state, click(55, 9), area), AppAction::CopyWebPasscode);
 
     let mut web_ui = Some(active);
     stop_web_ui(&mut state, &mut web_ui);

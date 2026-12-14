@@ -354,6 +354,8 @@ keybind_section! {
         move_entry: move_entry = ["x", "m"],
         /// Reloads Auto Hostlist and Blacklist entries from disk.
         reload: reload = ["r"],
+        /// Toggles persistent `autohostlist_debug` logging in `config.toml`.
+        toggle_debug: toggle_debug = ["t"],
     }
 }
 

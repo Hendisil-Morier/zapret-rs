@@ -3,8 +3,8 @@
 /// Layout position and bounding rectangle types aligned with `draw_settings_tab`.
 use ratatui::layout::{Position, Rect};
 
-/// Expansion of `~/` paths, default config path, and auto-detected Lua directory helpers.
-use crate::tools::{default_output_config_path, detect_lua_dir, expand_tilde};
+/// Expansion of `~/` paths for `nfqws2.toml` and Lua directory overrides.
+use crate::tools::expand_tilde;
 /// Centralized `config.toml` parser, default generator, and surgical saver.
 use crate::tui::app_config::{ResolvedAppConfig, parse_app_config_str};
 use crate::tui::app_config_save::ensure_default_app_config_file;
@@ -16,8 +16,10 @@ use crate::tui::keybind_schema::Keybinds;
 use crate::tui::mouse::{click_windowed_row, select_list_row, split_header_and_columns};
 /// Terminal alternate-screen session wrapper suspended cleanly while `$EDITOR` runs.
 use crate::tui::session::TerminalSession;
+/// Declarative Tab 7 option descriptors shared across mouse activation and option resets.
+use crate::tui::setting_specs::{SETTING_SPECS, SettingKind};
 /// Tab 7 table metrics and selectable option/keybind descriptors.
-use crate::tui::settings_tab::{KEYBIND_ENTRIES, SettingRow, SettingsFocus};
+use crate::tui::settings_tab::{KEYBIND_ENTRIES, SettingsFocus};
 /// Mutable top-level TUI state updated by Tab 7 actions.
 use crate::tui::state::AppState;
 
@@ -46,6 +48,12 @@ pub(crate) fn save_app_config_from_settings(state: &mut AppState)
                 &state
                     .hints
                     .prefs,
+            ),
+            autohostlist_debug: Some(
+                state
+                    .daemon_overrides
+                    .autohostlist_debug
+                    .as_deref(),
             ),
         },
         state.theme,
@@ -125,6 +133,7 @@ pub(crate) fn reload_app_config_from_disk(state: &mut AppState)
             state
                 .run
                 .control_socket_override = resolved.control_socket;
+            state.daemon_overrides = resolved.daemon_overrides;
             state
                 .settings
                 .dirty = false;
@@ -164,6 +173,9 @@ pub(crate) fn edit_app_config_in_editor(state: &mut AppState, session: &mut Term
         control_socket: state
             .run
             .control_socket_override
+            .clone(),
+        daemon_overrides: state
+            .daemon_overrides
             .clone(),
         finder: state.finder_prefs(),
         hints: state
@@ -250,7 +262,7 @@ pub(crate) fn handle_settings_mouse(
         if let Some((row, already)) = select_list_row(
             pos.y,
             cols[0],
-            SettingRow::ALL.len(),
+            SETTING_SPECS.len(),
             &mut state
                 .settings
                 .option_sel,
@@ -259,10 +271,7 @@ pub(crate) fn handle_settings_mouse(
             state
                 .settings
                 .editing_option = false;
-            let is_path = matches!(
-                SettingRow::ALL[row],
-                SettingRow::Nfqws2Config | SettingRow::LuaDir | SettingRow::ControlSocket
-            );
+            let is_path = SETTING_SPECS[row].kind == SettingKind::Path;
             if !is_path || (was_focused && already)
             {
                 state.activate_selected_setting_or_keybind();
@@ -370,65 +379,12 @@ impl AppState
             }
             return;
         }
-        match SettingRow::ALL
-            .get(
-                self.settings
-                    .option_sel,
-            )
-            .copied()
+        if let Some(spec) = SETTING_SPECS.get(
+            self.settings
+                .option_sel,
+        )
         {
-            Some(SettingRow::ThemePreset) =>
-            {
-                self.theme = crate::tui::Theme::neon();
-                self.settings
-                    .dirty = true;
-            }
-            Some(SettingRow::Nfqws2Config) =>
-            {
-                self.finder
-                    .output_path = default_output_config_path()
-                    .display()
-                    .to_string();
-                self.settings
-                    .dirty = true;
-            }
-            Some(SettingRow::LuaDir) =>
-            {
-                self.finder
-                    .lua_dir_input = detect_lua_dir(None).map_or_else(String::new, |p| {
-                    p.display()
-                        .to_string()
-                });
-                self.settings
-                    .dirty = true;
-            }
-            Some(SettingRow::NoNft) =>
-            {
-                self.finder
-                    .no_nft = false;
-                self.settings
-                    .dirty = true;
-            }
-            Some(SettingRow::ControlSocket) =>
-            {
-                self.run
-                    .control_socket_override = None;
-                self.settings
-                    .dirty = true;
-            }
-            Some(SettingRow::HintsMode) =>
-            {
-                self.hints
-                    .prefs
-                    .mode = crate::tui::hints_state::HintsMode::Auto;
-                self.hints
-                    .session_muted = false;
-                self.settings
-                    .dirty = true;
-            }
-            Some(SettingRow::ResetHints) => self.reset_dismissed_hints_setting(),
-            None =>
-            {}
+            (spec.reset)(self);
         }
     }
 }

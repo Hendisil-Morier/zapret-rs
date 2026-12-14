@@ -4,13 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 /// String formatting helper for writing TOML output without intermediate allocations.
 use std::fmt::Write as _;
-/// Symlink-safe config file creation (`O_NOFOLLOW`) and writing.
-use std::fs::OpenOptions;
-/// Standard I/O errors and byte writing for TOML config files.
-use std::io::{self, Write as _};
-/// Unix open flag extension enabling `O_NOFOLLOW` on generated config writes.
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt as _;
+/// Standard I/O errors returned when saving generated TOML config files.
+use std::io;
 /// Filesystem paths for `lua_init` entries and generated `nfqws2.toml` destinations.
 use std::path::{Path, PathBuf};
 
@@ -343,7 +338,7 @@ fn pick_best_candidate(
 }
 
 /// Escapes `raw` as a TOML basic double-quoted string literal.
-fn toml_quote(raw: &str) -> String
+pub(crate) fn toml_quote(raw: &str) -> String
 {
     let mut out = String::with_capacity(raw.len() + 2);
     out.push('"');
@@ -559,19 +554,5 @@ pub fn render_nfqws2_toml(profiles: &[CoveredProfile], opts: &TomlRenderOptions)
 /// Writes `content` to `path` with `O_NOFOLLOW`, creating missing parent directories automatically.
 pub fn write_config_nofollow(path: &Path, content: &str) -> io::Result<()>
 {
-    if let Some(parent) = path.parent()
-        && !parent
-            .as_os_str()
-            .is_empty()
-    {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut opts = OpenOptions::new();
-    opts.write(true)
-        .create(true)
-        .truncate(true);
-    #[cfg(unix)]
-    opts.custom_flags(libc::O_NOFOLLOW);
-    let mut file = opts.open(path)?;
-    file.write_all(content.as_bytes())
+    crate::lists::write_file_nofollow(path, content)
 }

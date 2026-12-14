@@ -15,8 +15,8 @@ use std::sync::Arc;
 /// Poll timeout duration derived from the active timer pool deadline.
 use std::time::Duration;
 
-/// CLI arguments, config resolution, and Lua startup entry variants.
-use crate::config::{AppConfig, CliArgs, LuaInitEntry, resolve_config};
+/// CLI arguments and config model (`AppConfig`).
+use crate::config::{AppConfig, CliArgs, LuaInitEntry};
 /// Unix control socket server, telemetry hub, and directory helpers.
 use crate::control::{ControlServer, TelemetryHub, prepare_control_socket_dir, resolve_control_socket_path};
 /// Core stateful DPI desync engine, list-file validation, and control command/reload helpers.
@@ -30,9 +30,9 @@ use crate::runtime::{
     PidFileGuard, apply_chdir, daemonize, drop_privileges_for, install_signal_handlers, prepare_writable_dir,
     quit_flag, resolve_identity, retain_net_capabilities_for, take_reload_requested,
 };
-/// Shared daemon control, timer-loop, port-range, and packet-dispatch helpers.
+/// Shared daemon control, config fallback, timer-loop, port-range, and packet-dispatch helpers.
 use crate::tools::daemon::common::{
-    collect_engine_port_ranges, dispatch_daemon_packet, run_engine_no_intercept_loop,
+    collect_engine_port_ranges, dispatch_daemon_packet, resolve_daemon_config, run_engine_no_intercept_loop,
     start_control_session_common, tick_engine_timers,
 };
 /// Shared daemon startup and event-loop error type.
@@ -253,7 +253,7 @@ fn run_linux_intercept_loop(
 /// Executes the `nfqws2` startup pipeline (`chdir`, identity, `preinit`, `droproot`, signals) and event loop.
 pub(crate) fn run_daemon_linux(cli: &CliArgs) -> Result<(), DaemonError>
 {
-    let mut config = resolve_config(cli)?;
+    let mut config = resolve_daemon_config(cli)?;
     let _ = crate::tools::lua_bundle::heal_missing_lua_init_entries(&mut config.lua_init, None);
     if let Some(dir) = &config.chdir
     {

@@ -8,8 +8,8 @@ use crate::conntrack::{CtrackPositions, RETRANS_COUNTER_STOP};
 use crate::desync::autohost::{AutohostFailTarget, handle_udp_fail};
 /// Borrowed engine services and mutable per-packet dispatch state.
 use crate::desync::play::{EngineServices, PlayState};
-/// Full `dp_match` selector and profile-change cutoff clearer.
-use crate::desync::profile_state::{FullMatchInput, find_matching_profile, on_profile_changed};
+/// Network-aware `dp_match` selector and profile-change cutoff clearer.
+use crate::desync::profile_state::{find_matching_profile_on_network, on_profile_changed};
 /// Borrowed zero-copy packet header view used during rediscovery.
 use crate::packet::DissectedPacketView;
 /// UDP protocol constant triggering `handle_udp_fail`.
@@ -170,6 +170,7 @@ pub(crate) fn dp_rediscovery(
     svc: &EngineServices<'_>,
     ps: &mut PlayState,
     dis: &DissectedPacketView<'_>,
+    ifaces: (Option<&str>, Option<&str>),
     tpos_override: Option<&CtrackPositions>,
     now_sec: i64,
 ) -> bool
@@ -223,8 +224,13 @@ pub(crate) fn dp_rediscovery(
 
     if discovered_l7 || discovered_hostname
     {
-        let match_input = FullMatchInput {
-            base: ProfileMatchInput {
+        let prev_idx = ps.profile_idx;
+        let next_idx = find_matching_profile_on_network(
+            svc.profiles,
+            svc.profile_runtimes,
+            svc.net_cache,
+            ifaces,
+            ProfileMatchInput {
                 is_v6: dis
                     .ip6
                     .is_some(),
@@ -235,13 +241,9 @@ pub(crate) fn dp_rediscovery(
                 fwmark: ps.fwmark,
                 l7proto: ps.l7proto,
             },
-            primary_ip: ps.target_ip,
-            reverse_ip: None,
-            hostname: effective_host.as_deref(),
-            hostname_is_ip: effective_is_ip,
-        };
-        let prev_idx = ps.profile_idx;
-        let next_idx = find_matching_profile(svc.profiles, svc.profile_runtimes, &match_input);
+            (ps.target_ip, None),
+            (effective_host.as_deref(), effective_is_ip),
+        );
         ps.profile_idx = next_idx;
         if let Some(entry_rc) = &ps.ctrack_replay
         {

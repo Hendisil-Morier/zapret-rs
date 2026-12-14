@@ -82,6 +82,10 @@ pub struct TelemetryHub
     counters: Arc<PacketCounters>,
     /// Mutable daemon metadata snapshot served for `status` requests.
     meta: RwLock<DaemonStatusMeta>,
+    /// Latest detected active network summary (`SSID ... | gw ...`) served over `status`.
+    active_network: RwLock<Option<String>>,
+    /// Monotonic roaming epoch last pushed into [`Self::active_network`] to avoid lock churn on packets.
+    last_net_epoch: AtomicU64,
     /// Current PASS packet sampling divisor (`0` disables PASS forwarding, `N` keeps 1 in `N`).
     pass_sample_rate: AtomicU64,
     /// Monotonic counter used to modulo-sample PASS packets without locking.
@@ -110,6 +114,8 @@ impl TelemetryHub
         Arc::new(Self {
             counters,
             meta: RwLock::new(meta),
+            active_network: RwLock::new(None),
+            last_net_epoch: AtomicU64::new(0),
             pass_sample_rate: AtomicU64::new(pass_sample_rate),
             pass_seen: AtomicU64::new(0),
             subscriber_count: AtomicUsize::new(0),
@@ -182,11 +188,41 @@ impl TelemetryHub
         }
     }
 
+    /// Updates the reported active network summary only when `epoch` advances (`0` forces write).
+    pub fn sync_active_network(&self, epoch: u64, summary: impl FnOnce() -> Option<String>)
+    {
+        if epoch != 0
+            && self
+                .last_net_epoch
+                .load(Ordering::Relaxed)
+                == epoch
+        {
+            return;
+        }
+        self.last_net_epoch
+            .store(epoch, Ordering::Relaxed);
+        if let Ok(mut guard) = self
+            .active_network
+            .write()
+        {
+            *guard = summary();
+        }
+    }
+
     /// Builds a consistent [`DaemonStatus`] combining current metadata and atomic counters.
     pub fn status_snapshot(&self) -> DaemonStatus
     {
         let meta = match self
             .meta
+            .read()
+        {
+            Ok(guard) => guard.clone(),
+            Err(poisoned) => poisoned
+                .into_inner()
+                .clone(),
+        };
+        let active_network = match self
+            .active_network
             .read()
         {
             Ok(guard) => guard.clone(),
@@ -203,6 +239,7 @@ impl TelemetryHub
             profile_names: meta.profile_names,
             config_path: meta.config_path,
             pass_sample_rate: self.pass_sample_rate(),
+            active_network,
             counters: CountersSnapshot::from(&*self.counters),
         }
     }

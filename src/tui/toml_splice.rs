@@ -3,36 +3,15 @@
 /// File path formatting for root `control_socket` / `nfqws2_config` / `lua_dir` scalars.
 use std::path::Path;
 
-/// Updates `nfqws2_config`, `lua_dir`, `no_nft`, and `control_socket` in the root TOML preamble.
-pub(crate) fn update_root_scalars(
-    doc: &str,
-    nfqws2_config: &str,
-    lua_dir: Option<&str>,
-    no_nft: bool,
-    control_socket: Option<&Path>,
-) -> String
+/// Splices `desired` `(key, optional_rendered_value)` pairs into the root TOML preamble, keeping comments.
+pub(crate) fn splice_root_scalars(doc: &str, desired: &[(&str, Option<String>)]) -> String
 {
     let lines: Vec<&str> = doc
         .lines()
         .collect();
     let first_hdr = first_header_line(&lines).unwrap_or(lines.len());
-    let desired: [(&str, Option<String>); 4] = [
-        ("nfqws2_config", (!nfqws2_config.is_empty()).then(|| toml_str(nfqws2_config))),
-        ("lua_dir", lua_dir.map(toml_str)),
-        ("no_nft", no_nft.then(|| "true".to_owned())),
-        (
-            "control_socket",
-            control_socket.map(|p| {
-                toml_str(
-                    &p.display()
-                        .to_string(),
-                )
-            }),
-        ),
-    ];
-
-    let mut out_lines: Vec<String> = Vec::with_capacity(lines.len() + 4);
-    let mut seen = [false; 4];
+    let mut out_lines: Vec<String> = Vec::with_capacity(lines.len() + desired.len());
+    let mut seen = vec![false; desired.len()];
     for &line in &lines[..first_hdr]
     {
         let mut handled = false;
@@ -74,6 +53,51 @@ pub(crate) fn update_root_scalars(
         }
     }
     append_tail_and_join(out_lines, &lines[first_hdr..], doc.ends_with('\n'))
+}
+
+/// Updates one root scalar key in `doc` (`Some(raw)` sets string value, `None` removes the assignment).
+pub(crate) fn update_single_root_string_scalar(doc: &str, key: &str, val: Option<&str>) -> String
+{
+    splice_root_scalars(doc, &[(key, val.map(toml_str))])
+}
+
+/// Updates `nfqws2_config`, `lua_dir`, `no_nft`, `control_socket`, and optional `autohostlist_debug` in preamble.
+pub(crate) fn update_root_scalars(
+    doc: &str,
+    nfqws2_config: &str,
+    lua_dir: Option<&str>,
+    no_nft: bool,
+    control_socket: Option<&Path>,
+    autohostlist_debug: Option<Option<&Path>>,
+) -> String
+{
+    let mut desired: Vec<(&str, Option<String>)> = vec![
+        ("nfqws2_config", (!nfqws2_config.is_empty()).then(|| toml_str(nfqws2_config))),
+        ("lua_dir", lua_dir.map(toml_str)),
+        ("no_nft", no_nft.then(|| "true".to_owned())),
+        (
+            "control_socket",
+            control_socket.map(|p| {
+                toml_str(
+                    &p.display()
+                        .to_string(),
+                )
+            }),
+        ),
+    ];
+    if let Some(dbg) = autohostlist_debug
+    {
+        desired.push((
+            "autohostlist_debug",
+            dbg.map(|p| {
+                toml_str(
+                    &p.display()
+                        .to_string(),
+                )
+            }),
+        ));
+    }
+    splice_root_scalars(doc, &desired)
 }
 
 /// Appends untouched trailing section `tail_lines`, joins, and preserves trailing newline semantics.

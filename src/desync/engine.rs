@@ -7,8 +7,8 @@ use std::path::PathBuf;
 /// Single-thread reference counting for profile snapshots and packet senders.
 use std::rc::Rc;
 
-/// Profile definitions loaded into runtime structures and Lua validation.
-use crate::config::{AppConfig, DesyncProfile};
+/// Profile definitions and network identity filters loaded into runtime structures and Lua validation.
+use crate::config::{AppConfig, DesyncProfile, GatewayFilter, NameFilter};
 /// Optional non-blocking background active DPI confirmation worker.
 use crate::desync::auto_confirm::AutoConfirmWorker;
 /// ICMP and non-TCP/UDP/ICMP raw IP packet processors.
@@ -33,14 +33,14 @@ use crate::lists::IpCache;
 use crate::lua::{LuaConfig, LuaEngineError, LuaRuntime};
 /// Zero-copy packet view and L3/L4 wire parser.
 use crate::packet::{DissectedPacketView, dissect_packet_view};
-/// Abstract packet sender trait.
-use crate::rawsend::PacketSender;
 /// Real Linux raw socket packet sender implementation.
 #[cfg(target_os = "linux")]
 use crate::rawsend::RawSender;
 /// Windows WinDivert raw packet injector implementation.
 #[cfg(windows)]
 use crate::rawsend::WinDivertSender;
+/// Abstract packet sender and 1 Hz live network identity cache (`NetworkIdentityCache`).
+use crate::rawsend::{NetworkIdentityCache, NetworkSnapshot, PacketSender};
 /// Allocation-free telemetry verdict tag updated for every dispatched packet.
 use crate::telemetry::PacketVerdict;
 /// Monotonic boottime clock queried once per dispatched packet.
@@ -106,6 +106,14 @@ pub struct DesyncEngine
     capture_outcome: Cell<bool>,
     /// Optional non-blocking background active confirmation worker when any profile sets `confirm_block`.
     auto_confirm: Option<AutoConfirmWorker>,
+    /// Rate-limited 1 Hz live Wi-Fi SSID, interface, and gateway MAC cache.
+    pub(crate) net_identity: RefCell<NetworkIdentityCache>,
+    /// Global daemon Wi-Fi SSID filter (`--ssid-filter`).
+    ssid_filter: NameFilter,
+    /// Global daemon interface filter (`--iface-filter`).
+    iface_filter: NameFilter,
+    /// Global daemon gateway MAC filter (`--gateway-filter`).
+    gateway_filter: GatewayFilter,
 }
 
 impl DesyncEngine
@@ -164,6 +172,8 @@ impl DesyncEngine
                 .hostname,
         ));
         let auto_confirm = AutoConfirmWorker::for_profiles(&profiles, config.fwmark);
+        let mut net_identity = NetworkIdentityCache::default();
+        net_identity.refresh_if_stale(crate::timer::boottime_secs());
         Ok(Self {
             runtime,
             sender,
@@ -183,6 +193,16 @@ impl DesyncEngine
             last_verdict: Cell::new(PacketVerdict::Pass),
             capture_outcome: Cell::new(false),
             auto_confirm,
+            net_identity: RefCell::new(net_identity),
+            ssid_filter: config
+                .ssid_filter
+                .clone(),
+            iface_filter: config
+                .iface_filter
+                .clone(),
+            gateway_filter: config
+                .gateway_filter
+                .clone(),
         })
     }
 
@@ -202,6 +222,61 @@ impl DesyncEngine
     pub fn profiles(&self) -> &[Rc<DesyncProfile>]
     {
         &self.profiles
+    }
+
+    /// Injects a synthetic live network snapshot for deterministic roaming tests.
+    pub fn set_network_snapshot_for_test(&self, snapshot: NetworkSnapshot) -> bool
+    {
+        self.net_identity
+            .borrow_mut()
+            .set_frozen_snapshot(snapshot)
+    }
+
+    /// Returns the active monotonic network roaming epoch (`>= 1`).
+    pub fn network_epoch(&self) -> u64
+    {
+        self.net_identity
+            .borrow()
+            .epoch()
+    }
+
+    /// Returns a concise human-readable summary of the active network (`None` if undetected).
+    pub fn active_network_summary(&self) -> Option<String>
+    {
+        self.net_identity
+            .borrow()
+            .snapshot()
+            .display_summary()
+    }
+
+    /// Checks global daemon `--ssid-filter`, `--iface-filter`, and `--gateway-filter` gates for `pkt`.
+    fn global_network_allows(&self, pkt: &QueuedPacket<'_>) -> bool
+    {
+        if self
+            .ssid_filter
+            .is_empty()
+            && self
+                .iface_filter
+                .is_empty()
+            && self
+                .gateway_filter
+                .is_empty()
+        {
+            return true;
+        }
+        self.net_identity
+            .borrow()
+            .snapshot()
+            .with_match_input(pkt.ifin, pkt.ifout, |net| {
+                self.ssid_filter
+                    .matches_name(net.ssid, false)
+                    && self
+                        .iface_filter
+                        .matches_name(net.iface, cfg!(windows))
+                    && self
+                        .gateway_filter
+                        .matches_mac(net.gateway_mac)
+            })
     }
 
     /// Swaps active profiles in-place after validating Lua callbacks, clearing conntrack and ipcache.
@@ -257,6 +332,7 @@ impl DesyncEngine
             auto_confirm: self
                 .auto_confirm
                 .as_ref(),
+            net_cache: &self.net_identity,
         }
     }
 
@@ -318,6 +394,13 @@ impl DesyncEngine
                 .replace(PacketOutcome::Pass);
         }
         let now = boottime_now();
+        self.net_identity
+            .borrow_mut()
+            .refresh_if_stale(now.sec);
+        if !self.global_network_allows(pkt)
+        {
+            return Decision::Pass;
+        }
         self.ipcache
             .borrow_mut()
             .purge_rate_limited(now.sec);

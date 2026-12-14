@@ -4,6 +4,30 @@ All notable changes to `zapret-rs` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.9.1] - 2026-12-14
+
+### Added
+
+- **Persistent `autohostlist_debug` in `config.toml` & Tab 6/7 Controls (`config/config.toml`, `src/tui/app_config.rs`, `src/tui/hostlist_ops.rs`, `src/tui/settings_tab.rs`, `src/tools/daemon/`):** Added optional `autohostlist_debug` path configuration in centralized `config.toml` so debug log settings survive `nfqws2.toml` regenerations. Added an inline path editor/reset row on Tab 7 (`Settings`), a quick `t` toggle (`HostlistKeybinds::toggle_debug`) with `Debug Log: ON/OFF` status on Tab 6 (`Hostlist`), `--hostlist-auto-debug` propagation from TUI/in-process launches, and sibling `config.toml` fallback (`resolve_daemon_config`) for headless/systemd daemons.
+
+### Fixed
+
+- **Global `autohostlist.txt` Inheritance & Section-Aware Seeding (`src/lists/net_section.rs`, `src/tui/session.rs`):** Updated `read_hostlist_pool_section` so network-scoped profiles (`[ssid:...]`, `[gw:...]`, `[iface:...]`) inherit global-namespace entries from `autohostlist.txt` while preserving per-section inclusion and `!` exemption precedence over global entries, and updated `seed_autohostlists_from_domains` to insert into the matching section or global block rather than appending onto trailing `[section]` headers.
+
+## [2.9.0] - 2026-12-13
+
+### Added
+
+- **Per-Network Profile Filters (`src/config/net_filter.rs`, `src/config/model.rs`, `src/config/cli.rs`):** Profiles accept `filter_ssid`, `filter_iface`, and `filter_gateway` (comma lists or arrays, `~` item negation, `*_neg` flags, normalized gateway MACs) plus global `--ssid-filter`, `--iface-filter`, and `--gateway-filter` daemon gates.
+- **Live Network Discovery & Roaming Invalidation (`src/rawsend/net_identity.rs`, `src/rawsend/wlan_linux.rs`, `src/rawsend/wlan_windows.rs`, `src/desync/`, `src/conntrack/entry.rs`):** A 1 Hz `NetworkIdentityCache` reads the active interface, Wi-Fi SSID, and default-gateway MAC (`nl80211` plus procfs on Linux, `wlanapi.dll` plus `iphlpapi.dll` on Windows). A changed network bumps `network_epoch`, so tracked flows re-match their profile on the next packet. Lua `get_ifaddrs()` exposes `ssid` and daemon IPC status reports `active_network`.
+- **Single-File Sectioned `autohostlist.txt` (`src/lists/net_section.rs`, `src/lists/autohostlist.rs`, `src/tools/strat/exclude.rs`):** One file stores global entries above the first header and per-network entries under `[ssid:...]`, `[gw:...]`, or `[iface:...]`. Runtime promotion, reloads, and edits keep each section intact.
+- **Strategy Finder `Circular Failover` & `Network Scope` (`src/tools/strat/net_scope.rs`, `src/tools/strat/scan_render.rs`, `src/tui/finder_net.rs`, `src/tools/web/scan_job.rs`):** Tab 1 and the Web Scan view can bundle backup strategies into `circular` chains and tag generated profiles with the current SSID, interface, or gateway (`--network-scope` on the CLI). `merge_nfqws2_toml` keeps strategies from different networks side by side and orders scoped profiles ahead of global fallbacks.
+- **Network Visibility (`src/tui/render_run.rs`, `src/tui/status_check.rs`, `src/tui/render_hostlist.rs`, `src/tools/web/domains_api.rs`):** Tab 2 shows an `Active Network` line, Tab 5 gains an `Active Network` check row, Tab 6 badges entries from network sections, and the Web UI shows an active-network chip and section badges on the Domains tab.
+
+### Changed
+
+- Replaced index-based `HintId::ALL[..]` slices in `src/tui/hints_context.rs` with explicit hint lists so new hint variants cannot shift existing rows.
+
 ## [2.8.2] - 2026-12-09
 
 ### Fixed

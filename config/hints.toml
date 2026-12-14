@@ -58,6 +58,14 @@ body = "Destination nfqws2.toml path written on {key:finder.save_toml} and loade
 title = "Domain Scope"
 body = "Scanned Only restricts profiles to listed domains; All Domains applies to all sites on those ports; Auto Hostlist learns blocked domains automatically."
 
+[finder.circular]
+title = "Circular Failover"
+body = "Bundles up to 3 passing strategies per bucket into circular strategy=1..N failover chains so stalled connections rotate strategies automatically."
+
+[finder.network_scope]
+title = "Network Scope"
+body = "Tags generated profiles with filter_ssid, filter_iface, or filter_gateway MAC for roaming across networks, or leaves them Global across all networks."
+
 [finder.results]
 title = "Scan Results"
 body = "Shows per-target passing strategies and probe counts. Press {key:finder.activate} or d to open full failure reasons and matched actions, or {key:global.copy_web_passcode} to copy."
@@ -142,13 +150,17 @@ body = "Summarizes the most recent Tab 1 discovery run coverage across selected 
 title = "Last Speed Comparison"
 body = "Summarizes the most recent Tab 4 before/after throughput check and whether targets improved or regressed."
 
+[status.network]
+title = "Active Network Identity"
+body = "Displays live 1 Hz interface, Wi-Fi SSID, and upstream gateway MAC matched against filter_ssid, filter_iface, and filter_gateway rules."
+
 # ---------------------------------------------------------------------------
 # Tab 6: Auto Hostlist & Blacklist
 # ---------------------------------------------------------------------------
 
 [hostlist.auto]
 title = "Auto Hostlist"
-body = "Domains automatically learned by nfqws2 failure detection or added manually ({key:hostlist.add_auto}). Move false positives to Blacklist with {key:hostlist.move_entry} or delete with {key:hostlist.delete}."
+body = "Domains automatically learned by nfqws2 failure detection or added manually ({key:hostlist.add_auto}). Move false positives to Blacklist with {key:hostlist.move_entry}, delete with {key:hostlist.delete}, or toggle persistent autohostlist debug logging with {key:hostlist.toggle_debug}."
 
 [hostlist.blacklist]
 title = "Blacklist (Excluded Domains)"
@@ -189,6 +201,10 @@ body = "Cycles popup behavior between Auto (1s focus dwell), Manual ({key:global
 [settings.reset_hints]
 title = "Reset Dismissed Hints"
 body = "Clears permanently hidden field hints from [hints].dismissed and re-enables session popups so contextual help appears again."
+
+[settings.autohostlist_debug]
+title = "Autohostlist Debug Log"
+body = "Optional debug log path stored in config.toml so it survives nfqws2.toml overwrites. Press {key:settings.rebind} to set or clear the path, or {key:settings.reset} to turn it off."
 
 [settings.keybinds]
 title = "Keybindings Table"

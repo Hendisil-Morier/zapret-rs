@@ -71,6 +71,10 @@ pub struct FinderState
     pub output_path: String,
     /// Domain scoping mode applied when generating `nfqws2.toml` profiles from a scan.
     pub domain_scope: DomainScope,
+    /// Emit `circular` failover chains bundling backup passing strategies.
+    pub circular: bool,
+    /// Target network filter mode applied to generated profiles.
+    pub network_scope: crate::tools::NetworkScope,
     /// NFQUEUE number used during strategy finder scans.
     pub qnum: u16,
     /// Firewall mark used for loop prevention.
@@ -132,6 +136,8 @@ impl FinderState
             lua_dir_input,
             output_path,
             domain_scope: DomainScope::ScannedOnly,
+            circular: false,
+            network_scope: crate::tools::NetworkScope::Global,
             qnum: DEFAULT_STRAT_QNUM,
             fwmark: DEFAULT_DESYNC_FWMARK,
             status: FinderStatus::Idle,
@@ -160,20 +166,30 @@ impl FinderState
             level: self.level,
             stop_on_first: self.stop_on_first,
             domain_scope: self.domain_scope,
+            circular: self.circular,
+            network_scope: self.network_scope,
         }
     }
 
     /// Applies persisted [`FinderPrefs`] fields onto this [`FinderState`].
     pub fn apply_prefs(&mut self, prefs: FinderPrefs)
     {
-        self.proto_http = prefs.proto_http;
-        self.proto_tls12 = prefs.proto_tls12;
-        self.proto_tls13 = prefs.proto_tls13;
-        self.proto_http3 = prefs.proto_http3;
-        self.ip_mode = prefs.ip_mode;
-        self.level = prefs.level;
-        self.stop_on_first = prefs.stop_on_first;
-        self.domain_scope = prefs.domain_scope;
+        let FinderPrefs {
+            proto_http,
+            proto_tls12,
+            proto_tls13,
+            proto_http3,
+            ip_mode,
+            level,
+            stop_on_first,
+            domain_scope,
+            circular,
+            network_scope,
+        } = prefs;
+        (self.proto_http, self.proto_tls12, self.proto_tls13, self.proto_http3) =
+            (proto_http, proto_tls12, proto_tls13, proto_http3);
+        (self.ip_mode, self.level, self.stop_on_first) = (ip_mode, level, stop_on_first);
+        (self.domain_scope, self.circular, self.network_scope) = (domain_scope, circular, network_scope);
     }
 }
 
@@ -237,6 +253,8 @@ pub struct ConfigTabState
     pub autohostlist_paths: Vec<PathBuf>,
     /// Learned domain entries currently loaded from `autohostlist_paths`.
     pub autohostlist_entries: Vec<String>,
+    /// Per-section `(section, domain)` rows loaded from `autohostlist_paths` for Tab 6 badges and exact edits.
+    pub autohostlist_sectioned: Vec<crate::lists::SectionedHostlistEntry>,
     /// Excluded (blacklisted) domains configured via `hostlist_exclude` / `hostlist_exclude_domains`.
     pub exclude_entries: Vec<String>,
     /// Active Tab 6 domain-management mode derived from `active_toml`.

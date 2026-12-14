@@ -84,6 +84,8 @@ pub struct CtrackEntry
     pub profile_index: Option<u32>,
     /// `true` once profile selection has run for the current flow/discovery state (`profile_index == None` cached miss).
     pub profile_searched: bool,
+    /// Network roaming epoch observed when `profile_index` was resolved (`0` until first match).
+    pub network_epoch: u64,
     /// Retransmission failure counter (`RETRANS_COUNTER_STOP` disables further increments).
     pub req_retrans_counter: u8,
     /// True once autohostlist failure detection has finalized for this connection.
@@ -151,6 +153,7 @@ impl CtrackEntry
             pos: CtrackPositions::default(),
             profile_index: None,
             profile_searched: false,
+            network_epoch: 0,
             req_retrans_counter: 0,
             failure_detect_finalized: false,
             client_closed: false,

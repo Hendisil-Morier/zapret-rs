@@ -8,8 +8,11 @@ use std::sync::OnceLock;
 /// Deserialization and serialization for centralized `config.toml` sections.
 use serde::{Deserialize, Serialize};
 
-/// Shared config directory helper, `~/` expander, scan enums, and symlink-safe TOML writer.
-use crate::tools::{DomainScope, ScanLevel, default_output_config_path, expand_tilde, write_config_nofollow};
+/// Shared config directory helper, `~/` expander, daemon overrides, scan enums, and TOML writer.
+use crate::tools::{
+    DaemonAppOverrides, DomainScope, ScanLevel, default_output_config_path, expand_tilde,
+    write_config_nofollow,
+};
 /// Recursive `import` / `imports` resolution and TOML table merging helper.
 use crate::tui::app_config_import::{load_merged_app_table, resolve_import_path};
 /// Runtime contextual hint preferences stored under `[hints]` in `config.toml`.
@@ -49,7 +52,17 @@ const NFQWS2_ONLY_KEYS: &[&str] = &[
     "uid",
     "lua_gc",
     "control_pass_sample",
+    "ssid_filter",
+    "ssid_filter_neg",
+    "iface_filter",
+    "iface_filter_neg",
+    "gateway_filter",
+    "gateway_filter_neg",
 ];
+
+/// Relative/tilde path keys normalized against importing `config.toml` parent directories.
+pub(crate) const APP_PATH_KEYS: &[&str] =
+    &["nfqws2_config", "lua_dir", "control_socket", "autohostlist_debug"];
 
 /// Built-in default centralized TUI config compiled into the binary from `config/config.toml`.
 pub const DEFAULT_APP_CONFIG_TOML: &str = include_str!("../../config/config.toml");
@@ -62,6 +75,7 @@ const APP_CONFIG_ONLY_KEYS: &[&str] = &[
     "lua_dir",
     "no_nft",
     "mouse",
+    "autohostlist_debug",
     "finder",
     "hints",
     "theme",
@@ -89,6 +103,10 @@ pub struct FinderPrefs
     pub stop_on_first: bool,
     /// Domain scoping mode used when generating `nfqws2.toml` profiles.
     pub domain_scope: DomainScope,
+    /// Emit `circular` multi-strategy failover chains when backup passing strategies exist.
+    pub circular: bool,
+    /// Network scope filter (`Global`, `CurrentSsid`, `CurrentIface`, `CurrentGateway`) attached on save.
+    pub network_scope: crate::tools::NetworkScope,
 }
 
 impl Default for FinderPrefs
@@ -105,6 +123,8 @@ impl Default for FinderPrefs
             level: ScanLevel::Quick,
             stop_on_first: true,
             domain_scope: DomainScope::ScannedOnly,
+            circular: false,
+            network_scope: crate::tools::NetworkScope::Global,
         }
     }
 }
@@ -125,6 +145,8 @@ pub struct ResolvedAppConfig
     pub mouse: bool,
     /// Optional configured daemon Unix control socket override.
     pub control_socket: Option<PathBuf>,
+    /// Persistent `config.toml` overrides forwarded into `nfqws2` daemon launches.
+    pub daemon_overrides: DaemonAppOverrides,
     /// Persistent Tab 1 Strategy Finder form preferences loaded from `[finder]`.
     pub finder: FinderPrefs,
     /// Persistent contextual hint preferences loaded from `[hints]`.
@@ -147,6 +169,7 @@ impl ResolvedAppConfig
             no_nft: false,
             mouse: true,
             control_socket: None,
+            daemon_overrides: DaemonAppOverrides::default(),
             finder: FinderPrefs::default(),
             hints: HintsPrefs::default(),
             theme: Theme::neon(),
@@ -184,6 +207,8 @@ struct RawAppConfigFile
     mouse: Option<bool>,
     /// Default Unix control socket override (`--control-socket`).
     control_socket: Option<String>,
+    /// Optional autohostlist debug log file path (`~/` or relative to `config.toml`).
+    autohostlist_debug: Option<String>,
     /// Optional `[finder]` overrides preserving Tab 1 form selections across restarts.
     finder: FinderPrefs,
     /// Optional `[hints]` display mode, dwell delay, and dismissed field keys.
@@ -261,6 +286,12 @@ pub fn parse_app_config_str(
             .control_socket
             .as_deref()
             .and_then(|s| resolve_import_path(s, base_dir, expand_tilde)),
+        daemon_overrides: DaemonAppOverrides {
+            autohostlist_debug: raw
+                .autohostlist_debug
+                .as_deref()
+                .and_then(|s| resolve_import_path(s, base_dir, expand_tilde)),
+        },
         finder: raw.finder,
         hints: raw.hints,
         theme,

@@ -22,9 +22,9 @@ use crate::lua::helpers::require_strict_bytes;
 /// Wire IP byte-slice serialization helper for `get_ifaddrs` formatting.
 #[cfg(target_os = "linux")]
 use crate::lua::packet_encode::ip_to_wire_bytes;
-/// Kernel topology queries (`get_ifaddrs`, `get_source_ip`).
+/// Kernel topology queries (`get_ifaddrs`, `get_source_ip`) and Wi-Fi SSID lookup.
 #[cfg(target_os = "linux")]
-use crate::rawsend::{get_ifaddrs, get_source_ip};
+use crate::rawsend::{get_ifaddrs, get_source_ip, wlan_linux::probe_linux_wlans};
 
 /// Converts a Lua log argument (`string` or `number`) to a Rust `String`, matching `luaL_checkstring`.
 fn check_log_string(val: &Value) -> mlua::Result<String>
@@ -187,10 +187,11 @@ fn lua_get_ifaddrs(lua: &Lua, args: Variadic<Value>) -> mlua::Result<Value>
     {
         return Ok(Value::Nil);
     };
+    let wlans = probe_linux_wlans();
     let tbl = lua.create_table_with_capacity(0, ifaces.len())?;
     for iface in ifaces
     {
-        let info_tbl = lua.create_table_with_capacity(0, 4)?;
+        let info_tbl = lua.create_table_with_capacity(0, 5)?;
         if let Some(index) = iface.index
         {
             info_tbl.raw_set("index", index)?;
@@ -199,6 +200,10 @@ fn lua_get_ifaddrs(lua: &Lua, args: Variadic<Value>) -> mlua::Result<Value>
         if let Some(mtu) = iface.mtu
         {
             info_tbl.raw_set("mtu", mtu)?;
+        }
+        if let Some((_, Some(ssid))) = wlans.get(&iface.name)
+        {
+            info_tbl.raw_set("ssid", ssid.as_str())?;
         }
         let addr_arr = lua.create_table_with_capacity(
             iface

@@ -6,8 +6,10 @@ use crate::tui::clipboard::{copy_to_clipboard, paste_from_clipboard, sanitize_pa
 use crate::tui::inspect_ui::format_hex_dump;
 /// Interactive prompt kind distinguishing plain-text domain entry from Web UI launch.
 use crate::tui::prompt_modal::PromptKind;
+/// Declarative Tab 7 option descriptors providing copyable value extractors.
+use crate::tui::setting_specs::SETTING_SPECS;
 /// Remappable keybinding action labels copied when Tab 7 focus sits in Keybinds.
-use crate::tui::settings_tab::{KEYBIND_ENTRIES, SettingRow, SettingsFocus};
+use crate::tui::settings_tab::{KEYBIND_ENTRIES, SettingsFocus};
 /// Speed comparison formatting helpers for Tab 4 selection copy.
 use crate::tui::speed::describe_sample;
 /// Top-level mutable TUI application state inspected and updated by copy/paste helpers.
@@ -183,55 +185,13 @@ fn copyable_settings_text(state: &AppState) -> Option<(&'static str, String)>
         .settings
         .focus
     {
-        SettingsFocus::Options => match SettingRow::ALL.get(
-            state
-                .settings
-                .option_sel,
-        )
-        {
-            Some(SettingRow::ThemePreset) => Some((
-                "theme preset",
+        SettingsFocus::Options => SETTING_SPECS
+            .get(
                 state
-                    .theme
-                    .name
-                    .to_owned(),
-            )),
-            Some(SettingRow::Nfqws2Config) => Some((
-                "nfqws2_config path",
-                state
-                    .finder
-                    .output_path
-                    .clone(),
-            )),
-            Some(SettingRow::LuaDir) => Some((
-                "lua_dir path",
-                state
-                    .finder
-                    .lua_dir_input
-                    .clone(),
-            )),
-            Some(SettingRow::ControlSocket) => state
-                .run
-                .control_socket_override
-                .as_ref()
-                .map(|p| {
-                    (
-                        "control_socket path",
-                        p.display()
-                            .to_string(),
-                    )
-                }),
-            Some(SettingRow::HintsMode) => Some((
-                "hints mode",
-                state
-                    .hints
-                    .prefs
-                    .mode
-                    .label()
-                    .to_owned(),
-            )),
-            Some(SettingRow::NoNft | SettingRow::ResetHints) | None => None,
-        },
+                    .settings
+                    .option_sel,
+            )
+            .and_then(|spec| (spec.copy)(state)),
         SettingsFocus::Keybinds => KEYBIND_ENTRIES
             .get(
                 state

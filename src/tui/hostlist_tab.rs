@@ -10,6 +10,7 @@ use crate::tools::{DomainManagerMode, TargetedDomainEntry};
 /// Offline test wrappers delegating to `hostlist_ops` and shared unconfigured status copy.
 use crate::tui::hostlist_ops::{
     UNCONFIGURED_DOMAINS_MSG, delete_selected_hostlist_domain, move_selected_hostlist_entry,
+    toggle_autohostlist_debug,
 };
 /// Shared mouse two-column splitter and windowed row click mapper.
 use crate::tui::mouse::{click_windowed_row, split_header_and_columns};
@@ -69,6 +70,57 @@ impl HostlistTabState
         filter_domain_slice(&config.autohostlist_entries, &self.filter)
     }
 
+    /// Returns filtered `(domain, optional_section)` Auto Hostlist rows preserving per-network sections.
+    pub fn filtered_auto_rows<'a>(&self, config: &'a ConfigTabState) -> Vec<(&'a str, Option<&'a str>)>
+    {
+        if config
+            .autohostlist_sectioned
+            .is_empty()
+        {
+            return self
+                .filtered_auto(config)
+                .into_iter()
+                .map(|d| (d, None))
+                .collect();
+        }
+        let needle = self
+            .filter
+            .trim()
+            .to_ascii_lowercase();
+        config
+            .autohostlist_sectioned
+            .iter()
+            .filter(|e| {
+                matches_filter_needle(&e.domain, &needle)
+                    || e.section
+                        .as_deref()
+                        .is_some_and(|s| matches_filter_needle(s, &needle))
+            })
+            .map(|e| {
+                (
+                    e.domain
+                        .as_str(),
+                    e.section
+                        .as_deref(),
+                )
+            })
+            .collect()
+    }
+
+    /// Returns the highlighted `(domain, section)` pair in the Auto Hostlist column when backed by disk sections.
+    pub fn selected_auto_section(&self, config: &ConfigTabState) -> Option<Option<String>>
+    {
+        if config
+            .autohostlist_sectioned
+            .is_empty()
+        {
+            return None;
+        }
+        self.filtered_auto_rows(config)
+            .get(self.auto_sel)
+            .map(|(_, sec)| sec.map(str::to_owned))
+    }
+
     /// Returns filtered `Scanned Only` targeted entries matching `self.filter`.
     pub fn filtered_targeted<'a>(&self, config: &'a ConfigTabState) -> Vec<&'a TargetedDomainEntry>
     {
@@ -95,7 +147,7 @@ impl HostlistTabState
         match config.domain_manager_mode
         {
             DomainManagerMode::AutoHostlist => self
-                .filtered_auto(config)
+                .filtered_auto_rows(config)
                 .len(),
             DomainManagerMode::ScannedOnly => self
                 .filtered_targeted(config)
@@ -116,9 +168,9 @@ impl HostlistTabState
             HostlistFocus::AutoHostlist => match config.domain_manager_mode
             {
                 DomainManagerMode::AutoHostlist => self
-                    .filtered_auto(config)
+                    .filtered_auto_rows(config)
                     .get(self.auto_sel)
-                    .map(|s| (*s).to_owned()),
+                    .map(|(d, _)| (*d).to_owned()),
                 DomainManagerMode::ScannedOnly => self
                     .filtered_targeted(config)
                     .get(self.auto_sel)
@@ -417,6 +469,12 @@ impl AppState
         {
             return AppAction::ReloadLists;
         }
+        else if hl
+            .toggle_debug
+            .contains(key)
+        {
+            return AppAction::ToggleAutohostlistDebug;
+        }
         AppAction::None
     }
 
@@ -473,6 +531,12 @@ pub fn delete_selected_hostlist_offline(state: &mut AppState)
 pub fn move_selected_hostlist_offline(state: &mut AppState)
 {
     let _ = move_selected_hostlist_entry(state);
+}
+
+/// Offline wrapper toggling `autohostlist_debug` in `state` and `state.app_config_path` (used by tests).
+pub fn toggle_autohostlist_debug_offline(state: &mut AppState)
+{
+    toggle_autohostlist_debug(state);
 }
 
 /// Updates selection or focus inside one Tab 6 column (`cols[0]` or `cols[1]`) on click/scroll.

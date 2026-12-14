@@ -81,6 +81,9 @@ pub struct DaemonStatus
     pub config_path: Option<String>,
     /// Active PASS packet sampling divisor (`0` disables PASS streaming).
     pub pass_sample_rate: u64,
+    /// Human-readable active network identity summary (`SSID ...`, interface, gateway MAC), if detected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_network: Option<String>,
     /// Current packet outcome counters.
     pub counters: CountersSnapshot,
 }

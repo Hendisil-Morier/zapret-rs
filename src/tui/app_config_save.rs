@@ -16,7 +16,9 @@ use crate::tui::keybind_schema::Keybinds;
 /// Palette slot formatter and built-in baseline preset lookup.
 use crate::tui::theme_config::{Theme, format_color};
 /// Comment-preserving TOML preamble and section splicing helpers.
-use crate::tui::toml_splice::{replace_sections, strip_root_assignments, update_root_scalars};
+use crate::tui::toml_splice::{
+    replace_sections, strip_root_assignments, update_root_scalars, update_single_root_string_scalar,
+};
 
 /// Header written on freshly auto-generated `config.toml` files.
 const SPARSE_HEADER: &str = "# zapret-rs TUI configuration (~/.config/zapret-rs/config.toml)\n\
@@ -142,6 +144,8 @@ pub struct PersistentPrefs<'a>
     pub finder: Option<&'a FinderPrefs>,
     /// Contextual hint preferences (`None` preserves existing `[hints]` on surgical updates).
     pub hints: Option<&'a HintsPrefs>,
+    /// Persistent `autohostlist_debug` log path (`None` preserves existing, `Some(None)` clears, `Some(Some(p))` sets).
+    pub autohostlist_debug: Option<Option<&'a Path>>,
 }
 
 /// Formats active settings concisely using grouped `[finder]` and `[hints]` preferences.
@@ -189,6 +193,16 @@ pub fn render_sparse_app_config_with_prefs(
             ),
         );
     }
+    if let Some(Some(dbg)) = prefs.autohostlist_debug
+    {
+        root.insert(
+            "autohostlist_debug".to_owned(),
+            toml::Value::String(
+                dbg.display()
+                    .to_string(),
+            ),
+        );
+    }
     if let Some(f) = prefs.finder
         && let Some(tbl) = sparse_diff_table(f)
     {
@@ -229,7 +243,7 @@ pub fn render_sparse_app_config_with_finder(
         lua_dir,
         no_nft,
         control_socket,
-        PersistentPrefs { finder, hints: None },
+        PersistentPrefs { finder, hints: None, autohostlist_debug: None },
         theme,
         import_path,
         keybinds,
@@ -289,13 +303,23 @@ pub fn ensure_default_app_config_file(resolved: &ResolvedAppConfig, active_lua_d
     let import_theme = path
         .with_file_name("theme.toml")
         .exists();
-    let rendered = render_sparse_app_config(
+    let rendered = render_sparse_app_config_with_prefs(
         Some(&default_nfq),
         Some(active_lua_dir),
         resolved.no_nft,
         resolved
             .control_socket
             .as_deref(),
+        PersistentPrefs {
+            finder: None,
+            hints: None,
+            autohostlist_debug: Some(
+                resolved
+                    .daemon_overrides
+                    .autohostlist_debug
+                    .as_deref(),
+            ),
+        },
         (!import_theme).then_some(resolved.theme),
         import_theme.then_some("./theme.toml"),
         &resolved.keybinds,
@@ -379,6 +403,7 @@ pub fn save_settings_surgically_with_prefs(
         explicit_lua_dir(Some(lua_dir)),
         no_nft,
         control_socket,
+        prefs.autohostlist_debug,
     );
 
     if let Some(f) = prefs.finder
@@ -447,7 +472,7 @@ pub fn save_settings_surgically_with_finder(
         lua_dir,
         no_nft,
         control_socket,
-        PersistentPrefs { finder, hints: None },
+        PersistentPrefs { finder, hints: None, autohostlist_debug: None },
         theme,
         keybinds,
     )
@@ -515,6 +540,33 @@ pub(crate) fn save_finder_prefs_only(app_cfg_path: &Path, finder: &FinderPrefs) 
 pub fn save_hints_prefs_only(app_cfg_path: &Path, hints: &HintsPrefs) -> Result<(), String>
 {
     save_section_only(app_cfg_path, "hints", hints)
+}
+
+/// Persists only the root `autohostlist_debug` path inside `app_cfg_path`, preserving all other keys and sections.
+pub fn save_autohostlist_debug_only(app_cfg_path: &Path, debug_path: Option<&Path>) -> Result<(), String>
+{
+    let val_owned = debug_path.map(|p| {
+        p.display()
+            .to_string()
+    });
+    let Ok(existing) = std::fs::read_to_string(app_cfg_path)
+    else
+    {
+        let Some(raw) = val_owned
+        else
+        {
+            return Ok(());
+        };
+        let rendered = update_single_root_string_scalar(SPARSE_HEADER, "autohostlist_debug", Some(&raw));
+        return save_app_config_to_path(app_cfg_path, &rendered);
+    };
+    let updated = update_single_root_string_scalar(&existing, "autohostlist_debug", val_owned.as_deref());
+    if updated == existing
+    {
+        return Ok(());
+    }
+    parse_app_config_str(&updated, app_cfg_path.to_path_buf(), app_cfg_path.parent())?;
+    save_app_config_to_path(app_cfg_path, &updated)
 }
 
 /// Extracts `import` / `imports` path strings from a TOML table.

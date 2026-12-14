@@ -12,6 +12,8 @@ pub mod filter;
 pub mod l7;
 /// Validated runtime application, profile, and action models.
 pub mod model;
+/// Per-profile and global SSID, interface, and gateway MAC network filters.
+pub mod net_filter;
 /// Per-profile TOML schema deserialization and action/list builders.
 pub mod profile_schema;
 /// Packet position counter and range expression filters.
@@ -44,6 +46,10 @@ pub use l7::{
 pub use model::{
     AppConfig, ControlSocketConfig, DEFAULT_LUA_GC_INTERVAL, DEFAULT_PASS_SAMPLE_RATE, DesyncAction,
     DesyncProfile, LuaInitEntry, ProfileMatchInput, WritableDirConfig,
+};
+/// Re-exported network filter matchers, MAC parser/formatter, and live network match input.
+pub use net_filter::{
+    GatewayFilter, NameFilter, NetworkFilter, NetworkMatchInput, format_mac_address, parse_mac_address,
 };
 /// Re-exported packet position and range filter primitives.
 pub use range::{PacketPos, PacketPosMode, PacketRange};

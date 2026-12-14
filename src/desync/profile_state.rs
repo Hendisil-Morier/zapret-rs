@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 /// Configuration models evaluated when building runtime lists and matching profiles.
-use crate::config::{AppConfig, DesyncProfile, ProfileMatchInput};
+use crate::config::{AppConfig, DesyncProfile, NetworkMatchInput, ProfileMatchInput};
 /// Per-flow connection tracking record whose cached hostlist and cutoff flags reset on profile change.
 use crate::conntrack::CtrackEntry;
 /// Domain hostlists, CIDR ipsets, and time-windowed autohostlist failure counter pools.
@@ -26,6 +26,8 @@ use crate::lists::{
 };
 /// Precomputed `<func>_<profile_n>_<func_n>` action instance name helper (`desync_instance`).
 use crate::lua::desync_encode::desync_instance_name;
+/// Rate-limited live network identity cache providing active SSID/iface/gateway context.
+use crate::rawsend::NetworkIdentityCache;
 /// Monotonic boottime seconds clock used to throttle list `stat(2)` reload probes.
 use crate::timer::boottime_secs;
 
@@ -62,6 +64,8 @@ pub(crate) struct FullMatchInput<'a>
 {
     /// Baseline L3/L4/L7/mark filters evaluated by [`DesyncProfile::matches`].
     pub(crate) base: ProfileMatchInput,
+    /// Live network identity (`iface`, `ssid`, `gateway_mac`) evaluated by [`DesyncProfile::matches_network`].
+    pub(crate) network: NetworkMatchInput<'a>,
     /// Primary target (or destination) IP address checked against `ipset`.
     pub(crate) primary_ip: IpAddr,
     /// Optional peer source IP address checked in dual-IP ICMP/raw-IP paths.
@@ -97,7 +101,7 @@ impl ListRegistry
         profiles: &[DesyncProfile],
     ) -> Result<(Self, Vec<ProfileRuntime>), (PathBuf, std::io::Error)>
     {
-        let mut hl_by_path: HashMap<PathBuf, Rc<RefCell<HostlistFile>>> = HashMap::new();
+        let mut hl_by_path: HashMap<(PathBuf, Option<String>), Rc<RefCell<HostlistFile>>> = HashMap::new();
         let mut ip_by_path: HashMap<PathBuf, Rc<RefCell<IpsetFile>>> = HashMap::new();
         let mut hostlists = Vec::new();
         let mut ipsets = Vec::new();
@@ -163,7 +167,7 @@ pub fn verify_config_list_files(config: &AppConfig) -> Result<(), (PathBuf, std:
 /// Loads one profile's include/exclude hostlists, optional autohostlist, and CIDR ipsets.
 fn build_profile_runtime(
     profile: &DesyncProfile,
-    hl_by_path: &mut HashMap<PathBuf, Rc<RefCell<HostlistFile>>>,
+    hl_by_path: &mut HashMap<(PathBuf, Option<String>), Rc<RefCell<HostlistFile>>>,
     ip_by_path: &mut HashMap<PathBuf, Rc<RefCell<IpsetFile>>>,
     hl_registry: &mut Vec<Rc<RefCell<HostlistFile>>>,
     ip_registry: &mut Vec<Rc<RefCell<IpsetFile>>>,
@@ -174,7 +178,7 @@ fn build_profile_runtime(
         .lists
         .hostlist
     {
-        let file = get_or_load_hostlist(path, hl_by_path, hl_registry, false)?;
+        let file = get_or_load_hostlist(path, None, hl_by_path, hl_registry, false)?;
         hl_col
             .include
             .push(HostlistRef { file, is_autolist: false });
@@ -200,7 +204,8 @@ fn build_profile_runtime(
         .lists
         .hostlist_auto
     {
-        let file = get_or_load_hostlist(path, hl_by_path, hl_registry, true)?;
+        let section = profile.network_section_key();
+        let file = get_or_load_hostlist(path, section, hl_by_path, hl_registry, true)?;
         hl_col
             .include
             .push(HostlistRef { file: Rc::clone(&file), is_autolist: true });
@@ -215,7 +220,7 @@ fn build_profile_runtime(
         .lists
         .hostlist_exclude
     {
-        let file = get_or_load_hostlist(path, hl_by_path, hl_registry, false)?;
+        let file = get_or_load_hostlist(path, None, hl_by_path, hl_registry, false)?;
         hl_col
             .exclude
             .push(file);
@@ -329,31 +334,34 @@ fn build_inline_ipset(tokens: &[String]) -> Rc<RefCell<IpsetFile>>
     })
 }
 
-/// Returns a cached file handle for `path`, loading via `load` once when absent from `by_path`.
-fn get_or_load_cached<T, F>(
+/// Returns a cached file handle for `key`, loading via `load` once when absent from `by_key`.
+fn get_or_load_cached<K, T, F>(
     path: &Path,
-    by_path: &mut HashMap<PathBuf, Rc<RefCell<T>>>,
+    key: K,
+    by_key: &mut HashMap<K, Rc<RefCell<T>>>,
     registry: &mut Vec<Rc<RefCell<T>>>,
     load: F,
 ) -> Result<Rc<RefCell<T>>, (PathBuf, std::io::Error)>
 where
+    K: Eq + std::hash::Hash,
     F: FnOnce(PathBuf) -> std::io::Result<T>,
 {
-    if let Some(existing) = by_path.get(path)
+    if let Some(existing) = by_key.get(&key)
     {
         return Ok(Rc::clone(existing));
     }
     let file = load(path.to_path_buf()).map_err(|err| (path.to_path_buf(), err))?;
     let shared = Rc::new(RefCell::new(file));
-    by_path.insert(path.to_path_buf(), Rc::clone(&shared));
+    by_key.insert(key, Rc::clone(&shared));
     registry.push(Rc::clone(&shared));
     Ok(shared)
 }
 
-/// Returns a deduplicated [`HostlistFile`] handle after initial load (and writable check for autolists).
+/// Returns a deduplicated [`HostlistFile`] handle for `(path, section)` after initial load.
 fn get_or_load_hostlist(
     path: &Path,
-    by_path: &mut HashMap<PathBuf, Rc<RefCell<HostlistFile>>>,
+    section: Option<String>,
+    by_key: &mut HashMap<(PathBuf, Option<String>), Rc<RefCell<HostlistFile>>>,
     registry: &mut Vec<Rc<RefCell<HostlistFile>>>,
     is_autolist: bool,
 ) -> Result<Rc<RefCell<HostlistFile>>, (PathBuf, std::io::Error)>
@@ -362,8 +370,9 @@ fn get_or_load_hostlist(
     {
         verify_autolist_writable_plain(path).map_err(|err| (path.to_path_buf(), err))?;
     }
-    get_or_load_cached(path, by_path, registry, |p| {
-        let mut file = HostlistFile::from_path(p);
+    let sec_clone = section.clone();
+    get_or_load_cached(path, (path.to_path_buf(), section), by_key, registry, |p| {
+        let mut file = HostlistFile::from_path_section(p, sec_clone);
         file.load_initial()?;
         Ok(file)
     })
@@ -391,7 +400,7 @@ fn get_or_load_ipset(
     registry: &mut Vec<Rc<RefCell<IpsetFile>>>,
 ) -> Result<Rc<RefCell<IpsetFile>>, (PathBuf, std::io::Error)>
 {
-    get_or_load_cached(path, by_path, registry, |p| {
+    get_or_load_cached(path, path.to_path_buf(), by_path, registry, |p| {
         let mut file = IpsetFile::from_path(p);
         file.load_initial()?;
         Ok(file)
@@ -428,7 +437,7 @@ pub(crate) fn profile_matches_full(
     input: &FullMatchInput<'_>,
 ) -> bool
 {
-    if !profile.matches(&input.base)
+    if !profile.matches_with_network(&input.base, input.network)
     {
         return false;
     }
@@ -499,6 +508,33 @@ pub(crate) fn find_matching_profile(
         .iter()
         .zip(runtimes.iter())
         .position(|(profile, rt)| profile_matches_full(profile, rt, input))
+}
+
+/// Evaluates `find_matching_profile` using the live `(ifin, ifout)` network identity from `net_cache`.
+pub(crate) fn find_matching_profile_on_network(
+    profiles: &[Rc<DesyncProfile>],
+    runtimes: &[ProfileRuntime],
+    net_cache: &RefCell<NetworkIdentityCache>,
+    ifaces: (Option<&str>, Option<&str>),
+    base: ProfileMatchInput,
+    ips: (IpAddr, Option<IpAddr>),
+    host: (Option<&str>, bool),
+) -> Option<usize>
+{
+    net_cache
+        .borrow()
+        .snapshot()
+        .with_match_input(ifaces.0, ifaces.1, |network| {
+            let match_input = FullMatchInput {
+                base,
+                network,
+                primary_ip: ips.0,
+                reverse_ip: ips.1,
+                hostname: host.0,
+                hostname_is_ip: host.1,
+            };
+            find_matching_profile(profiles, runtimes, &match_input)
+        })
 }
 
 /// Bundled registry, profile snapshots, and runtime states produced by [`build_swapped_profiles`].

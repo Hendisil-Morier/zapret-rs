@@ -6,6 +6,8 @@ pub mod auth;
 pub mod cli;
 /// Path confinement validator preventing Web UI config uploads from escaping config dir.
 pub mod config_guard;
+/// Per-network `autohostlist.txt` section badges exposed through `GET /api/domains`.
+pub mod domains_api;
 /// Bounded HTTP/1.1 request parser and JSON/asset response writers.
 pub mod http;
 /// Background `ControlStream` subscriber bridging daemon status and packets to SSE.

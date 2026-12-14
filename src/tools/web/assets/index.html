@@ -29,6 +29,7 @@
         <span id="version-chip" class="chip mono">--</span>
       </div>
       <div class="topbar-right">
+        <span id="network-chip" class="chip mono hidden" title="Active network"></span>
         <span id="conn-label" class="conn-label">Connecting</span>
         <button id="logout-btn" class="btn btn-ghost hidden" type="button">Sign out</button>
       </div>
@@ -157,6 +158,13 @@
                   <option value="force">force</option>
                 </select>
                 <label class="pill-check"><input id="scan-stop-first" type="checkbox" checked> Stop on first</label>
+                <label class="pill-check"><input id="scan-circular" type="checkbox"> Circular failover</label>
+                <select id="scan-network-scope" class="input input-compact select-inline" aria-label="Network scope">
+                  <option value="global" selected>Global (all networks)</option>
+                  <option value="ssid">Current Wi-Fi SSID</option>
+                  <option value="iface">Current interface</option>
+                  <option value="gateway">Current gateway MAC</option>
+                </select>
               </div>
 
               <div class="hero-actions">

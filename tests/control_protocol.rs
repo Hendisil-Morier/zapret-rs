@@ -66,6 +66,7 @@ fn round_trip_every_request_and_response_variant()
         profile_names: vec!["tls13:multisplit".to_owned()],
         config_path: Some("/etc/zapret-rs/nfqws2.toml".to_owned()),
         pass_sample_rate: DEFAULT_PASS_SAMPLE_RATE,
+        active_network: Some("SSID Home5G (wlan0 | gw aa:bb:cc:dd:ee:ff)".to_owned()),
         counters: CountersSnapshot { total: 100, passed: 90, reassembled: 4, modified: 1, desynced: 5 },
     };
     let responses = vec![

@@ -42,7 +42,7 @@ use crate::tools::build_windivert_filter;
 /// Strategy finder backends, worker handle, orchestrator, and TOML renderer.
 use crate::tools::{
     CurlProbeBackend, FirewallHandle, InProcessWorkerHandle, ProgressEvent, ScanConfig, TomlRenderOptions,
-    collect_config_ports, render_nfqws2_toml_scoped, resolve_lua_scripts, run_scan,
+    collect_config_ports, resolve_lua_scripts, run_scan,
 };
 /// Application state read/updated when spawning workers.
 use crate::tui::state::AppState;
@@ -219,6 +219,11 @@ where
     F: FnOnce(u16, u32, &[u16], &[u16]) -> std::io::Result<Box<dyn FirewallHandle>>,
 {
     let (scan_cfg, lua_scripts) = validate_scan_prereqs(state)?;
+    let net_target = crate::tui::finder_net::resolve_finder_network_target(
+        state
+            .finder
+            .network_scope,
+    )?;
 
     let (tcp_ports, udp_ports) = scan_cfg.required_ports();
     let fw_guard = if state
@@ -247,7 +252,7 @@ where
     let (tx, rx) = mpsc::channel::<ScanUiEvent>();
     let stop = Arc::new(AtomicBool::new(false));
     let stop_bg = Arc::clone(&stop);
-    let (qnum, fwmark, domain_scope) = (
+    let (qnum, fwmark, domain_scope, circular) = (
         state
             .finder
             .qnum,
@@ -257,6 +262,9 @@ where
         state
             .finder
             .domain_scope,
+        state
+            .finder
+            .circular,
     );
 
     // Static stop flag for `InProcessWorkerHandle::spawn` (worker exits cleanly when dropped).
@@ -286,20 +294,13 @@ where
             {
                 Ok(report) =>
                 {
-                    let rendered_toml = if report
-                        .cover
-                        .is_empty()
-                    {
-                        String::new()
-                    }
-                    else
-                    {
-                        render_nfqws2_toml_scoped(
-                            &report.cover,
-                            &TomlRenderOptions { qnum: 200, fwmark, lua_init: lua_scripts },
-                            domain_scope,
-                        )
-                    };
+                    let rendered_toml = crate::tools::render_scan_toml(
+                        &report,
+                        &TomlRenderOptions { qnum: 200, fwmark, lua_init: lua_scripts },
+                        circular,
+                        domain_scope,
+                        net_target.as_ref(),
+                    );
                     let _ = tx.send(ScanUiEvent::Completed { report, rendered_toml });
                 }
                 Err(err) =>
@@ -505,13 +506,16 @@ where
             .output_path,
     )
     .parent();
-    let cfg = AppConfig::from_toml_str(
+    let mut cfg = AppConfig::from_toml_str(
         &state
             .config
             .active_toml,
         base_dir,
     )
     .map_err(|err| format!("invalid nfqws2.toml: {err}"))?;
+    state
+        .daemon_overrides
+        .apply_to_app_config(&mut cfg);
     let (tcp_ports, udp_ports) = collect_config_ports(&cfg);
     let (qnum, fwmark) = (cfg.qnum, cfg.fwmark);
 

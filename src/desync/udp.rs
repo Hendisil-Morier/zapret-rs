@@ -285,7 +285,7 @@ pub(crate) fn process_udp_packet(
         &engine.sender,
     );
 
-    if !dp_rediscovery(&svc, &mut ps, dis, replay.tpos, now.sec)
+    if !dp_rediscovery(&svc, &mut ps, dis, (pkt.ifin, pkt.ifout), replay.tpos, now.sec)
     {
         return Decision::Pass;
     }

@@ -9,9 +9,13 @@ use std::path::{Path, PathBuf};
 
 /// Validated `nfqws2.toml` configuration model checked after every mutation.
 use crate::config::AppConfig;
-/// Domain normalization and symlink-safe atomic config file writer.
+/// Section-aware single-file `autohostlist.txt` parser and atomic entry mutator.
+use crate::lists::{
+    SectionedHostlistEntry, mutate_hostlist_section, parse_section_header, read_sectioned_hostlist_entries,
+    unique_domains_from_entries,
+};
+/// Domain normalization and entry helpers shared with interactive/TUI flows.
 use crate::tools::strat::interactive::normalize_domain;
-use crate::tools::strat::toml::write_config_nofollow;
 
 /// Normalizes `raw` and rejects malformed labels, IPs, localhost/local targets, glob chars, or `@`.
 pub fn parse_clean_domain(raw: &str) -> Option<String>
@@ -51,7 +55,7 @@ pub fn parse_clean_domain(raw: &str) -> Option<String>
     Some(domain)
 }
 
-/// Reads non-empty, non-comment domain entries from a hostlist file.
+/// Reads non-empty, non-comment domain entries from a hostlist file, skipping `[section]` headers.
 pub fn read_hostlist_lines(path: &Path) -> Vec<String>
 {
     let Ok(raw) = fs::read_to_string(path)
@@ -61,6 +65,10 @@ pub fn read_hostlist_lines(path: &Path) -> Vec<String>
     };
     raw.lines()
         .filter_map(|line| {
+            if parse_section_header(line).is_some()
+            {
+                return None;
+            }
             let trimmed = line.trim();
             if trimmed.is_empty() || trimmed.starts_with('#') { None } else { Some(trimmed.to_owned()) }
         })
@@ -79,36 +87,55 @@ fn parse_hostlist_entry(raw: &str) -> Option<String>
     })
 }
 
-/// Appends or removes `raw_domain` in `path`, preserving existing entries and returning the updated list.
-pub fn mutate_hostlist_file(path: &Path, raw_domain: &str, add: bool) -> Result<Vec<String>, String>
+/// Validates and adds or removes `raw_domain` inside `section` of `path`, preserving unrelated sections.
+pub fn mutate_sectioned_hostlist_file(
+    path: &Path,
+    section: Option<&str>,
+    raw_domain: &str,
+    add: bool,
+) -> Result<Vec<SectionedHostlistEntry>, String>
 {
     let Some(domain) = parse_hostlist_entry(raw_domain)
     else
     {
         return Err("invalid hostlist entry (expected hostname or IP address)".to_owned());
     };
-    let mut domains = read_hostlist_lines(path);
-    if add
+    mutate_hostlist_section(path, section, &domain, add)
+}
+
+/// Appends or removes `raw_domain` in the global section of `path`, preserving any `[section]` headers.
+pub fn mutate_hostlist_file(path: &Path, raw_domain: &str, add: bool) -> Result<Vec<String>, String>
+{
+    let entries = if !add
     {
-        if !domains
-            .iter()
-            .any(|d| d.eq_ignore_ascii_case(&domain))
+        let mut all_entries = read_sectioned_hostlist_entries(path);
+        let Some(domain) = parse_hostlist_entry(raw_domain)
+        else
         {
-            domains.push(domain);
+            return Err("invalid hostlist entry (expected hostname or IP address)".to_owned());
+        };
+        let matching_sections: Vec<Option<String>> = all_entries
+            .iter()
+            .filter(|e| {
+                e.domain
+                    .eq_ignore_ascii_case(&domain)
+            })
+            .map(|e| {
+                e.section
+                    .clone()
+            })
+            .collect();
+        for sec in matching_sections
+        {
+            all_entries = mutate_hostlist_section(path, sec.as_deref(), &domain, false)?;
         }
+        all_entries
     }
     else
     {
-        domains.retain(|d| !d.eq_ignore_ascii_case(&domain));
-    }
-    let mut rendered = domains.join("\n");
-    if !rendered.is_empty()
-    {
-        rendered.push('\n');
-    }
-    write_config_nofollow(path, &rendered)
-        .map_err(|err| format!("failed to write {}: {err}", path.display()))?;
-    Ok(domains)
+        mutate_sectioned_hostlist_file(path, None, raw_domain, true)?
+    };
+    Ok(unique_domains_from_entries(&entries))
 }
 
 /// Returns all unique configured `hostlist_auto` file paths referenced by `cfg`.

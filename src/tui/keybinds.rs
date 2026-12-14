@@ -392,7 +392,7 @@ fn push_management_tab_keybinds(lines: &mut Vec<Line<'static>>, state: &AppState
                     .joined_label(),
             );
             let row2 = format!(
-                "[{}] Move Selected (Target <-> Blacklist)  [{}] Add Domain  [{}] Add Blacklist  [{}] Filter  [{}] Reload",
+                "[{}] Move (Target <-> Blacklist)  [{}] Add  [{}] Blacklist  [{}] Filter  [{}] Reload  [{}] Debug Log",
                 hl.move_entry
                     .joined_label(),
                 hl.add_auto
@@ -402,6 +402,8 @@ fn push_management_tab_keybinds(lines: &mut Vec<Line<'static>>, state: &AppState
                 hl.filter
                     .primary_label(),
                 hl.reload
+                    .primary_label(),
+                hl.toggle_debug
                     .primary_label(),
             );
             push_help_section(lines, "Domain Manager", true, &[row1, row2], t);

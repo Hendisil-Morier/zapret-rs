@@ -134,6 +134,49 @@ fn checkbox_span(checked: bool, t: &Theme) -> Span<'static>
     }
 }
 
+/// Builds the `(label, label color, value span)` triple for the `Domain Scope`, `Failover`, and `Network Scope` rows.
+fn scope_row(state: &AppState, field: FinderField) -> (&'static str, Color, Span<'static>)
+{
+    let t = &state.theme;
+    match field
+    {
+        FinderField::DomainScope => (
+            "Domain Scope ",
+            t.special_bright,
+            Span::styled(
+                state
+                    .finder
+                    .domain_scope
+                    .label(),
+                Style::default().fg(t.warn_bright),
+            ),
+        ),
+        FinderField::Circular => (
+            "Failover     ",
+            t.warn,
+            checkbox_span(
+                state
+                    .finder
+                    .circular,
+                t,
+            ),
+        ),
+        FinderField::NetworkScope => (
+            "Network Scope",
+            t.special_bright,
+            Span::styled(
+                crate::tui::finder_net::format_finder_network_scope_label(
+                    state
+                        .finder
+                        .network_scope,
+                ),
+                Style::default().fg(t.warn_bright),
+            ),
+        ),
+        _ => ("", t.muted, Span::raw("")),
+    }
+}
+
 /// Renders one formatted row for [`FinderField`] inside the left Setup card.
 fn format_form_row(
     state: &AppState,
@@ -277,17 +320,10 @@ fn format_form_row(
                 value_cols,
             ),
         ),
-        FinderField::DomainScope => (
-            "Domain Scope ",
-            t.special_bright,
-            Span::styled(
-                state
-                    .finder
-                    .domain_scope
-                    .label(),
-                Style::default().fg(t.warn_bright),
-            ),
-        ),
+        FinderField::DomainScope | FinderField::Circular | FinderField::NetworkScope =>
+        {
+            scope_row(state, field)
+        }
     };
 
     let prefix = if focused { "> " } else { "  " };

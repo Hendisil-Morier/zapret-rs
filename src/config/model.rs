@@ -13,6 +13,10 @@ use crate::config::error::ConfigError;
 use crate::config::filter::{
     IcmpFilter, IppFilter, MarkFilter, PortFilter, icmp_filters_match, ipp_filters_match, port_filters_match,
 };
+/// Per-profile and global SSID, interface, and gateway MAC network filters.
+use crate::config::net_filter::{
+    GatewayFilter, NameFilter, NetworkMatchInput, format_mac_address, sanitize_section_component,
+};
 /// Packet position range filters evaluated per action.
 use crate::config::range::PacketRange;
 /// Milestone 3 conntrack, ipcache, and per-profile list configuration types.
@@ -126,6 +130,12 @@ pub struct DesyncProfile
     pub filter_l7: u64,
     /// Kernel firewall mark matcher (`mark/mask`).
     pub filter_mark: MarkFilter,
+    /// Wi-Fi SSID matcher restricting this profile to matching wireless networks.
+    pub filter_ssid: NameFilter,
+    /// Network interface name matcher restricting this profile to matching interfaces.
+    pub filter_iface: NameFilter,
+    /// Upstream default-gateway MAC matcher restricting this profile to matching gateways.
+    pub filter_gateway: GatewayFilter,
     /// Per-profile include/exclude hostlists, autohostlist, and CIDR ipset configuration.
     pub lists: ProfileListsConfig,
     /// Ordered Lua desync action pipeline for matching packets.
@@ -134,6 +144,83 @@ pub struct DesyncProfile
 
 impl DesyncProfile
 {
+    /// Returns `true` when `self` specifies at least one SSID, interface, or gateway filter.
+    pub fn has_network_filters(&self) -> bool
+    {
+        !self
+            .filter_ssid
+            .is_empty()
+            || !self
+                .filter_iface
+                .is_empty()
+            || !self
+                .filter_gateway
+                .is_empty()
+    }
+
+    /// Derives the single-file `autohostlist.txt` section header tag for this profile, or `None` for global.
+    pub fn network_section_key(&self) -> Option<String>
+    {
+        if !self
+            .filter_ssid
+            .neg
+            && let Some(ssid) = self
+                .filter_ssid
+                .include
+                .first()
+        {
+            let clean = sanitize_section_component(ssid);
+            if !clean.is_empty()
+            {
+                return Some(format!("ssid:{clean}"));
+            }
+        }
+        if !self
+            .filter_gateway
+            .neg
+            && let Some(&mac) = self
+                .filter_gateway
+                .include
+                .first()
+        {
+            return Some(format!("gw:{}", format_mac_address(mac)));
+        }
+        if !self
+            .filter_iface
+            .neg
+            && let Some(iface) = self
+                .filter_iface
+                .include
+                .first()
+        {
+            let clean = sanitize_section_component(iface);
+            if !clean.is_empty()
+            {
+                return Some(format!("iface:{clean}"));
+            }
+        }
+        None
+    }
+
+    /// Returns `true` when `net` satisfies `filter_ssid`, `filter_iface`, and `filter_gateway`.
+    pub fn matches_network(&self, net: NetworkMatchInput<'_>) -> bool
+    {
+        self.filter_ssid
+            .matches_name(net.ssid, false)
+            && self
+                .filter_iface
+                .matches_name(net.iface, cfg!(windows))
+            && self
+                .filter_gateway
+                .matches_mac(net.gateway_mac)
+    }
+
+    /// Returns `true` if `(input, net)` satisfies network, mark, L3, L7, and L4 filters on this profile.
+    pub fn matches_with_network(&self, input: &ProfileMatchInput, net: NetworkMatchInput<'_>) -> bool
+    {
+        self.matches_network(net) && self.matches(input)
+    }
+
     /// Returns `true` if `input` satisfies mark, L3, L7, and L4 filters on this profile.
     pub fn matches(&self, input: &ProfileMatchInput) -> bool
     {
@@ -214,6 +301,12 @@ pub struct AppConfig
     pub auto_nft: bool,
     /// Ordered Lua startup scripts and inline snippets.
     pub lua_init: Vec<LuaInitEntry>,
+    /// Global Wi-Fi SSID filter enabling packet processing only on matched networks (`--ssid-filter`).
+    pub ssid_filter: NameFilter,
+    /// Global network interface filter restricting packet processing to matched interfaces (`--iface-filter`).
+    pub iface_filter: NameFilter,
+    /// Global default-gateway MAC filter restricting packet processing to matched gateways (`--gateway-filter`).
+    pub gateway_filter: GatewayFilter,
     /// Named binary blobs registered into Lua globals (`fake_default_*` plus custom entries).
     pub blobs: BTreeMap<String, Vec<u8>>,
     /// Ordered non-skipped DPI desync profiles.
@@ -249,6 +342,9 @@ impl Default for AppConfig
             control_pass_sample: DEFAULT_PASS_SAMPLE_RATE,
             auto_nft: false,
             lua_init: Vec::new(),
+            ssid_filter: NameFilter::default(),
+            iface_filter: NameFilter::default(),
+            gateway_filter: GatewayFilter::default(),
             blobs: default_blobs(),
             profiles: Vec::new(),
         }
@@ -257,6 +353,19 @@ impl Default for AppConfig
 
 impl AppConfig
 {
+    /// Returns `true` when `net` passes the global `ssid_filter`, `iface_filter`, and `gateway_filter`.
+    pub fn global_network_matches(&self, net: NetworkMatchInput<'_>) -> bool
+    {
+        self.ssid_filter
+            .matches_name(net.ssid, false)
+            && self
+                .iface_filter
+                .matches_name(net.iface, cfg!(windows))
+            && self
+                .gateway_filter
+                .matches_mac(net.gateway_mac)
+    }
+
     /// Enforces cross-field invariants that apply after merging TOML and CLI overrides.
     pub fn validate(&self) -> Result<(), ConfigError>
     {

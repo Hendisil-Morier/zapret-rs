@@ -129,7 +129,7 @@ fn mouse_interacts_with_finder_run_config_and_speed_panels()
     // Tab 1: click ProtoHttp row (body starts at y=3, inner row 0=y=4 -> ProtoHttp is y=5).
     verify_finder_mouse_panel(&mut state);
 
-    // Tab 2: inspector rows start at y = 3(body)+7(ctrl)+3(metrics)+2(border+hdr) = 15.
+    // Tab 2: inspector rows start at y = 3(body)+8(ctrl)+3(metrics)+2(border+hdr) = 16.
     state.tab = ActiveTab::Run;
     state
         .inspector
@@ -137,7 +137,7 @@ fn mouse_interacts_with_finder_run_config_and_speed_panels()
     state
         .inspector
         .push(dummy_pkt(2));
-    handle_mouse_event(&mut state, click(20, 16), AREA);
+    handle_mouse_event(&mut state, click(20, 17), AREA);
     assert_eq!(state.focus.run, RunFocus::Inspector);
     assert_eq!(
         state
@@ -146,13 +146,13 @@ fn mouse_interacts_with_finder_run_config_and_speed_panels()
         1
     );
     // Clicking already-selected row opens detail; inside clicks stay open, outside clicks close it.
-    handle_mouse_event(&mut state, click(20, 16), AREA);
+    handle_mouse_event(&mut state, click(20, 17), AREA);
     assert!(
         state
             .inspector
             .detail_open
     );
-    handle_mouse_event(&mut state, click(30, 16), AREA);
+    handle_mouse_event(&mut state, click(30, 17), AREA);
     assert!(
         state
             .inspector

@@ -56,6 +56,8 @@ pub struct RemoteDaemonMeta
     pub profile_names: Vec<String>,
     /// Loaded config file path on the remote daemon, if any.
     pub config_path: Option<String>,
+    /// Active network summary reported by the remote daemon (`SSID ... | gw ...`), if any.
+    pub active_network: Option<String>,
 }
 
 /// Asynchronous control/lifecycle notifications streamed from the remote client thread.
@@ -201,6 +203,7 @@ pub fn connect_remote_daemon(
         intercept: status.intercept,
         profile_names: status.profile_names,
         config_path: status.config_path,
+        active_network: status.active_network,
     };
 
     let (pkt_tx, pkt_rx) = mpsc::sync_channel(REMOTE_PKT_CHANNEL_CAP);

@@ -11,14 +11,16 @@ use std::rc::Rc;
 use crate::config::{DesyncProfile, L7Payload, L7Proto, ProfileMatchInput};
 /// Conntrack pool, per-flow state, and directional position snapshot types.
 use crate::conntrack::{ConntrackPool, CtrackEntry, CtrackPositions};
-/// Profile runtime registry and full `dp_match` profile selector.
-use crate::desync::profile_state::{FullMatchInput, ProfileRuntime, find_matching_profile};
+/// Profile runtime registry and network-aware `dp_match` profile selector.
+use crate::desync::profile_state::{ProfileRuntime, find_matching_profile_on_network};
 /// Endpoint IP and L3 TTL extractors shared with the core desync dispatcher.
 use crate::desync::verdict::{extract_endpoint_ip, extract_l3_ttl};
 /// Hostlist checks and DNS/TTL IPCache lookups.
 use crate::lists::IpCache;
 /// Borrowed zero-copy packet header view used for endpoint, port, and TTL extraction.
 use crate::packet::DissectedPacketView;
+/// Live 1 Hz network identity cache providing SSID/iface/gateway matching and roaming epochs.
+use crate::rawsend::NetworkIdentityCache;
 /// High-level per-packet outcome classification recorded by the desync engine.
 pub use crate::telemetry::PacketOutcome;
 /// Monotonic boottime timestamp passed through from `DesyncEngine::process_packet`.
@@ -73,6 +75,8 @@ pub(crate) struct EngineServices<'a>
     pub(crate) hostlist_auto_debug: Option<&'a std::path::Path>,
     /// Optional non-blocking active DPI confirmation worker (`confirm_block`).
     pub(crate) auto_confirm: Option<&'a crate::desync::auto_confirm::AutoConfirmWorker>,
+    /// Rate-limited live network identity cache shared by profile match and roam invalidation.
+    pub(crate) net_cache: &'a RefCell<NetworkIdentityCache>,
 }
 
 /// Mutable per-packet routing, target, L7, and conntrack state across TCP/UDP processing.
@@ -239,13 +243,31 @@ struct InitialProfileLookup<'a>
     b_reverse: bool,
     /// Packet firewall mark matched against profile filters.
     fwmark: u32,
+    /// Intercepted incoming interface name, when provided by the packet driver.
+    ifin: Option<&'a str>,
+    /// Intercepted outgoing interface name, when provided by the packet driver.
+    ifout: Option<&'a str>,
 }
 
 /// Resolves cached or initial matching profile index and populates tracked hostname if absent.
 fn resolve_initial_profile(lookup: &InitialProfileLookup<'_>, l7proto: &mut L7Proto) -> Option<usize>
 {
-    let InitialProfileLookup { svc, ctrack_replay, replay, dis, target_ip, target_port, b_reverse, fwmark } =
-        *lookup;
+    let InitialProfileLookup {
+        svc,
+        ctrack_replay,
+        replay,
+        dis,
+        target_ip,
+        target_port,
+        b_reverse,
+        fwmark,
+        ifin,
+        ifout,
+    } = *lookup;
+    let net_epoch = svc
+        .net_cache
+        .borrow()
+        .epoch();
     let mut host = None;
     let mut host_is_ip = false;
     let mut cached_prof_id = None;
@@ -253,6 +275,20 @@ fn resolve_initial_profile(lookup: &InitialProfileLookup<'_>, l7proto: &mut L7Pr
     if let Some(entry_rc) = ctrack_replay
     {
         let mut entry = entry_rc.borrow_mut();
+        if entry.network_epoch != net_epoch
+        {
+            if entry.network_epoch != 0
+            {
+                entry.profile_index = None;
+                entry.profile_searched = false;
+                entry.incoming_ttl = 0;
+                entry.lua_in_cutoff = false;
+                entry.lua_out_cutoff = false;
+                entry.check_done = false;
+                entry.hostname_ah_check = false;
+            }
+            entry.network_epoch = net_epoch;
+        }
         *l7proto = entry.l7proto;
         cached_prof_id = entry.profile_index;
         prof_searched = entry.profile_searched;
@@ -297,8 +333,12 @@ fn resolve_initial_profile(lookup: &InitialProfileLookup<'_>, l7proto: &mut L7Pr
         return None;
     }
 
-    let match_input = FullMatchInput {
-        base: ProfileMatchInput {
+    let found = find_matching_profile_on_network(
+        svc.profiles,
+        svc.profile_runtimes,
+        svc.net_cache,
+        (ifin, ifout),
+        ProfileMatchInput {
             is_v6: dis
                 .ip6
                 .is_some(),
@@ -309,12 +349,9 @@ fn resolve_initial_profile(lookup: &InitialProfileLookup<'_>, l7proto: &mut L7Pr
             fwmark,
             l7proto: *l7proto,
         },
-        primary_ip: target_ip,
-        reverse_ip: None,
-        hostname: host.as_deref(),
-        hostname_is_ip: host_is_ip,
-    };
-    let found = find_matching_profile(svc.profiles, svc.profile_runtimes, &match_input);
+        (target_ip, None),
+        (host.as_deref(), host_is_ip),
+    );
     if let Some(entry_rc) = ctrack_replay
     {
         let mut entry = entry_rc.borrow_mut();
@@ -420,6 +457,8 @@ pub(crate) fn play_prolog(
             target_port,
             b_reverse,
             fwmark,
+            ifin,
+            ifout,
         },
         &mut l7proto,
     );

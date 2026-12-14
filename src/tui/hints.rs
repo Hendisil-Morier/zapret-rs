@@ -89,6 +89,10 @@ hint_ids! {
     FinderOutputPath => "finder.output_path",
     /// Tab 1 generated profile domain scope option.
     FinderDomainScope => "finder.domain_scope",
+    /// Tab 1 multi-strategy circular failover toggle.
+    FinderCircular => "finder.circular",
+    /// Tab 1 per-network filter scope selector.
+    FinderNetworkScope => "finder.network_scope",
     /// Tab 1 right-top Results summary table panel.
     FinderResults => "finder.results",
     /// Tab 1 right-bottom Live Scan Log panel.
@@ -123,6 +127,8 @@ hint_ids! {
     StatusStrategyScan => "status.strategy_scan",
     /// Tab 5 Speed Test summary row.
     StatusSpeedTest => "status.speed_test",
+    /// Tab 5 Active Network discovery row.
+    StatusNetwork => "status.network",
     /// Tab 6 Auto Hostlist learned domains column.
     HostlistAuto => "hostlist.auto",
     /// Tab 6 Blacklist excluded domains column.
@@ -141,6 +147,8 @@ hint_ids! {
     SettingsHintsMode => "settings.hints_mode",
     /// Tab 7 action row restoring permanently dismissed hints.
     SettingsResetHints => "settings.reset_hints",
+    /// Tab 7 persistent `autohostlist_debug` log path option row.
+    SettingsAutohostlistDebug => "settings.autohostlist_debug",
     /// Tab 7 interactive Keybindings remapping pane.
     SettingsKeybinds => "settings.keybinds",
     /// Tab 6 onboarding panel shown when `nfqws2.toml` has no active profiles yet.

@@ -10,11 +10,13 @@ use std::path::Path;
 use std::rc::Rc;
 
 /// Persistent list-file append, timestamped debug log, and mtime signature refresh helpers.
-use crate::lists::file_loader::{FileModSig, append_timestamped_debug_log, append_to_list_file};
+use crate::lists::file_loader::{FileModSig, append_timestamped_debug_log};
 /// Bounded per-profile failure counter pool (`HostFailPool`).
 use crate::lists::hostfail::HostFailPool;
 /// Hostlist collections and underlying file-backed hostname pools.
 use crate::lists::hostlist::{HostlistCollection, HostlistFile};
+/// Single-file section-aware append helper scoping promoted domains under `[ssid:...]` / `[gw:...]`.
+use crate::lists::net_section::append_to_list_section;
 /// L7 protocol tag and wire hostname sanitizer preventing directive injection.
 use crate::protocol::{L7Proto, sanitize_wire_hostname};
 
@@ -268,7 +270,10 @@ pub fn promote_autohost(
         .add_host(clean_host, 0);
     if let Some(path) = auto_path
     {
-        if let Err(err) = append_to_list_file(&path, clean_host)
+        let section = auto
+            .section
+            .clone();
+        if let Err(err) = append_to_list_section(&path, section.as_deref(), clean_host)
         {
             eprintln!("write to auto hostlist '{}': {err}", path.display());
         }

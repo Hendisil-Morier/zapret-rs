@@ -13,8 +13,8 @@ use crate::conntrack::CtrackEntry;
 use crate::desync::engine::DesyncEngine;
 /// Play-state holder initialized from inherited flow or stateless packet endpoints.
 use crate::desync::play::{PlayState, ReplayContext, profile_slot_by_id};
-/// Full `dp_match` selector supporting dual-IP ipsets and hostlist/autohostlist rules.
-use crate::desync::profile_state::{FullMatchInput, find_matching_profile};
+/// Network-aware `dp_match` selector supporting dual-IP ipsets, SSID/iface/gateway, and hostlist rules.
+use crate::desync::profile_state::find_matching_profile_on_network;
 /// Endpoint IP extractor and ICMP-attached inner IP error classifier.
 use crate::desync::verdict::{extract_endpoint_ip, is_icmp_error_with_attached_ip};
 /// Intercepted packet metadata and kernel verdict decision variants.
@@ -266,8 +266,12 @@ pub(crate) fn process_icmp_packet(
         Some(idx) => Some(idx),
         None =>
         {
-            let match_input = FullMatchInput {
-                base: ProfileMatchInput {
+            let found = find_matching_profile_on_network(
+                &engine.profiles,
+                &engine.profile_runtimes,
+                &engine.net_identity,
+                (pkt.ifin, pkt.ifout),
+                ProfileMatchInput {
                     is_v6: dis
                         .ip6
                         .is_some(),
@@ -278,14 +282,13 @@ pub(crate) fn process_icmp_packet(
                     fwmark: pkt.mark,
                     l7proto: L7Proto::Unknown,
                 },
-                primary_ip: dst_ip,
-                reverse_ip: src_ip,
-                hostname: flow
-                    .host
-                    .as_deref(),
-                hostname_is_ip: flow.host_is_ip,
-            };
-            let found = find_matching_profile(&engine.profiles, &engine.profile_runtimes, &match_input);
+                (dst_ip, src_ip),
+                (
+                    flow.host
+                        .as_deref(),
+                    flow.host_is_ip,
+                ),
+            );
             if let (Some(idx), Some(rc)) = (found, &flow.ctrack)
             {
                 let mut e = rc.borrow_mut();
@@ -349,8 +352,12 @@ pub(crate) fn process_raw_ip_packet(
         None => (None, false),
     };
 
-    let match_input = FullMatchInput {
-        base: ProfileMatchInput {
+    let Some(idx) = find_matching_profile_on_network(
+        &engine.profiles,
+        &engine.profile_runtimes,
+        &engine.net_identity,
+        (pkt.ifin, pkt.ifout),
+        ProfileMatchInput {
             is_v6: dis
                 .ip6
                 .is_some(),
@@ -361,12 +368,9 @@ pub(crate) fn process_raw_ip_packet(
             fwmark: pkt.mark,
             l7proto: L7Proto::Unknown,
         },
-        primary_ip: dst_ip,
-        reverse_ip: src_ip,
-        hostname: host.as_deref(),
-        hostname_is_ip: host_is_ip,
-    };
-    let Some(idx) = find_matching_profile(&engine.profiles, &engine.profile_runtimes, &match_input)
+        (dst_ip, src_ip),
+        (host.as_deref(), host_is_ip),
+    )
     else
     {
         return Decision::Pass;

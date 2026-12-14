@@ -248,6 +248,7 @@ fn run_controller_lines(state: &AppState) -> Vec<Line<'static>>
             ]),
         ]
     };
+    lines.push(crate::tui::finder_net::active_network_controller_line(state, key_style));
     lines.push(web_ui_controller_line(state, key_style));
     lines
 }

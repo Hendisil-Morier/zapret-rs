@@ -2,6 +2,8 @@
 
 /// Daemon CLI dispatcher and Linux/Windows event-loop runtimes.
 pub mod daemon;
+/// Shared `config.toml` daemon override model and path helpers reused across TUI and headless runners.
+pub mod daemon_overrides;
 /// OS-level DNS and encrypted DNS (DoH/DoT) preset manager and CLI (`dns`).
 pub mod dns;
 /// Embedded and user-overlaid DNS/DoH preset catalog loader (`config/dns.toml`).
@@ -31,6 +33,10 @@ pub mod web;
 
 /// Public API re-export for the shared `nfqws2` daemon CLI entry point.
 pub use daemon::run_nfqws2_cli;
+/// Public API re-exports for shared `config.toml` daemon override helpers.
+pub use daemon_overrides::{
+    DaemonAppOverrides, default_autohostlist_debug_path, read_app_autohostlist_debug,
+};
 /// Public API re-exports for OS DNS/DoH preset status, apply, catalog, and CLI runner.
 pub use dns::{DnsPreset, DnsStatus, apply_dns_preset, apply_dns_spec, detect_dns_status, run_dns_cli};
 /// Public API re-exports for embedded and user-overlaid DNS preset catalogs (`config/dns.toml`).
@@ -86,10 +92,10 @@ pub use speed_probe::{
 };
 /// Public API re-exports for `strat_finder` domain strategies, scan config, and runner entry points.
 pub use strat::{
-    CoveredProfile, DEFAULT_AUTOHOSTLIST_FILE, DEFAULT_CIRCULAR_MAX_STRATEGIES, DEFAULT_STRAT_QNUM,
-    DomainManagerMode, DomainScope, DomainStrategies, InProcessWorkerHandle, InteractiveDefaults,
-    InteractiveSelections, IpFamily, PROBE_WRITE_OUT, ProbeBackend, ProbeOutcome, ProbeProtocol,
-    ProbeRequest, ProfileTargetInfo, ProgressEvent, TargetedDomainEntry,
+    ActiveNetworkTarget, CoveredProfile, DEFAULT_AUTOHOSTLIST_FILE, DEFAULT_CIRCULAR_MAX_STRATEGIES,
+    DEFAULT_STRAT_QNUM, DomainManagerMode, DomainScope, DomainStrategies, InProcessWorkerHandle,
+    InteractiveDefaults, InteractiveSelections, IpFamily, NetworkScope, PROBE_WRITE_OUT, ProbeBackend,
+    ProbeOutcome, ProbeProtocol, ProbeRequest, ProfileTargetInfo, ProgressEvent, TargetedDomainEntry,
 };
 /// Public API re-exports for `strat_finder` firewall backends and probe execution.
 pub use strat::{
@@ -113,10 +119,11 @@ pub use strat::{
 /// Public API re-exports for `strat_finder` CLI actions, ranking, and privilege helpers.
 pub use strat::{
     is_spoof_redirect, merge_nfqws2_toml, mutate_exclude_domains_toml, mutate_hostlist_file,
-    mutate_profile_domains_toml, normalize_domain, parse_clean_domain, prioritize_sticky,
-    prompt_interactive_wizard, rank_matches, read_hostlist_lines, render_nfqws2_toml,
-    render_nfqws2_toml_scoped, run_scan, run_strat_finder, run_strat_finder_cli, select_circular_cover,
-    select_minimal_cover, sudo_needs_password, write_config_nofollow,
+    mutate_profile_domains_toml, mutate_sectioned_hostlist_file, normalize_domain, parse_clean_domain,
+    prioritize_sticky, prompt_interactive_wizard, rank_matches, read_hostlist_lines, render_nfqws2_toml,
+    render_nfqws2_toml_scoped, render_nfqws2_toml_with_options, render_scan_toml, run_scan, run_strat_finder,
+    run_strat_finder_cli, select_circular_cover, select_minimal_cover, sudo_needs_password,
+    write_config_nofollow,
 };
 /// Public API re-exports for the `zapret-rs web` HTTP/SSE remote dashboard.
 pub use web::{

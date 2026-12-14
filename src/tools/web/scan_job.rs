@@ -11,6 +11,8 @@ use std::time::Duration;
 
 /// Default interception fwmark constant shared with `nfqws2`.
 use crate::intercepter::DEFAULT_DESYNC_FWMARK;
+/// Live network probe and scope types resolving the active SSID, interface, or gateway for scan tagging.
+use crate::rawsend::probe_active_network;
 /// Capability/Admin check guarding live capture scans before opening sockets.
 use crate::runtime::has_packet_capture_privileges;
 /// Bundled Lua discovery, strategy catalog, non-interactive firewall backend, scanner, and TOML renderer.
@@ -21,11 +23,12 @@ use crate::tools::strat::NftFirewallBackend;
 /// Active non-Linux firewall backend selector.
 #[cfg(not(target_os = "linux"))]
 use crate::tools::strat::active_firewall_backend;
+use crate::tools::strat::{ActiveNetworkTarget, NetworkScope};
 /// Range/host-validated domain parser and strategy scan builders.
 use crate::tools::strat::{
     CurlProbeBackend, DEFAULT_STRAT_QNUM, DomainScope, InProcessWorkerHandle, IpFamily, ProbeProtocol,
     ProgressEvent, ScanConfig, ScanLevel, TomlRenderOptions, build_scan_base_config, parse_clean_domain,
-    render_nfqws2_toml_scoped, run_scan,
+    render_scan_toml, run_scan,
 };
 /// Web runtime paths (`config`, `lua_dir`) passed into scan execution.
 use crate::tools::web::cli::WebConfig;
@@ -53,6 +56,22 @@ pub struct ScanStartPayload
     /// Optional per-probe timeout in seconds (defaults to `2.0`).
     #[serde(default)]
     pub timeout_secs: Option<f64>,
+    /// Bundle backup passing strategies into `circular` failover chains.
+    #[serde(default)]
+    pub circular: bool,
+    /// Network scope (`"global"`, `"ssid"`, `"iface"`, `"gateway"`) tagged onto generated profiles.
+    #[serde(default)]
+    pub network_scope: Option<String>,
+}
+
+/// Output-shaping options resolved at scan start and applied when the final TOML is rendered.
+#[derive(Debug, Clone, Default)]
+struct ScanRenderPlan
+{
+    /// Emit `circular` failover chains when backup strategies exist.
+    circular: bool,
+    /// Concrete active-network filter attributes (`None` for the global scope).
+    net_target: Option<ActiveNetworkTarget>,
 }
 
 const fn default_true() -> bool
@@ -216,6 +235,18 @@ impl WebScanJob
                 .as_deref(),
         )
         .map_err(|e| (400, e))?;
+        let scope: NetworkScope = req
+            .network_scope
+            .as_deref()
+            .unwrap_or("global")
+            .parse()
+            .map_err(|e: String| (400, e))?;
+        let plan = ScanRenderPlan {
+            circular: req.circular,
+            net_target: ActiveNetworkTarget::from_snapshot(scope, &probe_active_network())
+                .map_err(|e| (400, e))?
+                .into_scoped(),
+        };
 
         let initial = WebScanSnapshot {
             status: "running".to_owned(),
@@ -326,7 +357,7 @@ impl WebScanJob
         let ipc_bg = Arc::clone(ipc);
         let handle = match thread::Builder::new()
             .name("zapret-web-scan".to_owned())
-            .spawn(move || run_scan_worker(scan_cfg, lua_scripts, fw_guard, stop, state_bg, ipc_bg))
+            .spawn(move || run_scan_worker(scan_cfg, lua_scripts, plan, fw_guard, stop, state_bg, ipc_bg))
         {
             Ok(h) => h,
             Err(e) =>
@@ -443,24 +474,19 @@ fn record_scan_progress(ev: ProgressEvent<'_>, state: &Arc<Mutex<WebScanSnapshot
 fn finalize_scan_snapshot(
     report: crate::tools::strat::ScanReport,
     lua_scripts: Vec<std::path::PathBuf>,
+    plan: &ScanRenderPlan,
     state: &Arc<Mutex<WebScanSnapshot>>,
     ipc: &WebIpcBridge,
 )
 {
-    let rendered_toml = if report
-        .cover
-        .is_empty()
-    {
-        String::new()
-    }
-    else
-    {
-        render_nfqws2_toml_scoped(
-            &report.cover,
-            &TomlRenderOptions { qnum: 200, fwmark: DEFAULT_DESYNC_FWMARK, lua_init: lua_scripts },
-            DomainScope::ScannedOnly,
-        )
-    };
+    let rendered_toml = render_scan_toml(
+        &report,
+        &TomlRenderOptions { qnum: 200, fwmark: DEFAULT_DESYNC_FWMARK, lua_init: lua_scripts },
+        plan.circular,
+        DomainScope::ScannedOnly,
+        plan.net_target
+            .as_ref(),
+    );
     update_and_emit(state, ipc, |st| {
         st.status = "done".to_owned();
         st.progress_done = st.progress_total;
@@ -523,6 +549,7 @@ fn finalize_scan_snapshot(
 fn run_scan_worker(
     scan_cfg: ScanConfig,
     lua_scripts: Vec<std::path::PathBuf>,
+    plan: ScanRenderPlan,
     fw_guard: Box<dyn crate::tools::FirewallHandle>,
     stop: Arc<AtomicBool>,
     state: Arc<Mutex<WebScanSnapshot>>,
@@ -551,7 +578,7 @@ fn run_scan_worker(
 
     match res
     {
-        Ok(report) => finalize_scan_snapshot(report, lua_scripts, &state, &ipc),
+        Ok(report) => finalize_scan_snapshot(report, lua_scripts, &plan, &state, &ipc),
         Err(err) => finish_scan_error(&state, &ipc, err),
     }
 }

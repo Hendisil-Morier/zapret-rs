@@ -425,3 +425,183 @@ fn surgical_save_handles_theme_import_dotted_keys_and_invalid_abort()
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Verifies Tab 7 `autohostlist_debug` editing, surgical `config.toml` saving, reset, and headless reader fallback.
+#[test]
+fn tab7_autohostlist_debug_edits_persists_and_resets_cleanly()
+{
+    use zapret_rs::tools::read_app_autohostlist_debug;
+    use zapret_rs::tui::app_config_save::{PersistentPrefs, save_settings_surgically_with_prefs};
+
+    let dir = std::env::temp_dir().join(format!("zapret-rs-tab7-ahdbg-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create temp dir");
+    let cfg_path = dir.join("config.toml");
+    let nfq_path = dir.join("nfqws2.toml");
+    fs::write(&cfg_path, "# Keep header\nno_nft = true\n").expect("write config.toml");
+
+    let mut state = AppState::new(Some(nfq_path.clone()), None, true);
+    state.app_config_path = cfg_path.clone();
+    state.handle_key(key(KeyCode::Char('7')));
+    for _ in 0..7
+    {
+        state.handle_key(key(KeyCode::Down));
+    }
+    assert_eq!(
+        state
+            .settings
+            .option_sel,
+        7
+    );
+
+    // Pressing Enter pre-fills default sibling `autohostlist_debug.log`; second Enter commits it.
+    state.handle_key(key(KeyCode::Enter));
+    assert!(
+        state
+            .settings
+            .editing_option
+    );
+    state.handle_key(key(KeyCode::Enter));
+    assert!(
+        !state
+            .settings
+            .editing_option
+    );
+    let expected_log = dir.join("autohostlist_debug.log");
+    assert_eq!(
+        state
+            .daemon_overrides
+            .autohostlist_debug,
+        Some(expected_log.clone())
+    );
+
+    let screen = render_to_string(&state);
+    assert!(screen.contains("autohostlist_debug"));
+    assert!(screen.contains("autohostlist_debug.log"));
+
+    save_settings_surgically_with_prefs(
+        &cfg_path,
+        &state
+            .finder
+            .output_path,
+        &state
+            .finder
+            .lua_dir_input,
+        state
+            .finder
+            .no_nft,
+        None,
+        PersistentPrefs {
+            finder: None,
+            hints: None,
+            autohostlist_debug: Some(
+                state
+                    .daemon_overrides
+                    .autohostlist_debug
+                    .as_deref(),
+            ),
+        },
+        state.theme,
+        &state.keybinds,
+    )
+    .expect("save autohostlist_debug");
+    assert_eq!(read_app_autohostlist_debug(Some(&nfq_path)), Some(expected_log));
+
+    // Pressing 'r' clears `autohostlist_debug`, and saving removes it cleanly.
+    state.handle_key(key(KeyCode::Char('r')));
+    assert!(
+        state
+            .daemon_overrides
+            .autohostlist_debug
+            .is_none()
+    );
+    save_settings_surgically_with_prefs(
+        &cfg_path,
+        &state
+            .finder
+            .output_path,
+        &state
+            .finder
+            .lua_dir_input,
+        state
+            .finder
+            .no_nft,
+        None,
+        PersistentPrefs {
+            finder: None,
+            hints: None,
+            autohostlist_debug: Some(
+                state
+                    .daemon_overrides
+                    .autohostlist_debug
+                    .as_deref(),
+            ),
+        },
+        state.theme,
+        &state.keybinds,
+    )
+    .expect("clear autohostlist_debug");
+    assert_eq!(read_app_autohostlist_debug(Some(&nfq_path)), None);
+    let saved = fs::read_to_string(&cfg_path).expect("read config.toml");
+    assert!(saved.contains("# Keep header"));
+    assert!(!saved.contains("autohostlist_debug"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Verifies Tab 6 `'t'` toggles persistent `autohostlist_debug` in `config.toml` and renders header status.
+#[test]
+fn tab6_hostlist_debug_toggle_persists_config_and_renders_header()
+{
+    use zapret_rs::tui::hostlist_tab::toggle_autohostlist_debug_offline;
+
+    let dir = std::env::temp_dir().join(format!("zapret-rs-tab6-ahdbg-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create temp dir");
+    let cfg_path = dir.join("config.toml");
+    let nfq_path = dir.join("nfqws2.toml");
+    fs::write(&cfg_path, "# Keep my comments\nno_nft = true\n").expect("write config.toml");
+
+    let mut state = AppState::new(Some(nfq_path), None, true);
+    state.app_config_path = cfg_path.clone();
+    state.handle_key(key(KeyCode::Char('6')));
+    assert_eq!(state.tab, ActiveTab::Hostlist);
+    assert!(render_to_string(&state).contains("Debug Log: OFF"));
+
+    assert_eq!(state.handle_key(key(KeyCode::Char('t'))), AppAction::ToggleAutohostlistDebug);
+    toggle_autohostlist_debug_offline(&mut state);
+    assert_eq!(
+        state
+            .daemon_overrides
+            .autohostlist_debug,
+        Some(dir.join("autohostlist_debug.log"))
+    );
+    assert!(render_to_string(&state).contains("Debug Log: ON (autohostlist_debug.log)"));
+
+    let (parsed, _) = parse_app_config_str(
+        &fs::read_to_string(&cfg_path).expect("read config"),
+        cfg_path.clone(),
+        cfg_path.parent(),
+    )
+    .expect("parse updated config.toml");
+    assert_eq!(
+        parsed
+            .daemon_overrides
+            .autohostlist_debug,
+        Some(dir.join("autohostlist_debug.log"))
+    );
+    assert!(parsed.no_nft);
+
+    toggle_autohostlist_debug_offline(&mut state);
+    assert!(
+        state
+            .daemon_overrides
+            .autohostlist_debug
+            .is_none()
+    );
+    let cleaned = fs::read_to_string(&cfg_path).expect("read cleaned config");
+    assert!(cleaned.contains("# Keep my comments"));
+    assert!(!cleaned.contains("autohostlist_debug"));
+
+    let _ = fs::remove_dir_all(&dir);
+}

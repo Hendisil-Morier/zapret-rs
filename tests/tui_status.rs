@@ -75,7 +75,7 @@ fn tab5_status_populates_checks_navigates_and_renders()
             .status
             .checks
             .len(),
-        10
+        11
     );
     assert_eq!(
         state
@@ -103,6 +103,7 @@ fn tab5_status_populates_checks_navigates_and_renders()
             "Web UI",
             "Strategy Scan",
             "Speed Test",
+            "Active Network",
         ]
     );
 
@@ -126,7 +127,7 @@ fn tab5_status_populates_checks_navigates_and_renders()
             .status
             .checks
             .len(),
-        10
+        11
     );
 
     // Cycling DNS preset ('n') and opening confirm modal ('a') work cleanly.
@@ -296,6 +297,7 @@ fn tab5_debug_report_includes_speed_finder_and_active_config()
         intercept: true,
         profile_names: vec!["profile_0".to_owned()],
         config_path: None,
+        active_network: None,
     });
 
     // Switching back to Tab 5 must refresh status checks with the updated Speed Test & Scan rows.
@@ -348,7 +350,7 @@ fn tab5_status_uses_async_placeholders_when_pending_and_reuses_cache_on_dns_cycl
             .status
             .checks
             .len(),
-        10
+        11
     );
     assert!(
         state

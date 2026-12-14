@@ -325,7 +325,7 @@ pub(crate) fn process_tcp_packet(
         };
     }
 
-    if !dp_rediscovery(&svc, &mut ps, dis, replay.tpos, now.sec)
+    if !dp_rediscovery(&svc, &mut ps, dis, (pkt.ifin, pkt.ifout), replay.tpos, now.sec)
     {
         reasm_client_stop(
             ps.ctrack

@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// Poll timeout duration derived from the active timer pool deadline.
 use std::time::Duration;
 
-/// CLI arguments, config resolution, and error wrapper.
-use crate::config::{AppConfig, CliArgs, resolve_config};
+/// CLI arguments and config model (`AppConfig`).
+use crate::config::{AppConfig, CliArgs};
 /// Cross-platform control IPC server, telemetry hub, and directory helpers.
 use crate::control::{TelemetryHub, prepare_control_socket_dir, resolve_control_socket_path};
 /// Core stateful DPI desync engine and control command dispatcher.
@@ -19,10 +19,10 @@ use crate::desync::{DesyncEngine, drain_hub_commands};
 use crate::intercepter::{PacketIntercepter, WinDivertIntercepter};
 /// Console Ctrl-C signal handler, flag reset, and writable directory preparation.
 use crate::runtime::{install_signal_handlers, prepare_writable_dir, quit_flag, reset_signal_flags};
-/// Shared daemon control, timer-loop, port-range, and packet-dispatch helpers.
+/// Shared daemon control, config fallback, timer-loop, port-range, and packet-dispatch helpers.
 use crate::tools::daemon::common::{
-    ControlSessionHandles, collect_engine_port_ranges, dispatch_daemon_packet, run_engine_no_intercept_loop,
-    start_control_session_common, tick_engine_timers,
+    ControlSessionHandles, collect_engine_port_ranges, dispatch_daemon_packet, resolve_daemon_config,
+    run_engine_no_intercept_loop, start_control_session_common, tick_engine_timers,
 };
 /// Shared daemon startup and event-loop error enum.
 use crate::tools::daemon::error::DaemonError;
@@ -168,7 +168,7 @@ pub(crate) fn run_daemon_windows_with_ready<F: FnOnce()>(
     on_ready: F,
 ) -> Result<(), DaemonError>
 {
-    let mut config = resolve_config(cli)?;
+    let mut config = resolve_daemon_config(cli)?;
     let _ = crate::tools::lua_bundle::heal_missing_lua_init_entries(&mut config.lua_init, None);
     if let Some(dir) = &config.chdir
     {

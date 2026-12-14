@@ -206,6 +206,7 @@ pub(crate) fn poll_tab2_session(
                     {
                         meta.profile_names = st.profile_names;
                         meta.config_path = st.config_path;
+                        meta.active_network = st.active_network;
                     }
                 }
                 RemoteEvent::InfoLog(msg) =>

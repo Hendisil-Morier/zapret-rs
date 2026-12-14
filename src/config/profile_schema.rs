@@ -16,6 +16,8 @@ use crate::config::filter::{IcmpFilter, IppFilter, MarkFilter, PortFilter};
 use crate::config::l7::{parse_l7_payload_mask, parse_l7_proto_mask};
 /// Validated runtime profile and action structs.
 use crate::config::model::{DesyncAction, DesyncProfile};
+/// Per-profile SSID, interface, and gateway MAC network filter parsers.
+use crate::config::net_filter::{GatewayFilter, NameFilter};
 /// Packet position range parser for action `in_range` and `out_range` filters.
 use crate::config::range::PacketRange;
 /// Validated per-profile hostlist/ipset configuration model.
@@ -89,6 +91,21 @@ pub(super) struct RawProfile
     filter_l7: Vec<String>,
     /// Optional firewall mark filter (`mark[/mask]`).
     filter_mark: Option<String>,
+    /// Optional Wi-Fi SSID filter list (`--filter-ssid`, prefix item with `~` to exclude).
+    #[serde(default)]
+    filter_ssid: Vec<String>,
+    /// Invert positive `filter_ssid` matching (`--filter-ssid-neg`).
+    filter_ssid_neg: Option<bool>,
+    /// Optional network interface filter list (`--filter-iface`, prefix item with `~` to exclude).
+    #[serde(default)]
+    filter_iface: Vec<String>,
+    /// Invert positive `filter_iface` matching (`--filter-iface-neg`).
+    filter_iface_neg: Option<bool>,
+    /// Optional default-gateway MAC filter list (`aa:bb:cc:dd:ee:ff`, prefix item with `~` to exclude).
+    #[serde(default)]
+    filter_gateway: Vec<String>,
+    /// Invert positive `filter_gateway` matching (`--filter-gateway-neg`).
+    filter_gateway_neg: Option<bool>,
     /// Include hostlist files (`--hostlist`).
     #[serde(default)]
     hostlist: Vec<PathBuf>,
@@ -219,6 +236,23 @@ pub(super) fn build_profile(
         Some(raw_mark) => MarkFilter::parse(raw_mark)?,
         None => MarkFilter::default(),
     };
+    let filter_ssid = NameFilter::parse_names(
+        &raw.filter_ssid,
+        raw.filter_ssid_neg
+            .unwrap_or(false),
+        "filter_ssid",
+    )?;
+    let filter_iface = NameFilter::parse_names(
+        &raw.filter_iface,
+        raw.filter_iface_neg
+            .unwrap_or(false),
+        "filter_iface",
+    )?;
+    let filter_gateway = GatewayFilter::parse_macs(
+        &raw.filter_gateway,
+        raw.filter_gateway_neg
+            .unwrap_or(false),
+    )?;
     let lists = build_profile_lists(&raw, base_dir)?;
 
     let mut actions = Vec::with_capacity(
@@ -242,6 +276,9 @@ pub(super) fn build_profile(
         filter_ipp,
         filter_l7,
         filter_mark,
+        filter_ssid,
+        filter_iface,
+        filter_gateway,
         lists,
         actions,
     })

@@ -22,6 +22,8 @@ pub mod daemon_systemd;
 pub mod debug_report;
 /// Unprivileged `$VISUAL`/`$EDITOR` launcher and starter TOML builder for Tab 3.
 pub mod editor;
+/// Active network targeting and `circular` failover TOML rendering helpers for Tab 1 Finder.
+pub mod finder_net;
 /// Contextual TUI hint catalog embedded from `config/hints.toml` with optional user overrides.
 pub mod hints;
 /// Active focus-to-hint resolution and `AppState` contextual hint lifecycle methods.
@@ -90,6 +92,8 @@ pub(crate) mod runner_loop;
 pub mod session;
 /// Serializable form and config snapshot preserved across seamless `exec()` restarts.
 pub(crate) mod session_reexec;
+/// Declarative Tab 7 option descriptors unifying render, edit, reset, hint, and copy behavior.
+pub(crate) mod setting_specs;
 /// Tab 7 side-effectful `config.toml` save, reload, `$EDITOR`, and mouse helpers.
 pub mod settings_actions;
 /// Interactive Tab 7 (`Settings`) configuration, theme preset, and keybind remapper.
@@ -139,6 +143,8 @@ pub mod workers;
 pub use crate::telemetry::{PacketCounters, PacketRecord, PacketVerdict, build_packet_record};
 /// Re-exported centralized app configuration loader, persistent Finder prefs, and keybind types.
 pub use app_config::{FinderPrefs, ResolvedAppConfig};
+/// Re-exported Tab 1 active network targeting and circular TOML rendering helpers.
+pub use finder_net::{discover_active_network_label, render_finder_scan_toml, resolve_finder_network_target};
 /// Re-exported contextual hint catalog types, identifiers, and keybind placeholder resolver.
 pub use hints::{
     DEFAULT_HINTS_TOML, HintCatalog, HintEntry, HintId, default_hints_override_path, resolve_key_placeholders,

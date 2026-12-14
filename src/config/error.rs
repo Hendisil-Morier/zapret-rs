@@ -22,6 +22,9 @@ pub enum ConfigError
     /// Firewall mark filter syntax failure (`mark[/mask]`).
     #[error("invalid firewall mark filter '{0}'")]
     InvalidMarkFilter(String),
+    /// Network filter syntax failure (`filter_ssid`, `filter_iface`, `filter_gateway`).
+    #[error("invalid network filter '{0}'")]
+    InvalidNetworkFilter(String),
     /// L3 protocol filter value was neither `ipv4` nor `ipv6`.
     #[error("invalid L3 filter '{0}' (expected 'ipv4' or 'ipv6')")]
     InvalidL3Filter(String),

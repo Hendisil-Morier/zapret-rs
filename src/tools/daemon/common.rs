@@ -9,8 +9,8 @@ use std::sync::Arc;
 /// Poll timeout duration derived from the active timer pool deadline.
 use std::time::Duration;
 
-/// Resolved application config passed into telemetry metadata and port collectors.
-use crate::config::AppConfig;
+/// Resolved application config, CLI options, and resolver shared by OS daemon runners.
+use crate::config::{AppConfig, CliArgs, resolve_config};
 /// Cross-platform control IPC server, metadata payload, and telemetry hub.
 use crate::control::{ControlServer, ControlServerConfig, DaemonStatusMeta, TelemetryHub};
 /// Stateful DPI desync engine and profile-name collector.
@@ -25,8 +25,22 @@ use crate::telemetry::{PacketCounters, build_packet_record};
 use crate::timer::{TimerPool, boottime_ms, duration_until, run_no_intercept_callbacks};
 /// Shared daemon startup and event-loop error type.
 use crate::tools::daemon::error::DaemonError;
+/// Fallback `config.toml` daemon override loader when CLI/`nfqws2.toml` omit them.
+use crate::tools::daemon_overrides::DaemonAppOverrides;
 /// Inclusive TCP/UDP port range collector matching active `engine` profiles.
 use crate::tools::strat::firewall::{PortRangePair, collect_config_port_ranges};
+
+/// Resolves `AppConfig` from CLI/`nfqws2.toml`, falling back to sibling `config.toml` overrides.
+pub(crate) fn resolve_daemon_config(cli: &CliArgs) -> Result<AppConfig, DaemonError>
+{
+    let mut config = resolve_config(cli)?;
+    DaemonAppOverrides::load_for_nfqws2_config(
+        cli.config
+            .as_deref(),
+    )
+    .apply_fallback_to_app_config(cli, &mut config);
+    Ok(config)
+}
 
 /// Maximum timer/command poll slice when control IPC is active.
 const CONTROL_LOOP_TIMEOUT_CAP: Duration = Duration::from_millis(50);
@@ -67,6 +81,7 @@ pub(crate) fn start_control_session_common(
         }),
     };
     let hub = TelemetryHub::new(Arc::new(PacketCounters::default()), meta, config.control_pass_sample);
+    hub.sync_active_network(engine.network_epoch(), || engine.active_network_summary());
     let srv_cfg = ControlServerConfig::new(socket_path.to_path_buf(), env!("CARGO_PKG_VERSION"));
     let srv = ControlServer::start(srv_cfg, Arc::clone(&hub))?;
     Ok((Some(hub), Some(srv)))
@@ -155,9 +170,11 @@ pub(crate) fn dispatch_daemon_packet(
             active_hub
                 .counters()
                 .record_verdict(verdict);
+            active_hub.sync_active_network(eng.network_epoch(), || eng.active_network_summary());
             return decision;
         }
         let (decision, outcome) = eng.process_packet_traced(pkt);
+        active_hub.sync_active_network(eng.network_epoch(), || eng.active_network_summary());
         let (seq, verdict) = active_hub
             .counters()
             .record_outcome(&outcome);

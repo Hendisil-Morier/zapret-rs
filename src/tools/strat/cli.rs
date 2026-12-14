@@ -42,6 +42,8 @@ use crate::tools::strat::firewall::active_firewall_backend;
 use crate::tools::strat::interactive::{
     InteractiveDefaults, expand_tilde, normalize_domain, prompt_interactive_wizard,
 };
+/// Live network scope selection and per-network TOML filter injection (`--network-scope`).
+use crate::tools::strat::net_scope::{ActiveNetworkTarget, NetworkScope, inject_network_scope_toml};
 /// Temporary `nftables` queue guard backend and ruleset printer on Linux.
 #[cfg(target_os = "linux")]
 use crate::tools::strat::nft::{NftFirewallBackend, build_nft_cleanup_cmd};
@@ -103,6 +105,9 @@ pub struct StratFinderCli
     /// Wrap generated profiles in `circular` failover chains using backup passing strategies (`strategy=1..=3`).
     #[arg(long = "circular")]
     pub circular: bool,
+    /// Scope generated profiles to a detected network (`global`, `ssid`, `iface`, or `gateway`).
+    #[arg(long = "network-scope", default_value = "global")]
+    pub network_scope: String,
     /// Emit a machine-readable JSON summary to stdout.
     #[arg(long = "json")]
     pub json: bool,
@@ -507,8 +512,21 @@ fn execute_and_report_scan(
                     .cover
                     .clone()
             };
-            let toml =
+            let base_toml =
                 render_nfqws2_toml(&cover, &TomlRenderOptions { qnum: 200, fwmark, lua_init: lua_scripts });
+            let net_scope: NetworkScope = cli
+                .network_scope
+                .parse()?;
+            let toml = if net_scope == NetworkScope::Global
+            {
+                base_toml
+            }
+            else
+            {
+                let snap = crate::rawsend::probe_active_network();
+                let net_target = ActiveNetworkTarget::from_snapshot(net_scope, &snap)?;
+                inject_network_scope_toml(&base_toml, &net_target)
+            };
             write_config_nofollow(&out_path, &toml)
                 .map_err(|err| format!("failed to write {}: {err}", out_path.display()))?;
             eprintln!(
@@ -526,6 +544,9 @@ pub fn run_strat_finder(cli: StratFinderCli) -> Result<(), String>
 {
     let level: ScanLevel = cli
         .level
+        .parse()?;
+    let _: NetworkScope = cli
+        .network_scope
         .parse()?;
     let mut protos = Vec::new();
     for raw in &cli.protos

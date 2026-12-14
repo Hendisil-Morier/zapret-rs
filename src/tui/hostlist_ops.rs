@@ -2,15 +2,19 @@
 
 /// Wire request enum used to live-reload modified autohostlists or full TOML configs on attached daemons.
 use crate::control::Request;
-/// Symlink-safe hostlist/TOML editors shared with Web UI and Tab 3 list operations.
+/// Symlink-safe hostlist/TOML editors and default debug log path helper shared across TUI/Web.
 use crate::tools::{
-    DomainManagerMode, expand_tilde, mutate_exclude_domains_toml, mutate_hostlist_file,
-    mutate_profile_domains_toml,
+    DomainManagerMode, default_autohostlist_debug_path, expand_tilde, mutate_exclude_domains_toml,
+    mutate_hostlist_file, mutate_profile_domains_toml, mutate_sectioned_hostlist_file,
 };
+/// Surgical single-scalar persistence for `autohostlist_debug` in centralized `config.toml`.
+use crate::tui::app_config_save::save_autohostlist_debug_only;
 /// Tab 6 column focus variant.
 use crate::tui::hostlist_tab::HostlistFocus;
 /// Mutable top-level TUI state updated by Tab 6 operations.
 use crate::tui::state::AppState;
+/// Daemon run status checked to remind users to restart when toggling debug logging mid-run.
+use crate::tui::types::RunStatus;
 /// Shared TOML update/persist helper and active-TOML fallback resolver.
 use crate::tui::web_actions::{commit_updated_toml, resolve_source_toml};
 
@@ -63,9 +67,8 @@ pub(crate) fn delete_selected_hostlist_domain(state: &mut AppState) -> Option<Re
     {
         DomainManagerMode::AutoHostlist =>
         {
-            if let Err(err) = mutate_autolist_paths(state, &domain, false)
+            if !remove_selected_auto_domain(state, &domain)
             {
-                state.status_banner = err;
                 return None;
             }
             state.status_banner = format!("Removed {domain} from Auto Hostlist");
@@ -118,9 +121,8 @@ pub(crate) fn move_selected_hostlist_entry(state: &mut AppState) -> Option<Reque
     {
         (HostlistFocus::AutoHostlist, DomainManagerMode::AutoHostlist) =>
         {
-            if let Err(err) = mutate_autolist_paths(state, &domain, false)
+            if !remove_selected_auto_domain(state, &domain)
             {
-                state.status_banner = err;
                 return None;
             }
             commit_exclude_mutation(state, &domain, true, &format!("Moved {domain} to Blacklist"))
@@ -150,7 +152,7 @@ pub(crate) fn move_selected_hostlist_entry(state: &mut AppState) -> Option<Reque
         }
         (HostlistFocus::Blacklist, DomainManagerMode::AutoHostlist) =>
         {
-            if let Err(err) = mutate_autolist_paths(state, &domain, true)
+            if let Err(err) = mutate_autolist_paths(state, None, &domain, true)
             {
                 state.status_banner = err;
                 return None;
@@ -190,8 +192,83 @@ pub(crate) fn reload_hostlist_entries(state: &mut AppState) -> Option<Request>
     Some(Request::ReloadLists)
 }
 
-/// Adds or removes `domain` across every configured `autohostlist` file and refreshes UI state.
-fn mutate_autolist_paths(state: &mut AppState, domain: &str, add: bool) -> Result<(), String>
+/// Toggles persistent `autohostlist_debug` logging in `config.toml` between off and the default log path.
+pub(crate) fn toggle_autohostlist_debug(state: &mut AppState)
+{
+    let next = if state
+        .daemon_overrides
+        .autohostlist_debug
+        .is_some()
+    {
+        None
+    }
+    else
+    {
+        let cfg_path = expand_tilde(
+            &state
+                .finder
+                .output_path,
+        );
+        Some(default_autohostlist_debug_path(Some(&cfg_path)))
+    };
+    if let Err(err) = save_autohostlist_debug_only(&state.app_config_path, next.as_deref())
+    {
+        state.status_banner = format!("Save autohostlist_debug failed: {err}");
+        return;
+    }
+    state
+        .daemon_overrides
+        .autohostlist_debug = next;
+    let restart_note = if state
+        .run
+        .status
+        != RunStatus::Stopped
+    {
+        " (restart daemon to apply)"
+    }
+    else
+    {
+        ""
+    };
+    state.status_banner = match &state
+        .daemon_overrides
+        .autohostlist_debug
+    {
+        Some(p) => format!("Autohostlist debug ON: {}{restart_note}", p.display()),
+        None => format!("Autohostlist debug OFF{restart_note}"),
+    };
+}
+
+/// Removes `domain` from the currently highlighted Auto Hostlist section, recording any error banner.
+fn remove_selected_auto_domain(state: &mut AppState, domain: &str) -> bool
+{
+    let sec = state
+        .hostlist
+        .selected_auto_section(&state.config);
+    match mutate_autolist_paths(
+        state,
+        sec.as_ref()
+            .map(Option::as_deref),
+        domain,
+        false,
+    )
+    {
+        Ok(()) => true,
+        Err(err) =>
+        {
+            state.status_banner = err;
+            false
+        }
+    }
+}
+
+/// Adds or removes `domain` (targeting exact `section` when `Some(...)`) across `autohostlist` files.
+fn mutate_autolist_paths(
+    state: &mut AppState,
+    section: Option<Option<&str>>,
+    domain: &str,
+    add: bool,
+) -> Result<(), String>
 {
     if state
         .config
@@ -206,14 +283,29 @@ fn mutate_autolist_paths(state: &mut AppState, domain: &str, add: bool) -> Resul
         .autohostlist_paths
         .clone()
     {
-        let prev = state
-            .config
-            .autohostlist_entries
-            .len();
-        let after = mutate_hostlist_file(&path, domain, add)?;
-        if add || after.len() < prev
+        if let Some(sec) = section
         {
-            changed = true;
+            let prev = state
+                .config
+                .autohostlist_sectioned
+                .len();
+            let after = mutate_sectioned_hostlist_file(&path, sec, domain, add)?;
+            if add || after.len() < prev
+            {
+                changed = true;
+            }
+        }
+        else
+        {
+            let prev = state
+                .config
+                .autohostlist_entries
+                .len();
+            let after = mutate_hostlist_file(&path, domain, add)?;
+            if add || after.len() < prev
+            {
+                changed = true;
+            }
         }
     }
     state.refresh_autohostlist();

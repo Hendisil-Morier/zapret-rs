@@ -42,25 +42,35 @@ pub enum FinderField
     OutputPath,
     /// Domain matching scope for generated profiles (`Scanned Only`, `All Domains`, `Auto Hostlist`).
     DomainScope,
+    /// Multi-strategy `circular` failover bundling inside generated `[[profiles]]`.
+    Circular,
+    /// Network scope tag (`Global`, `Current Wi-Fi SSID`, `Current Interface`, `Current Gateway MAC`).
+    NetworkScope,
 }
 
 impl FinderField
 {
     /// Ordered list of all form rows rendered on the Strategy Finder tab.
-    pub const ALL: &'static [Self] = &[
-        Self::Domains,
-        Self::ProtoHttp,
-        Self::ProtoTls12,
-        Self::ProtoTls13,
-        Self::ProtoHttp3,
-        Self::IpMode,
-        Self::Level,
-        Self::StopOnFirst,
-        Self::NoNft,
-        Self::LuaDir,
-        Self::OutputPath,
-        Self::DomainScope,
-    ];
+    pub const ALL: &'static [Self] = {
+        /// Unqualified field variants ordered top-to-bottom for Tab 1 rendering and focus traversal.
+        use FinderField::*;
+        &[
+            Domains,
+            ProtoHttp,
+            ProtoTls12,
+            ProtoTls13,
+            ProtoHttp3,
+            IpMode,
+            Level,
+            StopOnFirst,
+            NoNft,
+            LuaDir,
+            OutputPath,
+            DomainScope,
+            Circular,
+            NetworkScope,
+        ]
+    };
 
     /// Returns `true` when this row accepts free-form text input.
     pub const fn is_text(self) -> bool
@@ -249,6 +259,8 @@ pub enum AppAction
     MoveHostlistEntry,
     /// Re-read Auto Hostlist / Blacklist entries and reload any attached daemon.
     ReloadLists,
+    /// Toggle persistent `autohostlist_debug` logging in `config.toml` from Tab 6 (`t`).
+    ToggleAutohostlistDebug,
     /// Write sparse theme, keybind, and startup path changes to centralized `config.toml` from Tab 7.
     SaveAppConfig,
     /// Persist sparse `[hints]` dismissals or mode updates to centralized `config.toml`.

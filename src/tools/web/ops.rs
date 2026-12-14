@@ -18,8 +18,7 @@ use crate::tools::strat::{
     CurlProbeBackend, DEFAULT_AUTOHOSTLIST_FILE, DomainManagerMode, IpFamily, configured_autohostlist_paths,
     default_output_config_path, detect_domain_manager_mode, extract_exclude_domains,
     extract_hostlist_domains, extract_profile_targets, extract_targeted_domains, mutate_exclude_domains_toml,
-    mutate_hostlist_file, mutate_profile_domains_toml, parse_clean_domain, read_hostlist_lines,
-    write_config_nofollow,
+    mutate_profile_domains_toml, parse_clean_domain, write_config_nofollow,
 };
 /// Runtime web configuration containing explicit `--config` path overrides.
 use crate::tools::web::cli::WebConfig;
@@ -57,6 +56,9 @@ struct UpdateDomainPayload
     /// Optional 0-based active `[[profiles]]` indices targeted when `list = "targeted"` and `action = "add"`.
     #[serde(default)]
     profile_indices: Vec<usize>,
+    /// Optional `autohostlist.txt` section tag (`"global"`, `"ssid:Home5G"`, `"gw:..."`) for section-exact edits.
+    #[serde(default)]
+    section: Option<String>,
 }
 
 /// Payload accepted by `POST /api/speed`.
@@ -261,19 +263,8 @@ fn read_domains_json(config_path: &Path) -> serde_json::Value
         .first()
         .cloned()
         .unwrap_or_else(|| resolve_autohostlist_path(config_path));
-    let mut autohostlist_domains = Vec::new();
-    for p in &auto_paths
-    {
-        for line in read_hostlist_lines(p)
-        {
-            if !autohostlist_domains
-                .iter()
-                .any(|d: &String| d.eq_ignore_ascii_case(&line))
-            {
-                autohostlist_domains.push(line);
-            }
-        }
-    }
+    let (autohostlist_domains, autohostlist_entries, autohostlist_sections) =
+        crate::tools::web::domains_api::build_autohostlist_web_views(&auto_paths);
     serde_json::json!({
         "mode": mode_str,
         "exclude_domains": exclude_domains,
@@ -283,6 +274,8 @@ fn read_domains_json(config_path: &Path) -> serde_json::Value
         "autohostlist_enabled": autohostlist_enabled,
         "autohostlist_path": autohostlist_path.display().to_string(),
         "autohostlist_domains": autohostlist_domains,
+        "autohostlist_entries": autohostlist_entries,
+        "autohostlist_sections": autohostlist_sections,
     })
 }
 
@@ -424,16 +417,14 @@ fn mutate_domain_list(
             let parsed = AppConfig::from_toml_str(&current, config_path.parent())
                 .map_err(|err| bad_request("invalid config", err))?;
             let auto_paths = confined_autohostlist_paths(&parsed, config_path);
-            let Some(auto_path) = auto_paths.first()
-            else
-            {
-                return Err((
-                    400,
-                    "Auto Hostlist is disabled; set Domain Scope to Auto Hostlist first".to_owned(),
-                ));
-            };
-            let domains =
-                mutate_hostlist_file(auto_path, &payload.domain, add).map_err(|e| bad_request("", e))?;
+            let domains = crate::tools::web::domains_api::mutate_web_auto_domain(
+                &auto_paths,
+                &payload.domain,
+                payload
+                    .section
+                    .as_deref(),
+                add,
+            )?;
             let (reloaded, reload_error) = send_reload_for_domain_write(ipc, &Request::ReloadLists)?;
             Ok(serde_json::json!({
                 "ok": true,

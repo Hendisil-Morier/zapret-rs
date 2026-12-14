@@ -155,6 +155,7 @@ pub fn collect_component_statuses_with_cache(
         check_web_ui(state),
         check_finder_summary(state),
         check_speed_summary(state),
+        crate::tui::finder_net::check_active_network(state),
     ];
     (checks, produced)
 }

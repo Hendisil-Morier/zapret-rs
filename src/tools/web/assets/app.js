@@ -84,6 +84,8 @@
       $("engine-meta").textContent =
         "pid " + d.pid + "  qnum " + d.qnum + "  fwmark 0x" + Number(d.fwmark).toString(16);
       updateCounters(d.counters);
+      $("network-chip").textContent = d.active_network || "";
+      $("network-chip").classList.toggle("hidden", !d.active_network);
 
       const chips = $("profiles-row");
       chips.replaceChildren();
@@ -101,6 +103,7 @@
       $("engine-meta").textContent =
         (snap && snap.error) || "Start nfqws2 daemon on host to inspect live packets";
       $("profiles-row").replaceChildren();
+      $("network-chip").classList.add("hidden");
       updateCounters(null);
     }
 
@@ -254,6 +257,7 @@
     items.forEach((item) => {
       const domain = typeof item === "string" ? item : item.domain;
       const badge = typeof item === "string" ? "" : (item.badge || "");
+      const section = typeof item === "string" ? undefined : item.section;
       const row = document.createElement("div");
       row.className = "domain-row";
       const txt = document.createElement("span");
@@ -263,7 +267,7 @@
       rm.type = "button";
       rm.className = "btn btn-ghost btn-compact";
       rm.textContent = "Remove";
-      rm.addEventListener("click", () => mutateDomain(domain, "remove", listName));
+      rm.addEventListener("click", () => mutateDomain(domain, "remove", listName, undefined, section));
       row.appendChild(txt);
       row.appendChild(rm);
       box.appendChild(row);
@@ -284,9 +288,20 @@
       $("autolist-path").textContent = autoOn
         ? (data.autohostlist_path || "")
         : "Auto Hostlist is off (set Domain Scope to Auto Hostlist to enable).";
+      const rawEntries = Array.isArray(data.autohostlist_entries) ? data.autohostlist_entries : null;
+      const autoItems = rawEntries
+        ? (() => {
+            const hasScoped = rawEntries.some((e) => Boolean(e.section));
+            return rawEntries.map((e) => ({
+              domain: e.domain,
+              section: e.section || "global",
+              badge: e.section ? e.section : (hasScoped ? "global" : "")
+            }));
+          })()
+        : (data.autohostlist_domains || []);
       renderDomainRows(
         $("autolist-chips"),
-        data.autohostlist_domains || [],
+        autoItems,
         "auto",
         autoOn ? "No autohostlist domains yet." : "Enable hostlist_auto on profiles to learn or edit entries."
       );
@@ -325,11 +340,14 @@
     }
   }
 
-  async function mutateDomain(domain, action, list, profileIndices) {
+  async function mutateDomain(domain, action, list, profileIndices, section) {
     try {
       const payload = { domain, action, list };
       if (Array.isArray(profileIndices)) {
         payload.profile_indices = profileIndices;
+      }
+      if (typeof section === "string" && section.length > 0) {
+        payload.section = section;
       }
       await apiFetch("/api/domains", {
         method: "POST",
@@ -573,7 +591,9 @@
             domains,
             protos,
             level: $("scan-level").value,
-            stop_on_first: $("scan-stop-first").checked
+            stop_on_first: $("scan-stop-first").checked,
+            circular: $("scan-circular").checked,
+            network_scope: $("scan-network-scope").value
           })
         });
         applyScanSnapshot(snap);

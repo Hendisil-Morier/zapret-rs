@@ -3,12 +3,12 @@
 /// Keyboard events, codes, and modifiers captured during live keybind remapping.
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-/// `nfqws2.toml` default path, Lua directory auto-detection, and `~/` path helper.
-use crate::tools::{default_output_config_path, expand_tilde};
 /// Complete remappable keybinding table updated live from Tab 7.
 use crate::tui::keybind_schema::Keybinds;
 /// Single key binding chord constructed from live terminal [`KeyEvent`] capture.
 use crate::tui::keybind_spec::{KeyBind, KeyList};
+/// Declarative Tab 7 option descriptors shared with renderer, clipboard, and reset actions.
+use crate::tui::setting_specs::{SETTING_SPECS, SettingKind};
 /// Top-level mutable TUI state updated by Tab 7 interactions.
 use crate::tui::state::AppState;
 /// Side-effect actions, inline text editing, and clamped cursor-stepping helpers for Tab 7.
@@ -43,12 +43,14 @@ pub enum SettingRow
     HintsMode,
     /// Action row clearing permanently dismissed field hints and restoring session hints.
     ResetHints,
+    /// Optional persistent autohostlist debug log path stored in `config.toml`.
+    AutohostlistDebug,
 }
 
 impl SettingRow
 {
     /// Ordered option rows rendered in Tab 7's left pane.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::ThemePreset,
         Self::Nfqws2Config,
         Self::LuaDir,
@@ -56,6 +58,7 @@ impl SettingRow
         Self::ControlSocket,
         Self::HintsMode,
         Self::ResetHints,
+        Self::AutohostlistDebug,
     ];
 }
 
@@ -117,7 +120,7 @@ pub(crate) const KEYBIND_ENTRIES: &[KeybindEntrySpec] = kb_specs!(
     config: [edit, push, save, reload],
     speed: [start, cancel, clear],
     status: [refresh, export_debug, next_dns, apply_dns, install, uninstall],
-    hostlist: [filter, clear_filter, add_auto, add_blacklist, delete, move_entry, reload],
+    hostlist: [filter, clear_filter, add_auto, add_blacklist, delete, move_entry, reload, toggle_debug],
     settings: [save, reload, edit, rebind, reset],
 );
 
@@ -340,72 +343,23 @@ impl AppState
             }
             return;
         }
-        match SettingRow::ALL
-            .get(
-                self.settings
-                    .option_sel,
-            )
-            .copied()
+        let Some(spec) = SETTING_SPECS.get(
+            self.settings
+                .option_sel,
+        )
+        else
         {
-            Some(SettingRow::ThemePreset) =>
-            {
-                self.theme = self
-                    .theme
-                    .next_preset();
-                self.settings
-                    .dirty = true;
-                let save_key = self
-                    .keybinds
-                    .settings
-                    .save
-                    .primary_label();
-                self.status_banner =
-                    format!("Selected theme '{}' (press '{save_key}' to save).", self.theme.name);
-            }
-            Some(SettingRow::NoNft) =>
-            {
-                self.finder
-                    .no_nft = !self
-                    .finder
-                    .no_nft;
-                self.settings
-                    .dirty = true;
-            }
-            Some(SettingRow::Nfqws2Config) =>
-            {
-                let v = self
-                    .finder
-                    .output_path
-                    .clone();
-                self.settings
-                    .begin_option_edit(v);
-            }
-            Some(SettingRow::LuaDir) =>
-            {
-                let v = self
-                    .finder
-                    .lua_dir_input
-                    .clone();
-                self.settings
-                    .begin_option_edit(v);
-            }
-            Some(SettingRow::ControlSocket) =>
-            {
-                let v = self
-                    .run
-                    .control_socket_override
-                    .as_ref()
-                    .map_or_else(String::new, |p| {
-                        p.display()
-                            .to_string()
-                    });
-                self.settings
-                    .begin_option_edit(v);
-            }
-            Some(SettingRow::HintsMode) => self.cycle_hints_mode_setting(),
-            Some(SettingRow::ResetHints) => self.reset_dismissed_hints_setting(),
-            None =>
-            {}
+            return;
+        };
+        if spec.kind == SettingKind::Path
+        {
+            let seed = (spec.edit_seed)(self);
+            self.settings
+                .begin_option_edit(seed);
+        }
+        else
+        {
+            (spec.apply)(self, String::new());
         }
     }
 
@@ -422,54 +376,12 @@ impl AppState
         self.settings
             .edit_buf
             .clear();
-        match SettingRow::ALL
-            .get(
-                self.settings
-                    .option_sel,
-            )
-            .copied()
+        if let Some(spec) = SETTING_SPECS.get(
+            self.settings
+                .option_sel,
+        )
         {
-            Some(SettingRow::Nfqws2Config) =>
-            {
-                self.finder
-                    .output_path = if val.is_empty()
-                {
-                    default_output_config_path()
-                        .display()
-                        .to_string()
-                }
-                else
-                {
-                    val
-                };
-                let expanded = expand_tilde(
-                    &self
-                        .finder
-                        .output_path,
-                );
-                if let Ok(text) = std::fs::read_to_string(&expanded)
-                {
-                    self.set_active_toml(text);
-                }
-                self.settings
-                    .dirty = true;
-            }
-            Some(SettingRow::LuaDir) =>
-            {
-                self.finder
-                    .lua_dir_input = val;
-                self.settings
-                    .dirty = true;
-            }
-            Some(SettingRow::ControlSocket) =>
-            {
-                self.run
-                    .control_socket_override = (!val.is_empty()).then(|| expand_tilde(&val));
-                self.settings
-                    .dirty = true;
-            }
-            _ =>
-            {}
+            (spec.apply)(self, val);
         }
     }
 }

@@ -23,7 +23,10 @@ use zapret_rs::tui::app_config_save::{
 /// Contextual hint catalog, runtime visibility state, keybind lookup, renderer, and mouse helpers.
 use zapret_rs::tui::{
     AppAction, AppState, DEFAULT_HINTS_TOML, HintCatalog, HintId, HintState, HintsMode, HintsPrefs, Keybinds,
-    Theme, active_hint_id, draw_app, mouse::handle_mouse_event, resolve_key_placeholders,
+    Theme, active_hint_id, draw_app,
+    hints_context::{FINDER_FIELD_HINTS, SETTING_ROW_HINTS, STATUS_CHECK_HINTS},
+    mouse::handle_mouse_event,
+    resolve_key_placeholders,
 };
 
 /// Generates a unique temporary directory under `$TMPDIR` for test isolation.
@@ -199,7 +202,7 @@ fn hints_prefs_parse_strictly_and_save_surgically()
         None,
         false,
         None,
-        PersistentPrefs { finder: None, hints: Some(&hints) },
+        PersistentPrefs { finder: None, hints: Some(&hints), autohostlist_debug: None },
         None,
         None,
         &Keybinds::default(),
@@ -215,7 +218,7 @@ fn hints_prefs_parse_strictly_and_save_surgically()
         "",
         true,
         None,
-        PersistentPrefs { finder: None, hints: Some(&hints) },
+        PersistentPrefs { finder: None, hints: Some(&hints), autohostlist_debug: None },
         Theme::neon(),
         &Keybinds::default(),
     )
@@ -590,14 +593,18 @@ fn help_modal_displays_hint_toggle_and_dismiss_keybinds()
     assert!(screen.contains("[D] Dismiss Active Hint"));
 }
 
-/// Ensures `HintId::ALL` contiguous ranges used by `hints_context` stay aligned with tab slices.
+/// Ensures explicit `hints_context` hint slices align 1:1 with Tab 1, Tab 5, and Tab 7 fields.
 #[test]
 fn hint_id_slice_ranges_remain_aligned()
 {
-    assert_eq!(HintId::ALL[0], HintId::FinderDomains);
-    assert_eq!(HintId::ALL[11], HintId::FinderDomainScope);
-    assert_eq!(HintId::ALL[19], HintId::StatusPrivileges);
-    assert_eq!(HintId::ALL[28], HintId::StatusSpeedTest);
-    assert_eq!(HintId::ALL[31], HintId::SettingsTheme);
-    assert_eq!(HintId::ALL[37], HintId::SettingsResetHints);
+    assert_eq!(FINDER_FIELD_HINTS.len(), zapret_rs::tui::FinderField::ALL.len());
+    assert_eq!(FINDER_FIELD_HINTS[0], HintId::FinderDomains);
+    assert_eq!(FINDER_FIELD_HINTS[11], HintId::FinderDomainScope);
+    assert_eq!(FINDER_FIELD_HINTS[12], HintId::FinderCircular);
+    assert_eq!(FINDER_FIELD_HINTS[13], HintId::FinderNetworkScope);
+    assert_eq!(STATUS_CHECK_HINTS[0], ("Privileges", HintId::StatusPrivileges));
+    assert_eq!(STATUS_CHECK_HINTS[9], ("Speed Test", HintId::StatusSpeedTest));
+    assert_eq!(STATUS_CHECK_HINTS[10], ("Active Network", HintId::StatusNetwork));
+    assert_eq!(SETTING_ROW_HINTS[0], HintId::SettingsTheme);
+    assert_eq!(SETTING_ROW_HINTS[6], HintId::SettingsResetHints);
 }
