@@ -43,8 +43,8 @@ pub use process::{
 pub use signals::{
     install_signal_handlers, quit_flag, reload_flag, reset_signal_flags, take_reload_requested,
 };
-/// Re-exported trusted binary resolution and path validation helpers.
-pub use trusted_bin::{resolve_trusted_system_bin, validate_trusted_bin_path};
+/// Re-exported trusted binary resolution, sudo command construction, and path validation helpers.
+pub use trusted_bin::{build_trusted_sudo_command, resolve_trusted_system_bin, validate_trusted_bin_path};
 /// Re-exported Windows quoting and UAC elevation helpers.
 pub use win_elevate::{format_windows_params, quote_windows_arg, spawn_elevated_windows, to_utf16_nul};
 /// Re-exported `--writable` directory defaults and preparation helpers.

@@ -137,11 +137,8 @@ fn run_privileged_bin(tool_name: &str, args: &[&OsStr]) -> Result<(), String>
     }
     else
     {
-        let sudo_bin =
-            resolve_trusted_system_bin("sudo").map_err(|err| format!("cannot locate trusted sudo: {err}"))?;
-        Command::new(&sudo_bin)
-            .arg("--")
-            .arg(&tool_bin)
+        crate::runtime::build_trusted_sudo_command(&tool_bin, false)
+            .map_err(|err| format!("cannot locate trusted sudo: {err}"))?
             .args(args)
             .status()
     }

@@ -219,3 +219,18 @@ fn check_safe_owner_and_mode(
     }
     Ok(())
 }
+
+/// Builds a `std::process::Command` invoking `tool_bin` via trusted `sudo --` (optionally `-n`).
+pub fn build_trusted_sudo_command(tool_bin: &Path, non_interactive: bool)
+-> io::Result<std::process::Command>
+{
+    let sudo_bin = resolve_trusted_system_bin("sudo")?;
+    let mut cmd = std::process::Command::new(sudo_bin);
+    if non_interactive
+    {
+        cmd.arg("-n");
+    }
+    cmd.arg("--")
+        .arg(tool_bin);
+    Ok(cmd)
+}

@@ -155,22 +155,51 @@ pub struct DnsStatus
     pub encryption: Option<String>,
 }
 
-/// Parses the default-route interface name from Linux `/proc/net/route` table text.
+/// Parses the lowest-metric active default-route interface name from Linux `/proc/net/route`.
 pub fn parse_linux_default_iface(route_table: &str) -> Option<String>
 {
-    for line in route_table
-        .lines()
-        .skip(1)
+    #[cfg(target_os = "linux")]
     {
-        let mut cols = line.split_whitespace();
-        let iface = cols.next()?;
-        let dest = cols.next()?;
-        if dest == "00000000"
-        {
-            return Some(iface.to_owned());
-        }
+        crate::rawsend::wlan_linux::parse_proc_net_route(route_table)
+            .into_iter()
+            .next()
+            .map(|(iface, _, _)| iface)
     }
-    None
+    #[cfg(not(target_os = "linux"))]
+    {
+        let mut best: Option<(u32, String)> = None;
+        for line in route_table
+            .lines()
+            .skip(1)
+        {
+            let cols: Vec<&str> = line
+                .split_whitespace()
+                .collect();
+            if cols.len() < 8 || cols[1] != "00000000" || cols[7] != "00000000"
+            {
+                continue;
+            }
+            let Ok(flags) = u32::from_str_radix(cols[3], 16)
+            else
+            {
+                continue;
+            };
+            if (flags & 0x1) == 0
+            {
+                continue;
+            }
+            let metric = cols[6]
+                .parse::<u32>()
+                .unwrap_or(u32::MAX);
+            if best
+                .as_ref()
+                .is_none_or(|(m, _)| metric < *m)
+            {
+                best = Some((metric, cols[0].to_owned()));
+            }
+        }
+        best.map(|(_, iface)| iface)
+    }
 }
 
 /// Parses `nameserver <ip>` entries from `/etc/resolv.conf` text.

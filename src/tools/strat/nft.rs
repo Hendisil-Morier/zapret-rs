@@ -7,8 +7,11 @@ use std::path::{Path, PathBuf};
 /// Subprocess spawning for `nft` rule installation and cleanup.
 use std::process::{Command, Stdio};
 
+/// Trusted `sudo` binary resolution on Unix hosts preventing `PATH` hijacking.
+#[cfg(not(windows))]
+use crate::runtime::resolve_trusted_system_bin;
 /// Trusted system binary resolution preventing `PATH` hijacking under `CAP_NET_ADMIN` or root.
-use crate::runtime::{resolve_trusted_system_bin, validate_trusted_bin_path};
+use crate::runtime::validate_trusted_bin_path;
 /// OS-agnostic firewall backend traits implemented by [`NftFirewallBackend`] and [`NftQueueGuard`].
 use crate::tools::strat::firewall::{FirewallBackend, FirewallHandle};
 /// Pure `nftables` table rendering helper and dedicated table name constant.
@@ -74,22 +77,8 @@ fn build_nft_command(nft_bin: &Path, mode: SudoMode) -> io::Result<Command>
     match mode
     {
         SudoMode::None => Ok(Command::new(trusted_nft)),
-        SudoMode::NonInteractive =>
-        {
-            let sudo_bin = resolve_trusted_system_bin("sudo")?;
-            let mut cmd = Command::new(sudo_bin);
-            cmd.args(["-n", "--"])
-                .arg(trusted_nft);
-            Ok(cmd)
-        }
-        SudoMode::Interactive =>
-        {
-            let sudo_bin = resolve_trusted_system_bin("sudo")?;
-            let mut cmd = Command::new(sudo_bin);
-            cmd.arg("--")
-                .arg(trusted_nft);
-            Ok(cmd)
-        }
+        SudoMode::NonInteractive => crate::runtime::build_trusted_sudo_command(&trusted_nft, true),
+        SudoMode::Interactive => crate::runtime::build_trusted_sudo_command(&trusted_nft, false),
     }
 }
 
