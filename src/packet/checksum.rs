@@ -1,11 +1,11 @@
 //! RFC 1071 / RFC 768 Internet checksum calculation and header fixup routines for IPv4, IPv6, TCP, UDP, and ICMP.
 
-/// Packet result alias and typed error variants.
-use crate::packet::byte_reader::PEResult;
 /// IPv4/IPv6 header sizes and protocol numbers.
 use crate::packet::constants::{IP_BASE_LEN, IPPROTO_ICMPV6, IPPROTO_TCP, IPPROTO_UDP};
+/// Packet result alias and typed error variants.
+use crate::packet::dissecter::PEResult;
 /// Error variant returned when an invalid header is passed for checksum calculation.
-use crate::packet::error::PacketError;
+use crate::packet::types::PacketError;
 /// Layer-3 and layer-4 header structure validators.
 use crate::packet::validate::{check_icmp_header, check_ipv6_header, check_tcp_header, check_udp_header};
 

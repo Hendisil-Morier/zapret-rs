@@ -9,10 +9,10 @@ use zapret_rs::packet::constants::{
     IPPROTO_NONE, IPPROTO_ROUTING, IPPROTO_TCP, IPPROTO_UDP, IPV6_DEFAULT_FLOW, TCP_KIND_NOOP, TCP_KIND_TS,
     TH_ACK, TH_PUSH,
 };
-/// Packet error variants for negative reconstruction and destination checks.
-use zapret_rs::packet::error::PacketError;
 /// Packet reconstruction options and packet/header constructors.
 use zapret_rs::packet::reconstruct::{ReconstructOptions, reconstruct_packet};
+/// Packet error variants for negative reconstruction and destination checks.
+use zapret_rs::packet::types::PacketError;
 /// Parsed L3/L4 packet and header types.
 use zapret_rs::packet::types::{
     DissectedPacket, IcmpHeader, Ipv4Header, Ipv6ExtHeader, Ipv6Header, TcpHeader, TcpOption, UdpHeader,

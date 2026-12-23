@@ -3,12 +3,12 @@
 /// Destination IP address representation returned by [`extract_dst`].
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-/// Shared packet result alias.
-use crate::packet::byte_reader::PEResult;
 /// Header minimum sizes for IPv4, IPv6, TCP, UDP, and ICMP.
 use crate::packet::constants::{ICMP_BASE_LEN, IP_BASE_LEN, IP6_BASE_LEN, TCP_BASE_LEN, UDP_BASE_LEN};
+/// Shared packet result alias.
+use crate::packet::dissecter::PEResult;
 /// Typed error returned when destination extraction receives malformed headers.
-use crate::packet::error::PacketError;
+use crate::packet::types::PacketError;
 
 /// Extracts the high 4 bits of a packed header byte (e.g., IP version or TCP data offset).
 pub(crate) fn upper_4bits(input: u8) -> u8

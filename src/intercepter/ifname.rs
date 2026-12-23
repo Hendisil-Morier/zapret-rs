@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
 /// Typed error enum for socket creation failures.
-use crate::intercepter::error::IntercepterError;
+use crate::intercepter::types::IntercepterError;
 /// Monotonic boottime seconds clock used to bound cached `ifindex -> name` lifetime.
 use crate::timer::boottime_secs;
 

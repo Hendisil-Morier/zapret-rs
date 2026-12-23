@@ -14,10 +14,10 @@ use std::time::Duration;
 /// Netfilter queue handle, packet message container, and verdict enum.
 use nfq::{Message, Queue, Verdict};
 
-/// Typed error variants for NFQUEUE setup and polling.
-use crate::intercepter::error::IntercepterError;
 /// Persistent `SIOCGIFNAME` resolver for incoming and outgoing interface names.
 use crate::intercepter::ifname::IfNameResolver;
+/// Typed error variants for NFQUEUE setup and polling.
+use crate::intercepter::types::IntercepterError;
 /// NFQUEUE configuration, borrowed packet metadata, [`PacketIntercepter`] trait, and verdict decisions.
 use crate::intercepter::types::{Decision, PacketIntercepter, QueueConfig, QueuedPacket};
 

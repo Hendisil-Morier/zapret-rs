@@ -9,10 +9,10 @@ use std::net::IpAddr;
 use crate::intercepter::windivert_ffi::{
     WINDIVERT_FLAG_SEND_ONLY, WINDIVERT_LAYER_NETWORK, WinDivertAddress, WinDivertApi, WinDivertHandle,
 };
-/// Typed raw-send error variants.
-use crate::rawsend::error::RawSendError;
 /// OS-agnostic [`PacketSender`] trait.
 use crate::rawsend::types::PacketSender;
+/// Typed raw-send error variants.
+use crate::rawsend::types::RawSendError;
 
 /// Windows raw L3 packet injector backed by a lazy `WinDivertOpen("false", SEND_ONLY)` handle.
 #[derive(Default)]

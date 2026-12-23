@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// Typed interception errors returned when `WinDivert.dll` fails to load or capture.
-use crate::intercepter::error::IntercepterError;
+use crate::intercepter::types::IntercepterError;
 /// OS-agnostic [`PacketIntercepter`] trait and packet/verdict DTOs.
 use crate::intercepter::types::{Decision, PacketIntercepter, QueuedPacket};
 /// Dynamic `WinDivert.dll` FFI handle, overlapped I/O struct, and address metadata.

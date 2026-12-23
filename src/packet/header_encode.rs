@@ -1,7 +1,5 @@
 //! Standalone wire-format header serializers for IPv4, IPv6, TCP, UDP, and ICMP.
 
-/// Packet result alias.
-use crate::packet::byte_reader::PEResult;
 /// IPv4 header checksum fixup helper.
 use crate::packet::checksum::fix_ipv4_checksum;
 /// Protocol numbers, header base sizes, TCP option kinds, and option length limits.
@@ -9,8 +7,10 @@ use crate::packet::constants::{
     ICMP_BASE_LEN, IP_BASE_LEN, IP6_BASE_LEN, IPPROTO_AH, MAX_IP4_OPTIONS_LEN, MAX_TCP_OPTIONS_LEN,
     RECONSTRUCT_MAX_SIZE, TCP_BASE_LEN, TCP_KIND_END, TCP_KIND_NOOP, UDP_BASE_LEN,
 };
+/// Packet result alias.
+use crate::packet::dissecter::PEResult;
 /// Typed packet reconstruction errors.
-use crate::packet::error::PacketError;
+use crate::packet::types::PacketError;
 /// Header container types being serialized to wire bytes.
 use crate::packet::types::{IcmpHeader, Ipv4Header, Ipv6Header, TcpHeader, UdpHeader};
 

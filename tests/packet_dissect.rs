@@ -1,7 +1,7 @@
 /// Packet dissection function under test for IPv4 TCP packets.
 use zapret_rs::packet::dissecter::parse_ipv4_tcp;
 /// Typed packet parsing error variants for negative test assertions.
-use zapret_rs::packet::error::PacketError;
+use zapret_rs::packet::types::PacketError;
 /// Parsed TCP option representation used to verify option decoding.
 use zapret_rs::packet::types::TcpOption;
 

@@ -16,12 +16,12 @@ use crate::lua::packet_decode::{
 use crate::lua::packet_encode::{
     dissect_to_lua, icmp_to_lua, ipv4_to_lua, ipv6_to_lua, tcp_to_lua, udp_to_lua,
 };
-/// Shared packet result type and checksum fixup helpers.
-use crate::packet::byte_reader::PEResult;
 /// Header checksum fixup routines.
 use crate::packet::checksum::{fix_icmp_checksum, fix_ipv4_checksum, fix_tcp_checksum, fix_udp_checksum};
 /// Default trailing protocol constant for standalone `reconstruct_ip6hdr`.
 use crate::packet::constants::IPPROTO_NONE;
+/// Shared packet result type and checksum fixup helpers.
+use crate::packet::dissecter::PEResult;
 /// Dissectors, standalone header parsers, and header bounds validators.
 use crate::packet::{
     check_icmp_header, check_ipv4_header, check_ipv6_header, check_tcp_header, check_udp_header,

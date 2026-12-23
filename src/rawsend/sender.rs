@@ -11,10 +11,10 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 
 /// Raw socket send buffer size constant (`RAW_SNDBUF`).
 use crate::packet::constants::RAW_SNDBUF;
-/// Typed errors returned during raw socket setup or packet injection.
-use crate::rawsend::error::RawSendError;
 /// OS-agnostic raw L3 packet injection trait.
 use crate::rawsend::types::PacketSender;
+/// Typed errors returned during raw socket setup or packet injection.
+use crate::rawsend::types::RawSendError;
 
 /// Linux `IP_NODEFRAG` socket option number (may be missing on older headers).
 const IP_NODEFRAG: c_int = 22;

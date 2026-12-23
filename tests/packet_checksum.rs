@@ -7,7 +7,7 @@ use zapret_rs::packet::checksum::{
     udp_ipv4_checksum, udp_ipv6_checksum,
 };
 /// Packet error type for negative checksum validation assertions.
-use zapret_rs::packet::error::PacketError;
+use zapret_rs::packet::types::PacketError;
 
 /// Verifies the classic RFC 1071 IPv4 header checksum vector (`0xb861`) and round-trip zero check.
 #[test]

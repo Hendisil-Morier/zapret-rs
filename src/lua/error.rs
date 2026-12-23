@@ -1,9 +1,9 @@
 //! Error types returned during LuaJIT initialization, hardening, binding registration, and script execution.
 
 /// Typed packet dissection and reconstruction errors.
-use crate::packet::error::PacketError;
+use crate::packet::types::PacketError;
 /// Typed raw socket injection errors.
-use crate::rawsend::error::RawSendError;
+use crate::rawsend::types::RawSendError;
 
 /// Unified error enum surfaced by the `zapret-rs` LuaJIT runtime.
 #[derive(Debug, thiserror::Error)]

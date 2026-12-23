@@ -1,10 +1,24 @@
-//! OS-agnostic raw L3 packet injection contract.
+//! OS-agnostic raw L3 packet injection contract and error definitions.
 
 /// Standard IP address enum for IPv4/IPv6 dispatch.
 use std::net::IpAddr;
 
-/// Typed errors returned during raw socket setup or packet injection.
-use crate::rawsend::error::RawSendError;
+/// Typed error enum for raw socket setup and transmission failures.
+#[derive(Debug, thiserror::Error)]
+pub enum RawSendError
+{
+    /// Underlying OS socket, `setsockopt`, or `sendto` system call failed.
+    #[error("Raw socket I/O failed: {0}")]
+    SocketIo(#[from] std::io::Error),
+
+    /// Outgoing interface name contained an interior NUL byte and could not be passed to `SO_BINDTODEVICE`.
+    #[error("Invalid outgoing interface name: {0}")]
+    InvalidInterfaceName(String),
+
+    /// Destination address family was neither IPv4 nor IPv6.
+    #[error("Unsupported destination address family")]
+    UnsupportedAddressFamily,
+}
 
 /// Trait abstracting raw L3 packet injection so Lua bindings and desync logic can be tested without `CAP_NET_RAW`.
 pub trait PacketSender

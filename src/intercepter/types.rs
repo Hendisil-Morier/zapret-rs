@@ -1,14 +1,26 @@
-//! Configuration constants, queued packet metadata, and verdict decisions for packet interception.
+//! Configuration constants, error types, queued packet metadata, and verdict decisions for packet interception.
 
 /// Atomic shutdown flag shared with the packet interception loop.
 use std::sync::atomic::AtomicBool;
 /// Poll timeout duration returned by the caller's timer scheduler.
 use std::time::Duration;
 
-/// Typed interception error returned by [`PacketIntercepter`] implementations.
-use crate::intercepter::error::IntercepterError;
 /// Default Linux NFQUEUE number and loop-prevention firewall mark shared across config and Lua.
 pub use crate::packet::constants::{DEFAULT_DESYNC_FWMARK, DEFAULT_QUEUE_NUM};
+
+/// I/O and driver error wrapper for [`crate::intercepter`] operations.
+#[derive(Debug, thiserror::Error)]
+pub enum IntercepterError
+{
+    /// Underlying OS packet-interception I/O failure (NFQUEUE on Linux, WinDivert on Windows).
+    #[cfg_attr(target_os = "linux", error("Linux NFQUEUE operation failed: {0}"))]
+    #[cfg_attr(windows, error("WinDivert packet interception failed: {0}"))]
+    #[cfg_attr(not(any(target_os = "linux", windows)), error("Packet interception operation failed: {0}"))]
+    Io(#[from] std::io::Error),
+    /// Netlink socket closed or entered an error state during `poll`.
+    #[error("NFQUEUE netlink socket closed or errored (revents=0x{0:x})")]
+    PollError(i16),
+}
 
 /// Default Linux NFQUEUE kernel packet backlog (`Q_MAXLEN` in `params.h`).
 pub const DEFAULT_QUEUE_MAXLEN: u32 = 4096;
