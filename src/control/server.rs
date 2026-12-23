@@ -23,15 +23,15 @@ use crate::control::client_session::serve_client;
 use crate::control::codec::write_message;
 /// Telemetry hub driving subscriber fanout and status snapshots.
 use crate::control::hub::TelemetryHub;
-/// Peer UID authorization predicate type.
-use crate::control::peer::{PeerUidCheck, same_uid};
-/// Unix peer UID extraction via `SO_PEERCRED` / `getpeereid`.
-#[cfg(unix)]
-use crate::control::peer::{current_euid, peer_credentials};
 /// Control wire protocol response types for broadcast and rejection replies.
 use crate::control::protocol::{ControlErrorCode, CountersSnapshot, Response};
 /// Safe `0600` socket binding and stale-socket replacement.
 use crate::control::socket::{BoundSocket, ControlServerError, bind_control_socket};
+/// Peer UID authorization predicate type.
+use crate::control::socket_dir::{PeerUidCheck, same_uid};
+/// Unix peer UID extraction via `SO_PEERCRED` / `getpeereid`.
+#[cfg(unix)]
+use crate::control::socket_dir::{current_euid, peer_credentials};
 /// Cross-platform control IPC stream wrapper.
 use crate::control::transport::ControlStream;
 /// Loopback TCP session token verifier on non-Unix targets.

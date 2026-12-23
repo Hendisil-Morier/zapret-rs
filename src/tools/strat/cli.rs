@@ -42,6 +42,8 @@ use crate::tools::strat::interactive::{
 };
 /// Default domain scoping enum shared by `render_scan_toml`.
 use crate::tools::strat::merge::DomainScope;
+/// Shared scan-result to `nfqws2.toml` renderer with `circular` fallback.
+use crate::tools::strat::merge::render_scan_toml;
 /// Live network scope selection and per-network TOML filter injection (`--network-scope`).
 use crate::tools::strat::net_scope::{ActiveNetworkTarget, NetworkScope};
 /// Temporary `nftables` queue guard backend and ruleset printer on Linux.
@@ -51,8 +53,6 @@ use crate::tools::strat::nft::{NftFirewallBackend, build_nft_cleanup_cmd};
 use crate::tools::strat::probe::CurlProbeBackend;
 /// In-process NFQUEUE worker thread and scan orchestrator.
 use crate::tools::strat::runner::{ProgressEvent, ScanConfig, build_scan_base_config, run_scan};
-/// Shared scan-result to `nfqws2.toml` renderer with `circular` fallback.
-use crate::tools::strat::scan_render::render_scan_toml;
 /// Minimal profile cover and symlink-safe `nfqws2.toml` serializer.
 use crate::tools::strat::toml::{
     CoveredProfile, TomlRenderOptions, render_nfqws2_toml, write_config_nofollow,

@@ -485,3 +485,39 @@ pub fn merge_nfqws2_toml(existing_toml: &str, new_toml: &str) -> Result<String, 
         .map_err(|err| format!("merged config failed validation: {err}"))?;
     Ok(rendered)
 }
+
+/// Renders `report` into `nfqws2.toml`, optionally bundling backup strategies into `circular` chains
+/// and tagging every profile with the `filter_ssid` / `filter_iface` / `filter_gateway` of `net_target`.
+///
+/// Returns an empty string when the scan produced no covering profiles. When `circular` is requested but
+/// no domain has a backup strategy, the plain minimal cover is rendered instead.
+pub fn render_scan_toml(
+    report: &crate::tools::strat::runner::ScanReport,
+    opts: &TomlRenderOptions,
+    circular: bool,
+    domain_scope: DomainScope,
+    net_target: Option<&ActiveNetworkTarget>,
+) -> String
+{
+    if report
+        .cover
+        .is_empty()
+    {
+        return String::new();
+    }
+    let circular_cover;
+    let selected = if circular
+    {
+        let strategies = crate::tools::strat::runner::domain_strategies_from_targets(&report.targets);
+        circular_cover = crate::tools::strat::circular_cover::select_circular_cover(
+            &strategies,
+            crate::tools::strat::circular_cover::DEFAULT_CIRCULAR_MAX_STRATEGIES,
+        );
+        if circular_cover.is_empty() { &report.cover } else { &circular_cover }
+    }
+    else
+    {
+        &report.cover
+    };
+    render_nfqws2_toml_with_options(selected, opts, domain_scope, net_target)
+}

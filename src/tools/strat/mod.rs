@@ -36,8 +36,6 @@ pub mod probe;
 pub mod probe_classify;
 /// In-process NFQUEUE desync worker thread and multi-domain strategy scan orchestrator.
 pub mod runner;
-/// Shared scan-report to `nfqws2.toml` renderer with `circular` failover and network scoping.
-pub mod scan_render;
 /// Strategy ranking, minimal cross-domain set cover, and `nfqws2.toml` serialization.
 pub mod toml;
 /// Windows WinDivert filter-expression [`FirewallBackend`] implementation.
@@ -78,6 +76,8 @@ pub use interactive::{
     InteractiveDefaults, InteractiveSelections, default_output_config_path, expand_tilde, normalize_domain,
     prompt_interactive_wizard,
 };
+/// Public API re-exports for the shared TUI/Web scan-report TOML renderer.
+pub use merge::render_scan_toml;
 /// Public API re-exports for non-destructive `nfqws2.toml` merging and domain extraction.
 pub use merge::{
     DEFAULT_AUTOHOSTLIST_FILE, DomainScope, extract_hostlist_domains, merge_nfqws2_toml,
@@ -99,8 +99,6 @@ pub use runner::{
     ProgressEvent, ScanConfig, ScanReport, TargetScanResult, build_scan_base_config,
     domain_strategies_from_targets, prioritize_sticky, run_scan,
 };
-/// Public API re-exports for the shared TUI/Web scan-report TOML renderer.
-pub use scan_render::render_scan_toml;
 /// Public API re-exports for `strat_finder` ranking, set cover, and TOML rendering.
 pub use toml::{
     CoveredProfile, DomainStrategies, StrategyMatch, TomlRenderOptions, rank_matches, render_nfqws2_toml,

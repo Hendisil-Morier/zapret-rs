@@ -6,8 +6,6 @@ pub mod client_session;
 pub mod codec;
 /// Lock-free telemetry hub and non-blocking command bridge for subscribed IPC clients.
 pub mod hub;
-/// `SO_PEERCRED` peer identity extraction and UID authorization predicates.
-pub mod peer;
 /// Request, response, status snapshot, and version handshake wire messages.
 pub mod protocol;
 /// Multi-client Unix domain control socket server with safe binding and slow-client isolation.
@@ -26,8 +24,6 @@ pub use codec::{
 };
 /// Re-exported daemon status metadata, command requests, and telemetry hub.
 pub use hub::{ControlCommand, DaemonStatusMeta, TelemetryHub};
-/// Re-exported peer credential helpers and default same-UID authorization check.
-pub use peer::{PeerCredentials, PeerUidCheck, current_euid, peer_credentials, same_uid};
 /// Re-exported control wire protocol constants, messages, and version validator.
 pub use protocol::{
     CONTROL_PROTOCOL_VERSION, ControlErrorCode, CountersSnapshot, DEFAULT_PASS_SAMPLE_RATE, DaemonStatus,
@@ -43,5 +39,7 @@ pub use socket::{
 };
 /// Re-exported symlink-safe socket parent directory preparer.
 pub use socket_dir::prepare_control_socket_dir;
+/// Re-exported peer credential helpers and default same-UID authorization check.
+pub use socket_dir::{PeerCredentials, PeerUidCheck, current_euid, peer_credentials, same_uid};
 /// Re-exported cross-platform IPC stream and live-endpoint prober.
 pub use transport::{ControlStream, is_live_control_socket};

@@ -7,11 +7,161 @@ use std::collections::BTreeMap;
 /// Reference counting for passing shared timer pool handles into Lua closures.
 use std::rc::Rc;
 
+/// Portable monotonic epoch fallback used on non-Linux targets.
+#[cfg(not(target_os = "linux"))]
+use std::sync::OnceLock;
+/// Atomic boolean flag for cooperative shutdown signaling across `--intercept=0` loops.
+use std::sync::atomic::{AtomicBool, Ordering};
+/// Time duration and sleep primitives for waiting between timer deadlines.
+use std::time::Duration;
+/// Monotonic instant fallback used on non-Linux targets.
+#[cfg(not(target_os = "linux"))]
+use std::time::Instant;
+
 /// Embedded Lua types for executing callbacks and retrieving registry keys.
 use mlua::{Function, Lua, RegistryKey, Value};
 
-/// Monotonic boottime clock reader for deadline calculation.
-use crate::timer::clock::boottime_ms;
+/// Maximum duration in milliseconds to sleep in a single slice before re-checking `stop`.
+const MAX_SLEEP_SLICE_MS: u64 = 50;
+
+/// Nanosecond-precision monotonic timestamp matching Linux `struct timespec`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MonotonicTime
+{
+    /// Whole seconds since monotonic clock epoch.
+    pub sec: i64,
+    /// Nanoseconds within the current second (`0..1_000_000_000`).
+    pub nsec: i64,
+}
+
+impl MonotonicTime
+{
+    /// Converts this monotonic timestamp into floating-point seconds (`tv_sec + tv_nsec / 1e9`).
+    pub fn as_secs_f64(self) -> f64
+    {
+        (self.sec as f64) + (self.nsec as f64) / 1_000_000_000.0
+    }
+
+    /// Computes elapsed seconds from `start` to `self` in floating-point seconds.
+    pub fn elapsed_secs_f64(self, start: MonotonicTime) -> f64
+    {
+        ((self.sec - start.sec) as f64) + ((self.nsec - start.nsec) as f64) / 1_000_000_000.0
+    }
+
+    /// Converts this monotonic timestamp into whole milliseconds since the clock epoch.
+    pub fn as_millis(self) -> u64
+    {
+        let secs = u64::try_from(self.sec).unwrap_or(0);
+        let nsecs = u64::try_from(self.nsec).unwrap_or(0);
+        secs.saturating_mul(1_000)
+            .saturating_add(nsecs / 1_000_000)
+    }
+}
+
+/// Reads the system monotonic boottime `timespec`, falling back to `CLOCK_MONOTONIC` if needed.
+#[cfg(target_os = "linux")]
+pub fn boottime_now() -> MonotonicTime
+{
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: `ts` is a valid stack-allocated libc::timespec struct.
+    if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &raw mut ts) } == 0
+    {
+        return MonotonicTime { sec: ts.tv_sec, nsec: ts.tv_nsec };
+    }
+    // SAFETY: `ts` is a valid stack-allocated libc::timespec struct.
+    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut ts) } == 0
+    {
+        MonotonicTime { sec: ts.tv_sec, nsec: ts.tv_nsec }
+    }
+    else
+    {
+        MonotonicTime::default()
+    }
+}
+
+/// Reads elapsed monotonic time since first call using `std::time::Instant` on non-Linux targets.
+#[cfg(not(target_os = "linux"))]
+pub fn boottime_now() -> MonotonicTime
+{
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    let elapsed = EPOCH
+        .get_or_init(Instant::now)
+        .elapsed();
+    MonotonicTime {
+        sec: i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX),
+        nsec: i64::from(elapsed.subsec_nanos()),
+    }
+}
+
+/// Reads the current monotonic boottime in whole seconds (`boottime()` in `zapret2/nfq2/helpers.c`).
+pub fn boottime_secs() -> i64
+{
+    boottime_now().sec
+}
+
+/// Reads the system monotonic boottime clock in milliseconds (`boottime_ms()` in `zapret2`).
+pub fn boottime_ms() -> u64
+{
+    boottime_now().as_millis()
+}
+
+/// Converts a deadline in boottime milliseconds into an optional wait duration from `now_ms`.
+pub fn duration_until(deadline_ms: Option<u64>, now_ms: u64) -> Option<Duration>
+{
+    let deadline = deadline_ms?;
+    if deadline <= now_ms
+    {
+        Some(Duration::ZERO)
+    }
+    else
+    {
+        Some(Duration::from_millis(deadline.saturating_sub(now_ms)))
+    }
+}
+
+/// Callback-driven non-intercepting timer loop allowing callers to re-borrow their engine between ticks.
+pub fn run_no_intercept_callbacks(
+    stop: &AtomicBool,
+    mut on_tick: impl FnMut(),
+    mut is_empty: impl FnMut() -> bool,
+    mut next_deadline: impl FnMut() -> Option<u64>,
+    mut step_expired: impl FnMut() -> Option<u64>,
+)
+{
+    on_tick();
+    if is_empty()
+    {
+        return;
+    }
+
+    let mut deadline_ms = next_deadline();
+
+    while !stop.load(Ordering::Relaxed) && !is_empty()
+    {
+        on_tick();
+        let now = boottime_ms();
+
+        if let Some(deadline) = deadline_ms
+            && deadline > now
+        {
+            let mut remaining_ms = deadline.saturating_sub(now);
+            while remaining_ms > 0 && !stop.load(Ordering::Relaxed)
+            {
+                let slice = remaining_ms.min(MAX_SLEEP_SLICE_MS);
+                std::thread::sleep(Duration::from_millis(slice));
+                on_tick();
+                remaining_ms = remaining_ms.saturating_sub(slice);
+            }
+        }
+
+        if stop.load(Ordering::Relaxed)
+        {
+            break;
+        }
+
+        deadline_ms = step_expired();
+    }
+}
 
 /// Minimum timer period allowed by `zapret2` in milliseconds.
 pub const MIN_TIMER_PERIOD_MS: u64 = 10;
