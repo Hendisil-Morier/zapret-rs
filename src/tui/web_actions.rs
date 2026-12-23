@@ -11,7 +11,6 @@ use crate::control::Request;
 use crate::tools::{
     DEFAULT_WEB_BIND, WebAuth, WebConfig, WebServerHandle, expand_tilde, mutate_exclude_domains_toml,
     mutate_hostlist_file, mutate_profile_domains_toml, parse_clean_domain, start_web_server,
-    write_config_nofollow,
 };
 /// Re-exported clipboard / OSC 52 writer used by Web UI passcode actions and tests.
 pub use crate::tui::clipboard::copy_to_clipboard;
@@ -213,24 +212,8 @@ pub fn stop_web_ui(state: &mut AppState, web_ui: &mut Option<ActiveWebUi>)
     state.push_run_log("[web] stopped HTTP dashboard");
 }
 
-/// Saves `updated_toml` to disk, updates [`AppState`], and returns a daemon reload request.
-pub(crate) fn commit_updated_toml(
-    state: &mut AppState,
-    updated_toml: String,
-    label: &str,
-) -> Result<Request, String>
-{
-    let cfg_path = expand_tilde(
-        &state
-            .finder
-            .output_path,
-    );
-    write_config_nofollow(&cfg_path, &updated_toml)
-        .map_err(|err| format!("failed to write {}: {err}", cfg_path.display()))?;
-    state.set_active_toml(updated_toml.clone());
-    state.status_banner = format!("{label} (saved to {})", cfg_path.display());
-    Ok(Request::ReloadConfig { toml: updated_toml })
-}
+/// Shared TOML commit helper owned by Tab 6 domain operations.
+use crate::tui::hostlist_ops::{commit_updated_toml, resolve_source_toml};
 
 /// Executes [`AppState::prompt_modal`] without a live daemon session (used by offline TUI tests).
 pub fn apply_prompt_offline(state: &mut AppState)
@@ -311,26 +294,6 @@ fn submit_launch_web_ui(
             .shutdown();
     }
     Ok(())
-}
-
-/// Resolves the current active `nfqws2.toml` string from memory or falls back to `cfg_path` on disk.
-pub(crate) fn resolve_source_toml(state: &AppState, cfg_path: &std::path::Path) -> String
-{
-    if !state
-        .config
-        .active_toml
-        .trim()
-        .is_empty()
-    {
-        state
-            .config
-            .active_toml
-            .clone()
-    }
-    else
-    {
-        std::fs::read_to_string(cfg_path).unwrap_or_default()
-    }
 }
 
 /// Applies targeted profile addition (and optional Blacklist removal) for [`PromptKind::AddTargetedDomain`].

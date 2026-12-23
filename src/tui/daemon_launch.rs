@@ -149,19 +149,14 @@ pub(crate) enum SocketAttachResult
     TimedOut,
 }
 
-/// Waits for control IPC readiness after background daemon startup, distinguishing timeout from attach error.
-pub(crate) fn wait_and_attach_socket_typed(
+/// Polls `configured` for control IPC readiness and attaches Tab 2 live telemetry.
+fn wait_and_attach_at(
     state: &mut AppState,
     session_tab2: &mut Option<Tab2Session>,
+    configured: Option<&Path>,
 ) -> SocketAttachResult
 {
-    match wait_for_control_socket(
-        state
-            .run
-            .control_socket_override
-            .as_deref(),
-        DAEMON_START_TIMEOUT,
-    )
+    match wait_for_control_socket(configured, DAEMON_START_TIMEOUT)
     {
         Some(sock) =>
         {
@@ -180,6 +175,19 @@ pub(crate) fn wait_and_attach_socket_typed(
         }
         None => SocketAttachResult::TimedOut,
     }
+}
+
+/// Waits for control IPC readiness after background daemon startup, distinguishing timeout from attach error.
+pub(crate) fn wait_and_attach_socket_typed(
+    state: &mut AppState,
+    session_tab2: &mut Option<Tab2Session>,
+) -> SocketAttachResult
+{
+    let configured = state
+        .run
+        .control_socket_override
+        .clone();
+    wait_and_attach_at(state, session_tab2, configured.as_deref())
 }
 
 /// Waits for control IPC readiness after background daemon startup and attaches Tab 2 live telemetry.
@@ -495,24 +503,11 @@ fn start_standalone_daemon_unix(
         }
     }
 
-    match wait_for_control_socket(Some(sock_path), DAEMON_START_TIMEOUT)
+    match wait_and_attach_at(state, session_tab2, Some(sock_path))
     {
-        Some(sock) =>
-        {
-            if attach_to_socket(state, session_tab2, sock)
-            {
-                DaemonLaunchOutcome::Attached
-            }
-            else
-            {
-                DaemonLaunchOutcome::Failed(
-                    state
-                        .status_banner
-                        .clone(),
-                )
-            }
-        }
-        None => DaemonLaunchOutcome::Failed(format!(
+        SocketAttachResult::Attached => DaemonLaunchOutcome::Attached,
+        SocketAttachResult::AttachFailed(msg) => DaemonLaunchOutcome::Failed(msg),
+        SocketAttachResult::TimedOut => DaemonLaunchOutcome::Failed(format!(
             "nfqws2 started, but control socket {} did not appear",
             sock_path.display()
         )),

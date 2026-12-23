@@ -5,7 +5,7 @@ use crate::control::Request;
 /// Symlink-safe hostlist/TOML editors and default debug log path helper shared across TUI/Web.
 use crate::tools::{
     DomainManagerMode, default_autohostlist_debug_path, expand_tilde, mutate_exclude_domains_toml,
-    mutate_hostlist_file, mutate_profile_domains_toml, mutate_sectioned_hostlist_file,
+    mutate_hostlist_file, mutate_profile_domains_toml, mutate_sectioned_hostlist_file, write_config_nofollow,
 };
 /// Surgical single-scalar persistence for `autohostlist_debug` in centralized `config.toml`.
 use crate::tui::app_config_save::save_autohostlist_debug_only;
@@ -15,8 +15,45 @@ use crate::tui::hostlist_tab::HostlistFocus;
 use crate::tui::state::AppState;
 /// Daemon run status checked to remind users to restart when toggling debug logging mid-run.
 use crate::tui::types::RunStatus;
-/// Shared TOML update/persist helper and active-TOML fallback resolver.
-use crate::tui::web_actions::{commit_updated_toml, resolve_source_toml};
+
+/// Saves `updated_toml` to disk, updates [`AppState`], and returns a daemon reload request.
+pub(crate) fn commit_updated_toml(
+    state: &mut AppState,
+    updated_toml: String,
+    label: &str,
+) -> Result<Request, String>
+{
+    let cfg_path = expand_tilde(
+        &state
+            .finder
+            .output_path,
+    );
+    write_config_nofollow(&cfg_path, &updated_toml)
+        .map_err(|err| format!("failed to write {}: {err}", cfg_path.display()))?;
+    state.set_active_toml(updated_toml.clone());
+    state.status_banner = format!("{label} (saved to {})", cfg_path.display());
+    Ok(Request::ReloadConfig { toml: updated_toml })
+}
+
+/// Returns the active in-memory `nfqws2.toml` text, falling back to reading `cfg_path` from disk.
+pub(crate) fn resolve_source_toml(state: &AppState, cfg_path: &std::path::Path) -> String
+{
+    if !state
+        .config
+        .active_toml
+        .trim()
+        .is_empty()
+    {
+        state
+            .config
+            .active_toml
+            .clone()
+    }
+    else
+    {
+        std::fs::read_to_string(cfg_path).unwrap_or_default()
+    }
+}
 
 /// Status message displayed across Tab 6 when `nfqws2.toml` lacks active `[[profiles]]`.
 pub(crate) const UNCONFIGURED_DOMAINS_MSG: &str =
