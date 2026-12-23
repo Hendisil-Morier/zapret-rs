@@ -491,6 +491,39 @@ fn config_classification_recognizes_settings_keybinds_and_control_socket()
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// Verifies surgical saving ignores quoted triple-quote literals when locating `[theme]` headers.
+#[test]
+fn toml_splice_ignores_quoted_triple_quotes_and_preserves_section_detection()
+{
+    let dir = std::env::temp_dir().join(format!("zapret-rs-splice-ml-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create splice test dir");
+    let cfg_path = dir.join("config.toml");
+    let doc = "lua_dir = \"'''\"\ncontrol_socket = \"\\\"\\\"\\\"\"\n[theme]\npreset = \"neon\"\n";
+    fs::write(&cfg_path, doc).expect("write config.toml");
+    let sock_path = std::path::Path::new("\"\"\"");
+    zapret_rs::tui::app_config_save::save_settings_surgically(
+        &cfg_path,
+        zapret_rs::tui::AppRootOptions {
+            lua_dir: Some("'''"),
+            control_socket: Some(sock_path),
+            ..Default::default()
+        },
+        Theme::dracula(),
+        &Keybinds::default(),
+    )
+    .expect("surgical save must succeed with quoted triple quotes");
+    let text = fs::read_to_string(&cfg_path).expect("read updated config.toml");
+    assert_eq!(
+        text.matches("[theme]")
+            .count(),
+        1,
+        "expected single updated [theme] header, got:\n{text}"
+    );
+    assert!(text.contains("preset = \"dracula\""), "expected updated theme preset, got:\n{text}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// Extension trait helping tests build expected [`KeyList`] assertions concisely.
 trait KeyListExt
 {

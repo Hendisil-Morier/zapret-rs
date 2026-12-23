@@ -15,24 +15,29 @@ pub(crate) fn splice_root_scalars(doc: &str, desired: &[(&str, Option<String>)])
     let first_hdr = first_header_line(&lines).unwrap_or(lines.len());
     let mut out_lines: Vec<String> = Vec::with_capacity(lines.len() + desired.len());
     let mut seen = vec![false; desired.len()];
+    let (mut ml_dq, mut ml_sq) = (false, false);
     for &line in &lines[..first_hdr]
     {
         let mut handled = false;
-        for (idx, (key, val)) in desired
-            .iter()
-            .enumerate()
+        if !ml_dq && !ml_sq
         {
-            if matches_root_assignment(line, key)
+            for (idx, (key, val)) in desired
+                .iter()
+                .enumerate()
             {
-                seen[idx] = true;
-                handled = true;
-                if let Some(rendered_val) = val
+                if matches_root_assignment(line, key)
                 {
-                    out_lines.push(format!("{key} = {rendered_val}"));
+                    seen[idx] = true;
+                    handled = true;
+                    if let Some(rendered_val) = val
+                    {
+                        out_lines.push(format!("{key} = {rendered_val}"));
+                    }
+                    break;
                 }
-                break;
             }
         }
+        advance_multiline_state(line, &mut ml_dq, &mut ml_sq);
         if !handled
         {
             out_lines.push(line.to_owned());
@@ -380,7 +385,51 @@ fn trim_trailing_header_comments(lines: &[&str], start: usize, end: usize) -> us
     cur
 }
 
-/// Extracts `[name]` / `[[name]]` header name when `line` starts a TOML table header.
+/// Finds the closing byte index of a `[name]` or `[[name]]` header outside quoted key segments.
+fn find_header_close(bytes: &[u8], start: usize, double: bool) -> Option<usize>
+{
+    let mut i = start;
+    let (mut in_dq, mut in_sq) = (false, false);
+    while i < bytes.len()
+    {
+        if in_dq
+        {
+            match bytes[i]
+            {
+                b'\\' => i = (i + 2).min(bytes.len()),
+                b'"' =>
+                {
+                    in_dq = false;
+                    i += 1;
+                }
+                _ => i += 1,
+            }
+            continue;
+        }
+        if in_sq
+        {
+            if bytes[i] == b'\''
+            {
+                in_sq = false;
+            }
+            i += 1;
+            continue;
+        }
+        match bytes[i]
+        {
+            b'"' => in_dq = true,
+            b'\'' => in_sq = true,
+            b']' if !double => return Some(i),
+            b']' if bytes[i..].starts_with(b"]]") => return Some(i),
+            _ =>
+            {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Extracts `[name]` / `[[name]]` header name when `line` starts a valid TOML table header.
 fn parse_header_name(line: &str) -> Option<String>
 {
     let trimmed = line.trim_start();
@@ -388,21 +437,36 @@ fn parse_header_name(line: &str) -> Option<String>
     {
         return None;
     }
-    let inner = if let Some(s) = trimmed.strip_prefix("[[")
+    let double = trimmed.starts_with("[[");
+    let open_len = if double { 2 } else { 1 };
+    let close_idx = find_header_close(trimmed.as_bytes(), open_len, double)?;
+    let inner = trimmed[open_len..close_idx].trim();
+    let tail = trimmed[close_idx + open_len..].trim_start();
+    if inner.is_empty() || (!tail.is_empty() && !tail.starts_with('#'))
     {
-        s.split("]]")
-            .next()?
-            .trim()
+        return None;
     }
-    else
+    Some(inner.to_owned())
+}
+
+/// Advances past a single-line basic (`"..."`) or literal (`'...'`) TOML string starting at `idx`.
+fn skip_single_line_string(bytes: &[u8], idx: usize, quote: u8) -> usize
+{
+    let mut i = idx + 1;
+    while i < bytes.len()
     {
-        trimmed
-            .strip_prefix('[')?
-            .split(']')
-            .next()?
-            .trim()
-    };
-    (!inner.is_empty()).then(|| inner.to_owned())
+        if quote == b'"' && bytes[i] == b'\\'
+        {
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        if bytes[i] == quote
+        {
+            return i + 1;
+        }
+        i += 1;
+    }
+    bytes.len()
 }
 
 /// Tracks unescaped multiline TOML string delimiters across lines.
@@ -414,6 +478,11 @@ fn advance_multiline_state(line: &str, ml_dq: &mut bool, ml_sq: &mut bool)
     {
         if *ml_dq
         {
+            if bytes[i] == b'\\'
+            {
+                i = (i + 2).min(bytes.len());
+                continue;
+            }
             if bytes[i..].starts_with(b"\"\"\"")
             {
                 *ml_dq = false;
@@ -447,6 +516,7 @@ fn advance_multiline_state(line: &str, ml_dq: &mut bool, ml_sq: &mut bool)
                 *ml_sq = true;
                 i += 3;
             }
+            b'"' | b'\'' => i = skip_single_line_string(bytes, i, bytes[i]),
             _ => i += 1,
         }
     }
