@@ -19,7 +19,7 @@ use crate::tui::modal::{
 /// Shared centered popup clamping helper.
 use crate::tui::theme::clamped_centered_rect;
 /// Active configurable color palette.
-use crate::tui::theme_config::Theme;
+use crate::tui::theme::config::Theme;
 
 /// Footer action chip strip shown at the bottom of the interactive Install/Uninstall modal.
 pub(crate) fn install_modal_hint(purpose: ModalPurpose, needs_password: bool) -> &'static str

@@ -13,10 +13,10 @@ use ratatui::{
 use crate::tui::finder_specs::{FinderFieldKind, finder_field_spec};
 /// Application state read while rendering Strategy Finder form fields.
 use crate::tui::state::AppState;
+/// Configurable TUI color palette.
+use crate::tui::theme::config::Theme;
 /// Shared panel border helper.
 use crate::tui::theme::panel_block;
-/// Configurable TUI color palette.
-use crate::tui::theme_config::Theme;
 /// Strategy Finder form descriptor and panel focus state.
 use crate::tui::types::{FinderField, FinderFocus};
 

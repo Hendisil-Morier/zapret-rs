@@ -26,7 +26,7 @@ fn build_status_row<'a>(
     selected: bool,
     hscroll: usize,
     summary_width: usize,
-    t: &crate::tui::theme_config::Theme,
+    t: &crate::tui::theme::config::Theme,
 ) -> Row<'a>
 {
     let (badge, badge_col) = match item.health

@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use ratatui::style::Color;
 
 /// Built-in palette definitions compiled into the binary from `config/themes.toml`.
-pub const DEFAULT_THEMES_TOML: &str = include_str!("../../config/themes.toml");
+pub const DEFAULT_THEMES_TOML: &str = include_str!("../../../config/themes.toml");
 
 /// Ordered names of all built-in TUI theme presets selectable in Tab 7 Settings or `--theme`.
 pub const PRESET_NAMES: &[&str] = &["neon", "tokyo", "dracula", "gruvbox", "ansi"];

@@ -104,12 +104,8 @@ pub mod tab2_session;
 pub mod tab_states;
 /// Top-level navigation tab enum shared by state, renderer, and key handling.
 pub mod tabs;
-/// Theme-driven panel builders, `[key]` badge styling, log tagging, and syntax highlighters.
+/// Color theme palette presets, TOML/CLI theme overrides, and shared `ratatui` widget chrome.
 pub mod theme;
-/// Configurable color themes, hex parsing, and `theme.toml` persistence.
-pub mod theme_config;
-/// Built-in TUI `Theme` struct and vivid color palette presets.
-pub mod theme_presets;
 /// Navigation enums, form field descriptors, telemetry counters, and worker events.
 pub mod types;
 /// TUI side-effect executors for Blacklist (`hostlist_exclude`), Auto Hostlist, and Web UI actions.
@@ -156,6 +152,6 @@ pub use state::AppState;
 /// Re-exported Tab 1, Tab 2, Tab 3, and Tab 5 domain sub-state structs.
 pub use tab_states::{ConfigTabState, FinderState, RunState, StatusTabState};
 /// Re-exported configurable TUI theme palette and preset/file helpers.
-pub use theme_config::Theme;
+pub use theme::Theme;
 /// Re-exported navigation, form, and event types.
 pub use types::{ActiveTab, AppAction, FinderField, FinderStatus, IpMode, RunStatus, ScanUiEvent};

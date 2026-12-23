@@ -15,10 +15,10 @@ use crate::tools::SpeedSample;
 use crate::tui::speed::{Change, SpeedPhase, build_targets, compare, describe_sample};
 /// Mutable application state inspected for Tab 1 domains and Tab 4 results.
 use crate::tui::state::AppState;
+/// Active configurable color palette.
+use crate::tui::theme::config::Theme;
 /// Shared bordered panel builder and `[key]` hint badge helper.
 use crate::tui::theme::{panel_block, styled_key_hints_owned};
-/// Active configurable color palette.
-use crate::tui::theme_config::Theme;
 /// Visible slice window helper matching Tab 4 mouse hit-testing.
 use crate::tui::types::visible_window;
 

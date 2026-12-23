@@ -7,7 +7,7 @@ use serde::Deserialize;
 use crate::tools::expand_tilde;
 
 /// Re-exported palette struct, color parser/formatter, and preset catalog helpers.
-pub use crate::tui::theme_presets::{
+pub use crate::tui::theme::presets::{
     DEFAULT_THEMES_TOML, PRESET_NAMES, Theme, format_color, parse_color, parse_preset_catalog,
 };
 

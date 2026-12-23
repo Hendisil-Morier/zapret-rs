@@ -15,7 +15,7 @@ use crate::tui::hints::HintId;
 /// Tab 1 form state holding input text buffers and persistent [`FinderPrefs`].
 use crate::tui::tab_states::FinderState;
 /// Configurable TUI theme palette queried for row labels and field values.
-use crate::tui::theme_config::Theme;
+use crate::tui::theme::config::Theme;
 /// Interactive Strategy Finder form field enum aligned 1:1 with [`FINDER_FIELD_SPECS`].
 use crate::tui::types::FinderField;
 

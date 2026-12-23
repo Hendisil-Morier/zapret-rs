@@ -15,10 +15,10 @@ use ratatui::{
 use crate::tools::sudo_needs_password;
 /// Selectable option row descriptor shared with [`crate::tui::install::modal_ui`].
 use crate::tui::install::options::InstallOptionRow;
+/// Active configurable color palette.
+use crate::tui::theme::config::Theme;
 /// Shared centered popup clamping and keycap styling helpers.
 use crate::tui::theme::{clamped_centered_rect, styled_key_hints};
-/// Active configurable color palette.
-use crate::tui::theme_config::Theme;
 
 /// Operation awaiting confirmation or `sudo` authentication inside [`AuthModal`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

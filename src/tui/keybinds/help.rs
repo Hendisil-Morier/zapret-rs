@@ -13,10 +13,10 @@ use ratatui::{
 use crate::tui::keybinds::schema::NavKeybinds;
 /// Application state inspected to determine the active tab and daemon lifecycle status.
 use crate::tui::state::AppState;
+/// Configurable TUI color palette.
+use crate::tui::theme::config::Theme;
 /// Shared keycap styling helper, centered modal rect, and bordered panel builders.
 use crate::tui::theme::{clamped_centered_rect, lines_plain_text, panel_block, styled_key_hints_owned};
-/// Configurable TUI color palette.
-use crate::tui::theme_config::Theme;
 /// Active tab, daemon lifecycle status, and wrapped text line counter.
 use crate::tui::types::{ActiveTab, RunStatus, wrapped_visual_lines};
 

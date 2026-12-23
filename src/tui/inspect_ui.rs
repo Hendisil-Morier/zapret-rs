@@ -18,13 +18,13 @@ use ratatui::{
 use crate::telemetry::{PacketRecord, PacketVerdict};
 /// Live inspector state rendered here.
 use crate::tui::inspect::PacketInspectorState;
+/// Configurable TUI color palette.
+use crate::tui::theme::config::Theme;
 /// Shared theme panel border and centered detail modal shell helpers.
 use crate::tui::theme::{
     clamped_centered_rect, lines_plain_text, panel_block, render_detail_modal_shell_sized,
     render_detail_scroll_footer,
 };
-/// Configurable TUI color palette.
-use crate::tui::theme_config::Theme;
 /// Shared visible-window slice helper aligned with mouse hit-testing and inline cursor formatter.
 use crate::tui::types::{format_inline_cursor_value, visible_window, wrapped_visual_lines};
 

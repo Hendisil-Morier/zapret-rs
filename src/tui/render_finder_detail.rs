@@ -12,10 +12,10 @@ use ratatui::{
 use crate::config::DesyncAction;
 /// Completed Strategy Finder target result type rendered inside the modal.
 use crate::tools::TargetScanResult;
+/// Configurable TUI color palette.
+use crate::tui::theme::config::Theme;
 /// Shared panel border helpers and centered detail modal shell helper.
 use crate::tui::theme::{panel_block, render_detail_modal_shell, render_detail_scroll_footer};
-/// Configurable TUI color palette.
-use crate::tui::theme_config::Theme;
 
 /// Formats one [`DesyncAction`] into a compact single-line summary (`func(k=v, ...)`).
 fn format_action_brief(action: &DesyncAction) -> String

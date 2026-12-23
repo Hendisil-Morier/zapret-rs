@@ -20,7 +20,7 @@ use crate::tui::hints::state::HintsPrefs;
 /// Complete remappable keybinding map across global chrome and all seven tabs.
 use crate::tui::keybinds::schema::Keybinds;
 /// Shared theme override schema and preset/color resolver.
-use crate::tui::theme_config::{RawThemeFile, Theme, resolve_theme};
+use crate::tui::theme::config::{RawThemeFile, Theme, resolve_theme};
 /// Selectable Tab 1 IP mode enum stored inside persistent `[finder]` preferences.
 use crate::tui::types::IpMode;
 

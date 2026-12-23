@@ -21,7 +21,7 @@ use crate::tui::hints::state::HintsPrefs;
 /// Keybinding schema compared against built-in defaults before serializing.
 use crate::tui::keybinds::schema::Keybinds;
 /// Palette slot formatter and built-in baseline preset lookup.
-use crate::tui::theme_config::{Theme, format_color};
+use crate::tui::theme::config::{Theme, format_color};
 
 /// Header written on freshly auto-generated `config.toml` files.
 const SPARSE_HEADER: &str = "# zapret-rs TUI configuration (~/.config/zapret-rs/config.toml)\n\

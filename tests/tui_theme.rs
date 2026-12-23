@@ -362,7 +362,7 @@ fn tab_cycles_panel_focus_within_tabs_and_scrolls_logs_results_and_nft_preview()
 #[test]
 fn embedded_themes_toml_catalog_loads_all_presets_and_aliases()
 {
-    use zapret_rs::tui::theme_config::{DEFAULT_THEMES_TOML, PRESET_NAMES, parse_preset_catalog};
+    use zapret_rs::tui::theme::config::{DEFAULT_THEMES_TOML, PRESET_NAMES, parse_preset_catalog};
 
     let parsed = parse_preset_catalog(DEFAULT_THEMES_TOML).expect("config/themes.toml must parse cleanly");
     assert_eq!(parsed.len(), PRESET_NAMES.len());

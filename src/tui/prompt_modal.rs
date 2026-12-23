@@ -15,10 +15,10 @@ use ratatui::{
 use crate::tools::ProfileTargetInfo;
 /// Shared popup chrome, error/hint footer strip, and cursor input box helpers reused across modals.
 use crate::tui::modal::{draw_cursor_input_box, draw_modal_error_and_hints, draw_popup_chrome};
+/// Active configurable TUI color palette.
+use crate::tui::theme::config::Theme;
 /// Shared centered popup clamping and bordered panel helpers.
 use crate::tui::theme::{clamped_centered_rect, panel_block};
-/// Active configurable TUI color palette.
-use crate::tui::theme_config::Theme;
 /// Shared inline text buffer editor, cursor stepping, visible windowing, and outcome signal.
 use crate::tui::types::{
     TextInputOutcome, handle_inline_text_key_with_cursor, step_selection, visible_window,

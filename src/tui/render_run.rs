@@ -13,10 +13,10 @@ use ratatui::{
 use crate::tui::inspect_ui::draw_packet_inspector;
 /// Application state read while rendering the Run tab controller and logs.
 use crate::tui::state::AppState;
+/// Configurable TUI color palette.
+use crate::tui::theme::config::Theme;
 /// Shared panel border helpers and log line colorization helpers.
 use crate::tui::theme::{log_line_spans, panel_block};
-/// Configurable TUI color palette.
-use crate::tui::theme_config::Theme;
 /// Tab 2 focus selector and daemon lifecycle status enum.
 use crate::tui::types::{RunFocus, RunStatus};
 

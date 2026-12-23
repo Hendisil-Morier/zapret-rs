@@ -10,7 +10,7 @@ use ratatui::{
 };
 
 /// Active configurable color palette slots.
-use crate::tui::theme_config::Theme;
+use crate::tui::theme::config::Theme;
 /// Shared inline cursor formatting helper.
 use crate::tui::types::format_inline_cursor_value;
 

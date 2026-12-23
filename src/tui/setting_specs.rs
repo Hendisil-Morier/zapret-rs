@@ -14,7 +14,7 @@ use crate::tui::hints::state::HintsMode;
 /// Mutable top-level TUI state read and mutated by option descriptors.
 use crate::tui::state::AppState;
 /// Color theme preset type used when resetting `ThemePreset`.
-use crate::tui::theme_config::Theme;
+use crate::tui::theme::config::Theme;
 
 /// Control behavior of one Tab 7 `App Options` row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

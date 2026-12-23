@@ -41,7 +41,7 @@ use crate::tui::speed::SpeedState;
 /// Tab 1, Tab 2, Tab 3, and Tab 5 state sub-structs extracted from [`AppState`].
 use crate::tui::tab_states::{ConfigTabState, FinderState, RunState, StatusTabState};
 /// Configurable color theme palette.
-use crate::tui::theme_config::Theme;
+use crate::tui::theme::config::Theme;
 /// Shared TUI enums and worker event types.
 use crate::tui::types::{
     ActiveTab, AppAction, FinderField, PanelFocusState, PostCapsAction, step_u16_scroll,

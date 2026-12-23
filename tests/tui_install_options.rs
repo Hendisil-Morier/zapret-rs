@@ -5,7 +5,7 @@
 use ratatui::{Terminal, backend::TestBackend};
 
 use zapret_rs::tui::install::options::{HostInstallOptions, HostUninstallOptions, WinInstallRunner};
-use zapret_rs::tui::theme_config::Theme;
+use zapret_rs::tui::theme::config::Theme;
 use zapret_rs::tui::{AuthModal, ModalPurpose, draw_auth_modal};
 
 #[test]
