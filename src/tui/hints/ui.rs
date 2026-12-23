@@ -9,10 +9,10 @@ use ratatui::{
     widgets::{Clear, Paragraph, Wrap},
 };
 
+/// Active focus suppression check, anchor geometry resolver, and live preflight notes.
+use crate::tui::hints::context::{hint_live_note, is_hint_suppressed, resolve_hint_context};
 /// Active keybinding placeholder expander for rendered hint body copy.
 use crate::tui::hints::resolve_key_placeholders;
-/// Active focus suppression check, anchor geometry resolver, and live preflight notes.
-use crate::tui::hints_context::{hint_live_note, is_hint_suppressed, resolve_hint_context};
 /// Mouse substring matcher shared with footer chip click detection.
 use crate::tui::mouse::hit_substring;
 /// Top-level mutable TUI application state read by renderer and updated on popup chip clicks.

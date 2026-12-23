@@ -21,7 +21,7 @@ use crate::tui::clipboard_context::has_paste_target;
 /// Compiled and user-overridden contextual hint copy catalog.
 use crate::tui::hints::HintCatalog;
 /// Runtime contextual hint state and `[hints]` preferences from `config.toml`.
-use crate::tui::hints_state::{HintState, HintsPrefs};
+use crate::tui::hints::state::{HintState, HintsPrefs};
 /// Tab 6 interactive Auto Hostlist and Blacklist manager state.
 use crate::tui::hostlist_tab::HostlistTabState;
 /// Live packet inspector state for Tab 2.

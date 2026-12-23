@@ -10,7 +10,7 @@ use crate::tools::{
 /// Contextual hint enum bound 1:1 to each `SETTING_SPECS` entry.
 use crate::tui::hints::HintId;
 /// Contextual hint mode enum checked for highlight and reset behavior.
-use crate::tui::hints_state::HintsMode;
+use crate::tui::hints::state::HintsMode;
 /// Mutable top-level TUI state read and mutated by option descriptors.
 use crate::tui::state::AppState;
 /// Color theme preset type used when resetting `ThemePreset`.

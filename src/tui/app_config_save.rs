@@ -11,7 +11,7 @@ use crate::tui::app_config::{FinderPrefs, ResolvedAppConfig, parse_app_config_st
 /// Path expansion and imported fragment classification helpers.
 use crate::tui::app_config_import::resolve_import_path;
 /// Runtime contextual hint preferences serialized sparsely into `[hints]`.
-use crate::tui::hints_state::HintsPrefs;
+use crate::tui::hints::state::HintsPrefs;
 /// Keybinding schema compared against built-in defaults before serializing.
 use crate::tui::keybind_schema::Keybinds;
 /// Palette slot formatter and built-in baseline preset lookup.

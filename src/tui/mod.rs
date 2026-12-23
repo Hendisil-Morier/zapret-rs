@@ -22,14 +22,8 @@ pub mod editor;
 pub mod finder_net;
 /// Declarative Tab 1 Strategy Finder row specifications unifying labels, styles, hints, and edits.
 pub mod finder_specs;
-/// Contextual TUI hint catalog embedded from `config/hints.toml` with optional user overrides.
+/// Contextual TUI hint catalog, runtime dwell/visibility state, focus mapping, and popup renderer.
 pub mod hints;
-/// Active focus-to-hint resolution and `AppState` contextual hint lifecycle methods.
-pub mod hints_context;
-/// Runtime contextual hint dwell/visibility state and `[hints]` `config.toml` preferences.
-pub mod hints_state;
-/// Edge-aware floating contextual hint overlay renderer and synchronized mouse chip clicks.
-pub(crate) mod hints_ui;
 /// Side-effectful Tab 6 Domain Manager mutations, exclude transfers, and daemon reloads.
 pub(crate) mod hostlist_ops;
 /// Tab 6 interactive Domain Manager selection, filtering, and keyboard/mouse navigation.
@@ -139,14 +133,14 @@ pub use crate::telemetry::{PacketCounters, PacketRecord, PacketVerdict, build_pa
 pub use app_config::{AppRootOptions, FinderPrefs, ResolvedAppConfig};
 /// Re-exported Tab 1 active network targeting and circular TOML rendering helpers.
 pub use finder_net::{discover_active_network_label, render_finder_scan_toml, resolve_finder_network_target};
+/// Re-exported contextual hint focus mapper helper.
+pub use hints::active_hint_id;
+/// Re-exported runtime contextual hint visibility state and `[hints]` config schema.
+pub use hints::{DEFAULT_HINT_DWELL_MS, HintState, HintsMode, HintsPrefs};
 /// Re-exported contextual hint catalog types, identifiers, and keybind placeholder resolver.
 pub use hints::{
     DEFAULT_HINTS_TOML, HintCatalog, HintEntry, HintId, default_hints_override_path, resolve_key_placeholders,
 };
-/// Re-exported contextual hint focus mapper helper.
-pub use hints_context::active_hint_id;
-/// Re-exported runtime contextual hint visibility state and `[hints]` config schema.
-pub use hints_state::{DEFAULT_HINT_DWELL_MS, HintState, HintsMode, HintsPrefs};
 /// Re-exported Tab 6 interactive Auto Hostlist focus and selection state.
 pub use hostlist_tab::{HostlistFocus, HostlistTabState};
 /// Re-exported live packet inspector state and verdict filter helpers.

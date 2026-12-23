@@ -6,7 +6,7 @@ use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Constraint, Direction, Layout, Position, Rect};
 
 /// Mouse click handler for floating contextual hint footer chips (`[Hide]`, `[Never]`, `[Mute All]`).
-use crate::tui::hints_ui::handle_hint_popup_click;
+use crate::tui::hints::ui::handle_hint_popup_click;
 /// Tab 6 interactive Auto Hostlist / Blacklist row click and scroll handler.
 use crate::tui::hostlist_tab::handle_hostlist_mouse;
 /// Centered modal click, button chip, outside-dismiss, and scroll handler.

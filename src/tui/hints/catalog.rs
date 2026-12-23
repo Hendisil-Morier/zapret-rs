@@ -16,7 +16,7 @@ use crate::tools::default_output_config_path;
 use crate::tui::keybind_schema::Keybinds;
 
 /// Built-in contextual hint catalog compiled directly into the binary from `config/hints.toml`.
-pub const DEFAULT_HINTS_TOML: &str = include_str!("../../config/hints.toml");
+pub const DEFAULT_HINTS_TOML: &str = include_str!("../../../config/hints.toml");
 
 /// Generates [`HintId`], [`HintId::ALL`], [`HintId::key`], and [`HintId::from_key`] from one table.
 macro_rules! hint_ids {

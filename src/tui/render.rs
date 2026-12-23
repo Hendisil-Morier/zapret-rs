@@ -10,7 +10,7 @@ use ratatui::{
 };
 
 /// Contextual TUI hint overlay renderer shared across all tabs.
-use crate::tui::hints_ui::draw_hint_popup;
+use crate::tui::hints::ui::draw_hint_popup;
 /// Live packet detail modal overlay renderer.
 use crate::tui::inspect_ui::draw_packet_detail_modal_scrolled;
 /// Tab 3 Config & Diagnostics rendering helper.

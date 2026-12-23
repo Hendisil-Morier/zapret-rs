@@ -25,7 +25,7 @@ use zapret_rs::tui::{
     AppAction, AppState, DEFAULT_HINTS_TOML, HintCatalog, HintId, HintState, HintsMode, HintsPrefs, Keybinds,
     Theme, active_hint_id, draw_app,
     finder_specs::FINDER_FIELD_SPECS,
-    hints_context::{FINDER_FIELD_HINTS, SETTING_ROW_HINTS},
+    hints::context::{FINDER_FIELD_HINTS, SETTING_ROW_HINTS},
     mouse::handle_mouse_event,
     resolve_key_placeholders,
     status_check::collect_component_statuses,
