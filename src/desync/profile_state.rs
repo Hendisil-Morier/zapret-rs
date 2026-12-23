@@ -435,13 +435,13 @@ pub(crate) fn profile_matches_full(
     profile: &DesyncProfile,
     rt: &ProfileRuntime,
     input: &FullMatchInput<'_>,
+    now_sec: i64,
 ) -> bool
 {
     if !profile.matches_with_network(&input.base, input.network)
     {
         return false;
     }
-    let now_sec = boottime_secs();
     let do_reload = rt
         .last_reload_check_sec
         .get()
@@ -504,10 +504,11 @@ pub(crate) fn find_matching_profile(
     input: &FullMatchInput<'_>,
 ) -> Option<usize>
 {
+    let now_sec = boottime_secs();
     profiles
         .iter()
         .zip(runtimes.iter())
-        .position(|(profile, rt)| profile_matches_full(profile, rt, input))
+        .position(|(profile, rt)| profile_matches_full(profile, rt, input, now_sec))
 }
 
 /// Evaluates `find_matching_profile` using the live `(ifin, ifout)` network identity from `net_cache`.

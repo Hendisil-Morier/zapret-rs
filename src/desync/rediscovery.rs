@@ -80,6 +80,18 @@ fn ingest_discovered_hostname(
     (Some(norm), is_ip, discovered_hostname)
 }
 
+/// Cached autohostlist membership outcome carried across profile rediscovery steps.
+#[derive(Clone, Copy, Default)]
+struct AutolistCheckState
+{
+    /// Whether `hostlists.check` has already run for the current `(profile, host)`.
+    done: bool,
+    /// Whether the host matched an include list (`check_result`).
+    matched: bool,
+    /// Whether the host matched an exclude list (`check_excluded`).
+    excluded: bool,
+}
+
 /// Checks `autolist` membership for `idx`, caching outcome on conntrack and updating retrans suppression.
 fn evaluate_autolist_membership(
     svc: &EngineServices<'_>,
@@ -88,11 +100,10 @@ fn evaluate_autolist_membership(
     effective_host: Option<&str>,
     effective_is_ip: bool,
     is_tcp: bool,
-    state: &mut (bool, bool, bool),
+    state: &mut AutolistCheckState,
 )
 {
-    let (check_done, check_result, check_excluded) = state;
-    if !*check_done
+    if !state.done
     {
         let owned_host;
         let host_str = match effective_host
@@ -128,21 +139,21 @@ fn evaluate_autolist_membership(
         let outcome = svc.profile_runtimes[idx]
             .hostlists
             .check(host_str, is_ip, false);
-        *check_result = outcome.matched;
-        *check_excluded = outcome.excluded;
-        *check_done = true;
+        state.matched = outcome.matched;
+        state.excluded = outcome.excluded;
+        state.done = true;
         if let Some(entry_rc) = &ps.ctrack_replay
         {
             let mut e = entry_rc.borrow_mut();
             e.check_done = true;
-            e.check_result = *check_result;
-            e.check_excluded = *check_excluded;
+            e.check_result = state.matched;
+            e.check_excluded = state.excluded;
         }
     }
     if let Some(entry_rc) = &ps.ctrack_replay
     {
         let mut e = entry_rc.borrow_mut();
-        if *check_result
+        if state.matched
         {
             if is_tcp
             {
@@ -156,7 +167,7 @@ fn evaluate_autolist_membership(
                     .lists
                     .hostlist_auto_settings
                     .ignore_ip;
-            e.hostname_ah_check = !*check_excluded && !ignore_ip;
+            e.hostname_ah_check = !state.excluded && !ignore_ip;
             if is_tcp && !e.hostname_ah_check
             {
                 e.req_retrans_counter = RETRANS_COUNTER_STOP;
@@ -185,15 +196,19 @@ pub(crate) fn dp_rediscovery(
         {
             let e = rc.borrow();
             (
-                (e.check_done, e.check_result, e.check_excluded),
+                AutolistCheckState {
+                    done: e.check_done,
+                    matched: e.check_result,
+                    excluded: e.check_excluded,
+                },
                 e.hostname
                     .is_some(),
             )
         }
-        None => ((false, false, false), false),
+        None => (AutolistCheckState::default(), false),
     };
 
-    let needs_autolist_check = !check_state.0
+    let needs_autolist_check = !check_state.done
         && ps
             .profile_idx
             .is_some_and(|i| {
@@ -257,7 +272,7 @@ pub(crate) fn dp_rediscovery(
                 ps.ctrack_replay
                     .as_ref(),
             );
-            check_state = (false, false, false);
+            check_state = AutolistCheckState::default();
         }
     }
 
@@ -301,5 +316,5 @@ pub(crate) fn dp_rediscovery(
         );
     }
 
-    !(check_state.0 && !check_state.1)
+    !(check_state.done && !check_state.matched)
 }

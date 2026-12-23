@@ -170,7 +170,26 @@ pub(crate) fn handle_tcp_retrans_fail(
         return;
     }
 
-    let (trigger, hostname, host_is_ip, l7proto, winsize, ip6flow, client_ip) = {
+    /// Snapshot of tracked connection fields read under the `CtrackEntry` borrow for retrans handling.
+    struct RetransFailSnapshot
+    {
+        /// Retransmission trigger outcome (`Some(true)` = failed, `Some(false)` = reset/ignored).
+        trigger: Option<bool>,
+        /// Tracked hostname when `trigger` fired.
+        hostname: Option<String>,
+        /// Whether `hostname` is an IP literal.
+        host_is_ip: bool,
+        /// Tracked L7 protocol.
+        l7proto: L7Proto,
+        /// Last server TCP window size for synthetic RST construction.
+        winsize: u16,
+        /// Last server IPv6 flow label for synthetic RST construction.
+        ip6flow: u32,
+        /// Client destination IP for synthetic RST delivery.
+        client_ip: Option<IpAddr>,
+    }
+
+    let snap = {
         let mut entry = entry_rc.borrow_mut();
         let trigger = check_tcp_retrans_trigger(
             &mut entry,
@@ -178,10 +197,9 @@ pub(crate) fn handle_tcp_retrans_fail(
                 .lists
                 .hostlist_auto_settings,
         );
-        let client_ip = extract_endpoint_ip(dis, true);
-        (
+        RetransFailSnapshot {
             trigger,
-            trigger
+            hostname: trigger
                 .is_some()
                 .then(|| {
                     entry
@@ -189,34 +207,35 @@ pub(crate) fn handle_tcp_retrans_fail(
                         .clone()
                 })
                 .flatten(),
-            entry.hostname_is_ip,
-            entry.l7proto,
-            entry
+            host_is_ip: entry.hostname_is_ip,
+            l7proto: entry.l7proto,
+            winsize: entry
                 .pos
                 .server
                 .winsize,
-            entry
+            ip6flow: entry
                 .pos
                 .server
                 .ip6flow,
-            client_ip,
-        )
+            client_ip: extract_endpoint_ip(dis, true),
+        }
     };
 
-    if trigger == Some(true)
+    if snap.trigger == Some(true)
         && tgt
             .profile
             .lists
             .hostlist_auto_settings
             .retrans_reset
-        && let (Some(dst_ip), Some(rst_pkt)) = (client_ip, build_retrans_rst_packet(dis, winsize, ip6flow))
+        && let (Some(dst_ip), Some(rst_pkt)) =
+            (snap.client_ip, build_retrans_rst_packet(dis, snap.winsize, snap.ip6flow))
     {
         let _ = sender
             .borrow_mut()
             .send(dst_ip, 0, ifin, &rst_pkt);
     }
 
-    let reason = (trigger == Some(true)
+    let reason = (snap.trigger == Some(true)
         && tgt
             .debug_log
             .is_some())
@@ -228,7 +247,15 @@ pub(crate) fn handle_tcp_retrans_fail(
             .retrans_threshold;
         format!("retrans threshold reached ({thr}/{thr})")
     });
-    apply_autohost_outcome(tgt, hostname.as_deref(), host_is_ip, l7proto, trigger, reason.as_deref());
+    apply_autohost_outcome(
+        tgt,
+        snap.hostname
+            .as_deref(),
+        snap.host_is_ip,
+        snap.l7proto,
+        snap.trigger,
+        reason.as_deref(),
+    );
 }
 
 /// Evaluates incoming server TCP RST / HTTP 302-307 redirect failure triggers (`dpi_desync_tcp_packet_play`).
