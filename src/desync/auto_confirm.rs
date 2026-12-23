@@ -95,7 +95,7 @@ fn apply_probe_fwmark(fd: libc::c_int, fwmark: u32)
     }
     let mark = fwmark as libc::c_int;
     // SAFETY: `fd` is an open socket owned by `connect_probe_stream` and `mark` is stack storage.
-    let _ = unsafe {
+    let rc = unsafe {
         libc::setsockopt(
             fd,
             libc::SOL_SOCKET,
@@ -104,6 +104,11 @@ fn apply_probe_fwmark(fd: libc::c_int, fwmark: u32)
             std::mem::size_of::<libc::c_int>() as libc::socklen_t,
         )
     };
+    if rc != 0
+    {
+        let err = std::io::Error::last_os_error();
+        eprintln!("auto-confirm WARNING: setsockopt(SO_MARK, 0x{fwmark:x}) failed: {err}");
+    }
 }
 
 /// Polls a non-blocking TCP socket for connection completion within `timeout`, handling `EINTR`.
@@ -339,8 +344,9 @@ struct ActiveConfirmWorker
     tx: Option<SyncSender<AutoConfirmRequest>>,
     /// Lock-free result receiver drained between packets.
     rx: Receiver<AutoConfirmResult>,
-    /// Deduplicated in-flight lowercase hostnames preventing burst probe storms.
-    in_flight: Arc<Mutex<HashSet<String>>>,
+    /// Deduplicated in-flight `(profile_index, lowercase_host)` keys preventing burst probe storms
+    /// while letting distinct profiles probe the same host independently.
+    in_flight: Arc<Mutex<HashSet<(u32, String)>>>,
     /// Background worker thread joined gracefully when dropped.
     join: Option<JoinHandle<()>>,
 }
@@ -352,7 +358,7 @@ impl ActiveConfirmWorker
     {
         let (req_tx, req_rx) = mpsc::sync_channel::<AutoConfirmRequest>(MAX_CONFIRM_QUEUE);
         let (res_tx, res_rx) = mpsc::channel::<AutoConfirmResult>();
-        let in_flight = Arc::new(Mutex::new(HashSet::<String>::new()));
+        let in_flight = Arc::new(Mutex::new(HashSet::<(u32, String)>::new()));
         let flight_bg = Arc::clone(&in_flight);
 
         let join = thread::Builder::new()
@@ -371,7 +377,11 @@ impl ActiveConfirmWorker
                     );
                     if let Ok(mut guard) = flight_bg.lock()
                     {
-                        guard.remove(&req.host);
+                        guard.remove(&(
+                            req.profile_index,
+                            req.host
+                                .clone(),
+                        ));
                     }
                     if let Some(confirmed_blocked) = probe_res
                         && res_tx
@@ -452,6 +462,11 @@ impl AutoConfirmWorker
         {
             return;
         };
+        let key = (
+            req.profile_index,
+            req.host
+                .clone(),
+        );
         {
             let Ok(mut guard) = worker
                 .in_flight
@@ -460,10 +475,7 @@ impl AutoConfirmWorker
             {
                 return;
             };
-            if !guard.insert(
-                req.host
-                    .clone(),
-            )
+            if !guard.insert(key.clone())
             {
                 return;
             }
@@ -475,7 +487,7 @@ impl AutoConfirmWorker
                 .in_flight
                 .lock()
         {
-            guard.remove(&req.host);
+            guard.remove(&key);
         }
     }
 
