@@ -14,8 +14,8 @@ use std::time::Duration;
 /// `clap` CLI parser derive trait for [`StratFinderCli`].
 use clap::Parser;
 
-/// Application config model, Lua init entries, and hex/decimal fwmark parser.
-use crate::config::{AppConfig, LuaInitEntry, parse_u32_radix};
+/// Hex/decimal fwmark parser shared with `nfqws2`.
+use crate::config::parse_u32_radix;
 /// Default desync fwmark constant shared with `nfqws2`.
 use crate::intercepter::DEFAULT_DESYNC_FWMARK;
 /// Least-privilege capability checks, elevation drop, and signal handling.
@@ -28,8 +28,6 @@ use crate::tools::lua_bundle::{detect_lua_dir, resolve_lua_scripts};
 use crate::tools::multicall::run_parsed_cli;
 /// Strategy catalog types and expansion function.
 use crate::tools::strat::catalog::{IpFamily, ProbeProtocol, ScanLevel, build_catalog};
-/// Multi-strategy `circular` failover cover builder paired with `--circular`.
-use crate::tools::strat::circular_cover::{DEFAULT_CIRCULAR_MAX_STRATEGIES, select_circular_cover};
 /// JSON and stdout scan report formatters.
 use crate::tools::strat::cli_report::{format_report_json, print_report_summary};
 /// Temporary `nftables` queue guard backend and ruleset printer on Linux.
@@ -42,15 +40,19 @@ use crate::tools::strat::firewall::active_firewall_backend;
 use crate::tools::strat::interactive::{
     InteractiveDefaults, expand_tilde, normalize_domain, prompt_interactive_wizard,
 };
+/// Default domain scoping enum shared by `render_scan_toml`.
+use crate::tools::strat::merge::DomainScope;
 /// Live network scope selection and per-network TOML filter injection (`--network-scope`).
-use crate::tools::strat::net_scope::{ActiveNetworkTarget, NetworkScope, inject_network_scope_toml};
+use crate::tools::strat::net_scope::{ActiveNetworkTarget, NetworkScope};
 /// Temporary `nftables` queue guard backend and ruleset printer on Linux.
 #[cfg(target_os = "linux")]
 use crate::tools::strat::nft::{NftFirewallBackend, build_nft_cleanup_cmd};
 /// Live `curl` connectivity probe backend (runs children with zero capabilities).
 use crate::tools::strat::probe::CurlProbeBackend;
 /// In-process NFQUEUE worker thread and scan orchestrator.
-use crate::tools::strat::runner::{ProgressEvent, ScanConfig, domain_strategies_from_targets, run_scan};
+use crate::tools::strat::runner::{ProgressEvent, ScanConfig, build_scan_base_config, run_scan};
+/// Shared scan-result to `nfqws2.toml` renderer with `circular` fallback.
+use crate::tools::strat::scan_render::render_scan_toml;
 /// Minimal profile cover and symlink-safe `nfqws2.toml` serializer.
 use crate::tools::strat::toml::{
     CoveredProfile, TomlRenderOptions, render_nfqws2_toml, write_config_nofollow,
@@ -395,15 +397,7 @@ fn execute_and_report_scan(
     )?;
     install_signal_handlers().map_err(|err| format!("failed to install signal handlers: {err}"))?;
 
-    let mut base_cfg = AppConfig { qnum: cli.qnum, fwmark, ..AppConfig::default() };
-    base_cfg
-        .ipcache
-        .hostname = true;
-    base_cfg.lua_init = lua_scripts
-        .iter()
-        .cloned()
-        .map(LuaInitEntry::File)
-        .collect();
+    let base_cfg = build_scan_base_config(cli.qnum, fwmark, &lua_scripts);
 
     if !cli
         .timeout
@@ -499,34 +493,21 @@ fn execute_and_report_scan(
         }
         else
         {
-            let cover = if cli.circular
-            {
-                select_circular_cover(
-                    &domain_strategies_from_targets(&report.targets),
-                    DEFAULT_CIRCULAR_MAX_STRATEGIES,
-                )
-            }
-            else
-            {
-                report
-                    .cover
-                    .clone()
-            };
-            let base_toml =
-                render_nfqws2_toml(&cover, &TomlRenderOptions { qnum: 200, fwmark, lua_init: lua_scripts });
             let net_scope: NetworkScope = cli
                 .network_scope
                 .parse()?;
-            let toml = if net_scope == NetworkScope::Global
+            let net_target = if net_scope == NetworkScope::Global
             {
-                base_toml
+                None
             }
             else
             {
                 let snap = crate::rawsend::probe_active_network();
-                let net_target = ActiveNetworkTarget::from_snapshot(net_scope, &snap)?;
-                inject_network_scope_toml(&base_toml, &net_target)
+                Some(ActiveNetworkTarget::from_snapshot(net_scope, &snap)?)
             };
+            let opts = TomlRenderOptions { qnum: 200, fwmark, lua_init: lua_scripts };
+            let toml =
+                render_scan_toml(&report, &opts, cli.circular, DomainScope::ScannedOnly, net_target.as_ref());
             write_config_nofollow(&out_path, &toml)
                 .map_err(|err| format!("failed to write {}: {err}", out_path.display()))?;
             eprintln!(
