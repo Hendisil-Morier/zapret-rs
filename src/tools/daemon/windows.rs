@@ -19,13 +19,13 @@ use crate::desync::{DesyncEngine, drain_hub_commands};
 use crate::intercepter::{PacketIntercepter, WinDivertIntercepter};
 /// Console Ctrl-C signal handler, flag reset, and writable directory preparation.
 use crate::runtime::{install_signal_handlers, prepare_writable_dir, quit_flag, reset_signal_flags};
+/// Shared daemon startup and event-loop error enum.
+use crate::tools::daemon::common::DaemonError;
 /// Shared daemon control, config fallback, timer-loop, port-range, and packet-dispatch helpers.
 use crate::tools::daemon::common::{
     ControlSessionHandles, collect_engine_port_ranges, dispatch_daemon_packet, resolve_daemon_config,
     run_engine_no_intercept_loop, start_control_session_common, tick_engine_timers,
 };
-/// Shared daemon startup and event-loop error enum.
-use crate::tools::daemon::error::DaemonError;
 /// Target port range collector and WinDivert filter-expression builder.
 use crate::tools::strat::firewall::{PortRangePair, collect_config_port_ranges};
 /// WinDivert filter string generator matching configured TCP/UDP port ranges.

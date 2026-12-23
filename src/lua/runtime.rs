@@ -28,30 +28,28 @@ use crate::lua::crypto_api::register_crypto_functions;
 use crate::lua::desync_api::{DesyncContextState, create_desync_ctx_userdata, register_desync_functions};
 /// Static `action.args` Lua table registry compiler and dynamic substitution fallback.
 use crate::lua::desync_encode::{build_action_args_table, compile_static_action_args};
-/// Typed error wrapper for Lua runtime operations.
-use crate::lua::error::LuaEngineError;
 /// POSIX `stat` and calendar time (`localtime`, `gmtime`, `timelocal`, `timegm`) Lua bindings.
 use crate::lua::fs_time_api::register_fs_time_functions;
 /// Streaming gzip/gunzip Lua bindings (`gunzip_*`, `gzip_*`).
 use crate::lua::gzip_api::register_gzip_functions;
-/// Packet dissect, reconstruct, checksum, and IP string conversion bindings.
-use crate::lua::packet_api::register_packet_functions;
+/// Packet dissect, reconstruct, checksum, IP string conversion, and rawsend bindings.
+use crate::lua::packet_api::{register_packet_functions, register_rawsend_functions};
 /// Protocol split marker resolvers and TLS payload mutator bindings.
 use crate::lua::protocol_api::register_protocol_functions;
-/// Lua `rawsend` and `rawsend_dissect` kernel injection bindings.
-use crate::lua::rawsend_api::register_rawsend_functions;
 /// Logging, OS metadata, clock, and network inspection Lua bindings.
 use crate::lua::system::register_system_functions;
 /// Scheduled timer pool and host bindings.
 use crate::lua::timer_api::register_timer_functions;
-/// Abstract packet sender trait.
-use crate::rawsend::PacketSender;
+/// Typed packet dissection and reconstruction errors bridged into [`LuaEngineError`].
+use crate::packet::types::PacketError;
 /// Linux raw socket sender implementation.
 #[cfg(target_os = "linux")]
 use crate::rawsend::RawSender;
 /// Windows WinDivert raw packet injector implementation.
 #[cfg(windows)]
 use crate::rawsend::WinDivertSender;
+/// Abstract packet sender trait and typed raw socket error.
+use crate::rawsend::types::{PacketSender, RawSendError};
 /// Scheduled timer pool managing active timers and deadlines.
 use crate::timer::pool::TimerPool;
 
@@ -436,4 +434,29 @@ impl Drop for LuaRuntime
             .borrow_mut()
             .clear();
     }
+}
+
+/// Unified error enum surfaced by the `zapret-rs` LuaJIT runtime.
+#[derive(Debug, thiserror::Error)]
+pub enum LuaEngineError
+{
+    /// Embedded LuaJIT error raised during script loading or execution.
+    #[error("Lua engine error: {0}")]
+    Lua(#[from] mlua::Error),
+
+    /// Filesystem I/O failure when loading Lua scripts or blob files.
+    #[error("Lua script I/O failed: {0}")]
+    Io(#[from] std::io::Error),
+
+    /// Packet dissection, checksum, or reconstruction failure bridged to Lua.
+    #[error("Packet operation failed: {0}")]
+    Packet(#[from] PacketError),
+
+    /// Raw socket transmission failure triggered from Lua `rawsend`.
+    #[error("Raw send failed: {0}")]
+    RawSend(#[from] RawSendError),
+
+    /// Configured Lua desync function does not exist in `_G` as a callable function.
+    #[error("desync function '{0}' does not exist")]
+    MissingFunction(String),
 }

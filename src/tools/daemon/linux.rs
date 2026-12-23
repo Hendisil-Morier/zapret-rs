@@ -30,13 +30,13 @@ use crate::runtime::{
     PidFileGuard, apply_chdir, daemonize, drop_privileges_for, install_signal_handlers, prepare_writable_dir,
     quit_flag, resolve_identity, retain_net_capabilities_for, take_reload_requested,
 };
+/// Shared daemon startup and event-loop error type.
+use crate::tools::daemon::common::DaemonError;
 /// Shared daemon control, config fallback, timer-loop, port-range, and packet-dispatch helpers.
 use crate::tools::daemon::common::{
     collect_engine_port_ranges, dispatch_daemon_packet, resolve_daemon_config, run_engine_no_intercept_loop,
     start_control_session_common, tick_engine_timers,
 };
-/// Shared daemon startup and event-loop error type.
-use crate::tools::daemon::error::DaemonError;
 /// OS-agnostic firewall handle and range-aware port collection helpers.
 use crate::tools::strat::firewall::{FirewallHandle, collect_config_port_ranges};
 /// Temporary `nftables` firewall guard backend used by `--nft`.

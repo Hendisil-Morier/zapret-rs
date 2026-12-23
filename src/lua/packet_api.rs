@@ -1,13 +1,19 @@
-//! Lua global registration for `dissect*`, `reconstruct*`, `csum_*_fix`, `ntop`, and `pton`.
+//! Lua global registration for `dissect*`, `reconstruct*`, `csum_*_fix`, `ntop`, `pton`, and `rawsend*`.
 
+/// Shared interior-mutability smart pointer for injecting the active [`PacketSender`].
+use std::cell::RefCell;
 /// Standard IPv4 and IPv6 string conversion types (`ntop`, `pton`).
 use std::net::{Ipv4Addr, Ipv6Addr};
+/// Single-thread reference counting for the shared [`PacketSender`].
+use std::rc::Rc;
 
 /// Core `mlua` Lua state, value, and variadic types.
 use mlua::{Lua, Value, Variadic};
 
-/// Shared argument-count and byte-string validators.
-use crate::lua::helpers::{check_argc, check_argc_range, require_strict_bytes};
+/// Shared Lua runtime configuration providing the base `desync_fwmark`.
+use crate::lua::constants::LuaConfig;
+/// Shared argument-count, optional integer, and byte-string validators.
+use crate::lua::helpers::{check_argc, check_argc_range, optional_i64, require_strict_bytes};
 /// Lua table -> Rust header/dissect decoders.
 use crate::lua::packet_decode::{
     lua_to_dissect, lua_to_icmp, lua_to_ipv4, lua_to_ipv6, lua_to_tcp, lua_to_udp, parse_reconstruct_opts,
@@ -22,13 +28,15 @@ use crate::packet::checksum::{fix_icmp_checksum, fix_ipv4_checksum, fix_tcp_chec
 use crate::packet::constants::IPPROTO_NONE;
 /// Shared packet result type and checksum fixup helpers.
 use crate::packet::dissecter::PEResult;
-/// Dissectors, standalone header parsers, and header bounds validators.
+/// Dissectors, standalone header parsers, destination extraction, and header bounds validators.
 use crate::packet::{
     check_icmp_header, check_ipv4_header, check_ipv6_header, check_tcp_header, check_udp_header,
     dissect_icmp_header, dissect_ipv4_header, dissect_ipv6_header, dissect_packet, dissect_tcp_header,
-    dissect_udp_header, reconstruct_icmp_header, reconstruct_ipv4_header, reconstruct_ipv6_header,
-    reconstruct_packet, reconstruct_tcp_header, reconstruct_udp_header,
+    dissect_udp_header, extract_dst, reconstruct_icmp_header, reconstruct_ipv4_header,
+    reconstruct_ipv6_header, reconstruct_packet, reconstruct_tcp_header, reconstruct_udp_header,
 };
+/// Abstract packet sender trait used for raw kernel socket injection.
+use crate::rawsend::PacketSender;
 
 /// Shared Lua wrapper for `csum_tcp_fix`, `csum_udp_fix`, and `csum_icmp_fix`.
 fn register_l4_csum_fix<V, F>(
@@ -334,4 +342,98 @@ pub fn register_packet_functions(lua: &Lua) -> mlua::Result<()>
     register_dissect_functions(lua, &globals)?;
     register_reconstruct_functions(lua, &globals)?;
     register_checksum_and_ip_functions(lua, &globals)
+}
+
+/// Extracts `{ repeats, fwmark, ifout }` options for `rawsend` and `rawsend_dissect`.
+fn parse_rawsend_opts(
+    lua: &Lua,
+    val: Option<&Value>,
+    base_fwmark: u32,
+) -> mlua::Result<(usize, u32, Option<String>)>
+{
+    let Some(val) = val
+    else
+    {
+        return Ok((1, base_fwmark, None));
+    };
+    if val.is_nil()
+    {
+        return Ok((1, base_fwmark, None));
+    }
+    let Value::Table(tbl) = val
+    else
+    {
+        return Err(mlua::Error::external("rawsend options must be a table"));
+    };
+
+    let rep_val = tbl.raw_get::<Value>("repeats")?;
+    let rep_i64 = optional_i64(lua, &rep_val);
+    if rep_i64 < 0
+    {
+        return Err(mlua::Error::external("rawsend: negative repeats"));
+    }
+    let repeats = if rep_i64 == 0 { 1 } else { rep_i64 as usize };
+
+    let mark_val = tbl.raw_get::<Value>("fwmark")?;
+    let fwmark = (optional_i64(lua, &mark_val) as u32) | base_fwmark;
+
+    let ifout = match tbl.raw_get::<Value>("ifout")?
+    {
+        Value::String(s) => Some(s.to_string_lossy()),
+        _ => None,
+    };
+
+    Ok((repeats, fwmark, ifout))
+}
+
+/// Registers `rawsend` and `rawsend_dissect` globals into `lua` using `sender`.
+pub fn register_rawsend_functions(
+    lua: &Lua,
+    config: &LuaConfig,
+    sender: Rc<RefCell<dyn PacketSender>>,
+) -> mlua::Result<()>
+{
+    let globals = lua.globals();
+    let desync_fwmark = config.desync_fwmark;
+
+    let raw_sender = Rc::clone(&sender);
+    globals.set(
+        "rawsend",
+        lua.create_function(move |lua, args: Variadic<Value>| {
+            check_argc_range("rawsend", &args, 1, 2)?;
+            let raw = require_strict_bytes(&args[0])?.as_bytes();
+            let (repeats, fwmark, ifout) = parse_rawsend_opts(lua, args.get(1), desync_fwmark)?;
+            let dst = extract_dst(&raw).map_err(|_| mlua::Error::external("bad ip4/ip6 header"))?;
+            let ok = raw_sender
+                .borrow_mut()
+                .send_repeat(repeats, dst, fwmark, ifout.as_deref(), &raw)
+                .is_ok();
+            Ok(ok)
+        })?,
+    )?;
+
+    globals.set(
+        "rawsend_dissect",
+        lua.create_function(move |lua, args: Variadic<Value>| {
+            check_argc_range("rawsend_dissect", &args, 1, 3)?;
+            let Value::Table(dis_tbl) = &args[0]
+            else
+            {
+                return Err(mlua::Error::external("bad argument #1 to 'rawsend_dissect' (table expected)"));
+            };
+            let (repeats, fwmark, ifout) = parse_rawsend_opts(lua, args.get(1), desync_fwmark)?;
+            let rec_opts = parse_reconstruct_opts(lua, args.get(2))?;
+            let dis = lua_to_dissect(lua, dis_tbl)?;
+            let packet = reconstruct_packet(&dis, &rec_opts)
+                .map_err(|_| mlua::Error::external("invalid dissect data"))?;
+            let dst = extract_dst(&packet).map_err(|_| mlua::Error::external("bad ip4/ip6 header"))?;
+            let ok = sender
+                .borrow_mut()
+                .send_repeat(repeats, dst, fwmark, ifout.as_deref(), &packet)
+                .is_ok();
+            Ok(ok)
+        })?,
+    )?;
+
+    Ok(())
 }

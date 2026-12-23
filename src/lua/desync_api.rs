@@ -15,7 +15,7 @@ use crate::conntrack::{ConntrackPool, CtrackEntry};
 /// Runtime configuration flags read by Lua desync host helpers.
 use crate::lua::constants::LuaConfig;
 /// Conntrack-to-Lua table serializer used by `conntrack_feed`.
-use crate::lua::ctrack_encode::ctrack_to_lua;
+use crate::lua::desync_encode::ctrack_to_lua;
 /// Lua table serializers for `execution_plan` entries, arguments, ranges, and payload masks.
 use crate::lua::desync_encode::{
     build_action_args_table, desync_instance_name, packet_range_to_lua, payload_mask_to_lua_table,

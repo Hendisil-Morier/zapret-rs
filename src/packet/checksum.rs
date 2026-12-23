@@ -4,10 +4,10 @@
 use crate::packet::constants::{IP_BASE_LEN, IPPROTO_ICMPV6, IPPROTO_TCP, IPPROTO_UDP};
 /// Packet result alias and typed error variants.
 use crate::packet::dissecter::PEResult;
+/// Layer-3 and layer-4 header structure validators.
+use crate::packet::dissecter::{check_icmp_header, check_ipv6_header, check_tcp_header, check_udp_header};
 /// Error variant returned when an invalid header is passed for checksum calculation.
 use crate::packet::types::PacketError;
-/// Layer-3 and layer-4 header structure validators.
-use crate::packet::validate::{check_icmp_header, check_ipv6_header, check_tcp_header, check_udp_header};
 
 /// Decoded L3 endpoint addresses used to construct transport pseudo-headers.
 enum L3ChecksumTarget

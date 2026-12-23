@@ -4,7 +4,7 @@
 pub mod checksum;
 /// Wire-level protocol constants, sizes, flags, and Lua compatibility version.
 pub mod constants;
-/// Bounds-checked byte cursor, IPv4/TCP/UDP/ICMP header parsers, and full L3/L4 packet dissector.
+/// Bounds-checked byte cursor, header validators, IPv4/TCP/UDP/ICMP parsers, and L3/L4 packet dissector.
 pub mod dissecter;
 /// Standalone L3 and L4 wire header serializers.
 pub mod header_encode;
@@ -14,17 +14,17 @@ pub mod ipv6_ext;
 pub mod reconstruct;
 /// Dissected L3/L4 header structs, packet container, and [`PacketError`].
 pub mod types;
-/// Wire-level header bounds validators and destination extraction.
-pub mod validate;
 /// Zero-copy borrowed packet views for allocation-free packet inspection.
 pub mod view;
 
 /// Re-exported protocol constants for convenient crate-wide access.
 pub use constants::*;
-/// Re-exported bounds-checked cursor, result alias, and packet dissection functions.
+/// Re-exported bounds-checked cursor, result alias, packet dissection, and bounds validation functions.
 pub use dissecter::{
-    ByteReader, PEResult, dissect_icmp_header, dissect_ipv4_header, dissect_packet, dissect_tcp_header,
-    dissect_udp_header, parse_ipv4_header, parse_ipv4_tcp,
+    ByteReader, PEResult, check_icmp_header, check_ipv4_header, check_ipv4_payload, check_ipv6_header,
+    check_ipv6_payload, check_tcp_header, check_udp_header, check_udp_payload, dissect_icmp_header,
+    dissect_ipv4_header, dissect_packet, dissect_tcp_header, dissect_udp_header, extract_dst,
+    parse_ipv4_header, parse_ipv4_tcp,
 };
 /// Re-exported standalone header serializers.
 pub use header_encode::{
@@ -39,11 +39,6 @@ pub use reconstruct::{ReconstructOptions, reconstruct_packet};
 pub use types::{
     DissectedPacket, Dissecter, IcmpHeader, Ipv4Header, Ipv6ExtHeader, Ipv6Header, PacketError, TcpHeader,
     TcpOption, UdpHeader,
-};
-/// Re-exported header bounds validators and destination extractor.
-pub use validate::{
-    check_icmp_header, check_ipv4_header, check_ipv4_payload, check_ipv6_header, check_ipv6_payload,
-    check_tcp_header, check_udp_header, check_udp_payload, extract_dst,
 };
 /// Re-exported zero-copy packet view parser and types.
 pub use view::{

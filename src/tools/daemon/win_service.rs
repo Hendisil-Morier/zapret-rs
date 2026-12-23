@@ -9,7 +9,7 @@ use std::path::Path;
 use crate::config::CliArgs;
 /// Unified daemon startup and runtime error enum.
 #[cfg(windows)]
-use crate::tools::daemon::error::DaemonError;
+use crate::tools::daemon::common::DaemonError;
 
 /// Registered Windows Service name created and managed by `zapret-rs install --service`.
 pub const WINDOWS_SERVICE_NAME: &str = "zapret-rs";
@@ -54,7 +54,7 @@ mod scm
     /// UTF-16 NUL-terminated string helper for Win32 SCM registration.
     use crate::runtime::{quit_flag, to_utf16_nul};
     /// Shared daemon runtime error type.
-    use crate::tools::daemon::error::DaemonError;
+    use crate::tools::daemon::common::DaemonError;
     /// Core WinDivert startup and interception runner.
     use crate::tools::daemon::windows::run_daemon_windows_with_ready;
 

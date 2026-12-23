@@ -5,17 +5,17 @@ use crate::packet::constants::{
     ICMP_BASE_LEN, IP_BASE_LEN, IP_MF, IP_OFFMASK, IP6_BASE_LEN, IPPROTO_ICMP, IPPROTO_ICMPV6, IPPROTO_TCP,
     IPPROTO_UDP, TCP_BASE_LEN, TCP_KIND_END, TCP_KIND_MSS, TCP_KIND_NOOP, TCP_KIND_SCALE, UDP_BASE_LEN,
 };
+/// Wire header bounds validators and nibble extractors matching `zapret2`.
+use crate::packet::dissecter::{
+    check_icmp_header, check_ipv4_header, check_ipv4_payload, check_ipv6_header, check_ipv6_payload,
+    check_tcp_header, check_udp_header, check_udp_payload, lower_4bits, upper_4bits,
+};
 /// Option decoder and standalone ICMP header decoder reused only when materializing owned packets.
 use crate::packet::dissecter::{dissect_icmp_header, dissect_udp_header, parse_tcp_option};
 /// Zero-allocation IPv6 extension-header chain scanner and materializer.
 use crate::packet::ipv6_ext::{dissect_ipv6_base, scan_ipv6_exthdrs_bounds, walk_ipv6_exthdrs};
 /// Owned dissected packet structs constructed lazily when Lua execution runs.
 use crate::packet::types::{DissectedPacket, IcmpHeader, Ipv4Header, TcpHeader, UdpHeader};
-/// Wire header bounds validators and nibble extractors matching `zapret2`.
-use crate::packet::validate::{
-    check_icmp_header, check_ipv4_header, check_ipv4_payload, check_ipv6_header, check_ipv6_payload,
-    check_tcp_header, check_udp_header, check_udp_payload, lower_4bits, upper_4bits,
-};
 
 /// RFC 7323 maximum legal TCP window scale shift value (`14`).
 const TCP_MAX_WINDOW_SCALE: u8 = 14;

@@ -10,10 +10,10 @@ use std::sync::atomic::AtomicBool;
 /// Core `mlua` types for table manipulation, functions, and variadic arguments.
 use mlua::{Function, Lua, Value, Variadic};
 
-/// Typed error wrapper for Lua engine operations.
-use crate::lua::error::LuaEngineError;
 /// Argument validation and value extraction helpers.
 use crate::lua::helpers::{check_argc, check_argc_range, coerce_i64, is_truthy, require_strict_str};
+/// Typed error wrapper for Lua engine operations.
+use crate::lua::runtime::LuaEngineError;
 /// Top-level LuaJIT runtime orchestrator managing periodic GC and `mlua::Lua` state.
 use crate::lua::runtime::LuaRuntime;
 /// Monotonic boottime clock reader, callback loop runner, and scheduled timer pool.

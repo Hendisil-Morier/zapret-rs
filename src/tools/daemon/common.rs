@@ -1,34 +1,106 @@
-//! Shared control IPC, timer-loop, port-range, and packet-dispatch helpers across Linux and Windows daemons.
+//! Shared control IPC, error enum, timer-loop, port-range, and packet-dispatch helpers across daemons.
 
 /// Interior mutability for sharing [`DesyncEngine`] across event-loop callbacks.
 use std::cell::RefCell;
 /// Path passed into daemon metadata and control server startup.
 use std::path::Path;
+/// Path buffer carried inside Lua script and list file diagnostics.
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
 /// Shared lock-free telemetry hub for control IPC subscribers.
 use std::sync::Arc;
 /// Poll timeout duration derived from the active timer pool deadline.
 use std::time::Duration;
 
-/// Resolved application config, CLI options, and resolver shared by OS daemon runners.
-use crate::config::{AppConfig, CliArgs, resolve_config};
-/// Cross-platform control IPC server, metadata payload, and telemetry hub.
-use crate::control::{ControlServer, ControlServerConfig, DaemonStatusMeta, TelemetryHub};
+/// Typed `thiserror` derive macro implemented across `zapret-rs` domain error enums.
+use thiserror::Error;
+
+/// Resolved application config, CLI options, error type, and resolver shared by OS daemon runners.
+use crate::config::{AppConfig, CliArgs, ConfigError, resolve_config};
+/// Cross-platform control IPC server, error type, metadata payload, and telemetry hub.
+use crate::control::{
+    ControlServer, ControlServerConfig, ControlServerError, DaemonStatusMeta, TelemetryHub,
+};
 /// Stateful DPI desync engine and profile-name collector.
 use crate::desync::{DesyncEngine, collect_profile_names};
-/// Packet decision verdict and captured queued packet passed through the engine.
-use crate::intercepter::{Decision, QueuedPacket};
-/// Global Ctrl-C / shutdown flag shared by no-intercept daemon loops.
-use crate::runtime::quit_flag;
+/// Unified library-wide error enum aggregating core subsystem errors.
+use crate::error::ZapretError;
+/// Packet decision verdict, error type, and captured queued packet passed through the engine.
+use crate::intercepter::{Decision, IntercepterError, QueuedPacket};
+/// Embedded LuaJIT initialization, script loading, and callback errors.
+use crate::lua::LuaEngineError;
+/// Raw L3 socket / WinDivert injector errors.
+use crate::rawsend::RawSendError;
+/// Process error type and global Ctrl-C / shutdown flag shared by no-intercept daemon loops.
+use crate::runtime::{ProcessError, quit_flag};
 /// Shared packet counters and decoded packet telemetry record builder.
 use crate::telemetry::{PacketCounters, build_packet_record};
 /// Monotonic boottime clock, scheduled Lua timer pool, and `--intercept=0` runner.
 use crate::timer::{TimerPool, boottime_ms, duration_until, run_no_intercept_callbacks};
-/// Shared daemon startup and event-loop error type.
-use crate::tools::daemon::error::DaemonError;
 /// Fallback `config.toml` daemon override loader when CLI/`nfqws2.toml` omit them.
 use crate::tools::daemon::overrides::DaemonAppOverrides;
 /// Inclusive TCP/UDP port range collector matching active `engine` profiles.
 use crate::tools::strat::firewall::{PortRangePair, collect_config_port_ranges};
+
+/// Unified error type surfaced cleanly from `nfqws2` startup and event loops.
+#[derive(Debug, Error)]
+pub enum DaemonError
+{
+    /// Core library subsystem error forwarded transparently through [`ZapretError`].
+    #[error("{0}")]
+    Core(#[from] ZapretError),
+    /// Temporary `nftables` queue rule installation failure when `--nft` is enabled.
+    #[cfg(target_os = "linux")]
+    #[error("temporary nftables setup failed: {0}")]
+    Nft(#[source] std::io::Error),
+    /// Referenced `--lua-init` script file could not be opened under active privileges.
+    #[cfg(target_os = "linux")]
+    #[error("cannot open Lua init script '{}': {source}", path.display())]
+    ScriptIo
+    {
+        /// Filesystem path of the unreadable startup Lua script.
+        path: PathBuf,
+        /// Underlying OS error returned by `File::open`.
+        #[source]
+        source: std::io::Error,
+    },
+    /// Referenced hostlist, ipset, autohostlist, or debug log file failed validation.
+    #[cfg(target_os = "linux")]
+    #[error("cannot load list file '{}': {source}", path.display())]
+    ListIo
+    {
+        /// Filesystem path of the invalid or inaccessible list file.
+        path: PathBuf,
+        /// Underlying OS or gzip decoding error.
+        #[source]
+        source: std::io::Error,
+    },
+}
+
+/// Forwards subsystem error enums into [`DaemonError::Core`] via [`ZapretError`].
+macro_rules! impl_daemon_from_core {
+    ( $( $err:ty ),+ $(,)? ) => {
+        $(
+            impl From<$err> for DaemonError
+            {
+                fn from(err: $err) -> Self
+                {
+                    Self::Core(err.into())
+                }
+            }
+        )+
+    };
+}
+
+impl_daemon_from_core!(
+    ConfigError,
+    ControlServerError,
+    ProcessError,
+    RawSendError,
+    LuaEngineError,
+    IntercepterError,
+    std::io::Error,
+);
 
 /// Resolves `AppConfig` from CLI/`nfqws2.toml`, falling back to sibling `config.toml` overrides.
 pub(crate) fn resolve_daemon_config(cli: &CliArgs) -> Result<AppConfig, DaemonError>
