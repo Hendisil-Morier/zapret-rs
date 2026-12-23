@@ -8,7 +8,7 @@ use zapret_rs::tools::{
     extract_bundled_lua, heal_missing_lua_init_entries, heal_missing_lua_init_toml,
     relocate_missing_lua_in_dir,
 };
-use zapret_rs::tui::daemon_launch::extract_systemd_failure_detail;
+use zapret_rs::tui::daemon::launch::extract_systemd_failure_detail;
 
 #[test]
 fn relocates_missing_bundled_lua_scripts_while_leaving_existing_and_custom_scripts_alone()

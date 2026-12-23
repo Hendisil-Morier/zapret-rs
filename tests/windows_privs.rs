@@ -26,7 +26,7 @@ use zapret_rs::tools::{
 /// TUI Windows Service vs Scheduled Task selection and Tab 5 status note formatters under test.
 #[cfg(feature = "tui")]
 use zapret_rs::tui::{
-    daemon_launch::{WindowsLaunchBackend, select_windows_launch_backend},
+    daemon::launch::{WindowsLaunchBackend, select_windows_launch_backend},
     status_probe::format_windows_background_runner_note,
 };
 

@@ -14,9 +14,9 @@ use crate::tools::active_firewall_backend;
 /// Symlink-safe TOML writer, `~/` expansion, `nft` table constant, and TOML merge helpers.
 use crate::tools::{FirewallHandle, STRAT_FINDER_NFT_TABLE, merge_nfqws2_toml};
 /// Shared stop-wait state machine reused when halting `nfqws2` prior to starting a scan.
-use crate::tui::daemon_cycle::{CycleInputs, CyclePhase, CycleStep, next_step};
+use crate::tui::daemon::cycle::{CycleInputs, CyclePhase, CycleStep, next_step};
 /// Detached `systemd` / standalone `nfqws2 --daemon` background launcher.
-use crate::tui::daemon_launch::{DaemonLaunchOutcome, launch_external_daemon};
+use crate::tui::daemon::launch::{DaemonLaunchOutcome, launch_external_daemon};
 /// Tab 5 host install/uninstall execution, modal outcome, and sudo prompt helper.
 use crate::tui::install::actions::{HostModalOutcome, execute_host_modal, modal_needs_password};
 /// Floating authentication modal helpers and silent `sudo` executor.

@@ -124,7 +124,7 @@ fn tui_daemon_launch_uses_valid_nft_false_flag()
 {
     use clap::Parser as _;
     use zapret_rs::config::CliArgs;
-    use zapret_rs::tui::daemon_launch::build_daemon_common_args;
+    use zapret_rs::tui::daemon::launch::build_daemon_common_args;
 
     let args = build_daemon_common_args(Path::new("/tmp/nfqws2.toml"), Path::new("/tmp/control.sock"), true);
     let mut full = vec![std::ffi::OsString::from("nfqws2"), "--intercept=0".into()];

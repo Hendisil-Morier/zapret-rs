@@ -6,7 +6,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::time::Duration;
 
 /// Pure state machine under test.
-use zapret_rs::tui::daemon_cycle::{CycleInputs, CyclePhase, CycleStep, STOP_TIMEOUT, next_step};
+use zapret_rs::tui::daemon::cycle::{CycleInputs, CyclePhase, CycleStep, STOP_TIMEOUT, next_step};
 /// Application state and the action it emits for the runner.
 use zapret_rs::tui::{ActiveTab, AppAction, AppState, RunStatus};
 

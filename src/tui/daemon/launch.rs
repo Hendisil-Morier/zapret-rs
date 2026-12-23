@@ -42,9 +42,9 @@ use crate::tui::state::AppState;
 use crate::tui::tab2_session::{Tab2Session, attach_to_socket};
 
 /// Systemd service launcher and journal diagnostics.
-pub use crate::tui::daemon_systemd::extract_systemd_failure_detail;
+pub use crate::tui::daemon::systemd::extract_systemd_failure_detail;
 /// Internal systemd unit detection and restart helpers.
-use crate::tui::daemon_systemd::{has_systemd_unit, start_via_systemd};
+use crate::tui::daemon::systemd::{has_systemd_unit, start_via_systemd};
 
 /// Maximum time to wait for a newly launched background daemon to bind its control socket.
 const DAEMON_START_TIMEOUT: Duration = Duration::from_secs(3);

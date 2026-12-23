@@ -13,7 +13,7 @@ use crate::tui::actions::{PendingScanStart, poll_active_scan, poll_pending_scan}
 /// Bracketed/`Ctrl+v` clipboard paste handler invoked for `Event::Paste`.
 use crate::tui::clipboard_context::apply_paste_to_state;
 /// Stop-then-start daemon restart job and its per-tick driver.
-use crate::tui::daemon_cycle::{DaemonCycle, poll_daemon_cycle};
+use crate::tui::daemon::cycle::{DaemonCycle, poll_daemon_cycle};
 /// Mouse click and scroll wheel handler aligned to `ratatui` panel layouts.
 use crate::tui::mouse::handle_mouse_event;
 /// Keyboard action executor handling daemon, scan, config, and modal triggers.

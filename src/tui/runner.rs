@@ -33,7 +33,7 @@ use crate::tui::app_config_save::save_hints_prefs_only;
 /// Context-aware clipboard copy and bracketed/`Ctrl+v` paste handlers.
 use crate::tui::clipboard_context::{copy_context_selection, paste_clipboard_into_state};
 /// Stop-then-start daemon restart launcher.
-use crate::tui::daemon_cycle::begin_restart;
+use crate::tui::daemon::cycle::begin_restart;
 /// Tab 6 Domain Manager deletion, exclude transfer, reload, and debug-toggle helpers.
 use crate::tui::hostlist_ops::{
     delete_selected_hostlist_domain, move_selected_hostlist_entry, reload_hostlist_entries,

@@ -12,12 +12,8 @@ pub mod app_config_save;
 pub mod clipboard;
 /// Context-aware TUI copy selection extraction and active-input paste handlers.
 pub mod clipboard_context;
-/// Stop-then-start daemon cycle behind the Tab 2 restart key.
-pub mod daemon_cycle;
-/// Detached background `nfqws2` and `systemd` daemon launcher for persistent Tab 2 starts.
-pub mod daemon_launch;
-/// Systemd unit management and journal failure diagnostics for `zapret-rs.service`.
-pub mod daemon_systemd;
+/// Daemon lifecycle orchestration, detached background launch, and systemd integration for Tab 2.
+pub mod daemon;
 /// Plain-text diagnostic report exporter (`zapret-rs-debug.txt`) bound to `[d]` on Tab 5.
 pub mod debug_report;
 /// Unprivileged `$VISUAL`/`$EDITOR` launcher and starter TOML builder for Tab 3.

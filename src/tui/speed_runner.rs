@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use crate::tools::{CurlProbeBackend, IpFamily, SpeedSample, SpeedTarget, measure};
 /// Reused daemon start/stop helpers and stop-timeout constant.
 use crate::tui::actions::try_start_or_attach;
-use crate::tui::daemon_cycle::STOP_TIMEOUT;
+use crate::tui::daemon::cycle::STOP_TIMEOUT;
 use crate::tui::remote::detect_control_socket;
 use crate::tui::session::TerminalSession;
 use crate::tui::speed::{Side, SpeedPhase, build_scoped_targets, effective_speed_domains};

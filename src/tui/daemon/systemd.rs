@@ -10,7 +10,7 @@ use crate::runtime::resolve_trusted_system_bin;
 /// Passwordless `sudo` probe for unprivileged TUI sessions launching `systemd` units.
 use crate::tools::sudo_needs_password;
 /// Shared launcher outcome enum and active-config sync/socket attach helpers.
-use crate::tui::daemon_launch::{
+use crate::tui::daemon::launch::{
     DaemonLaunchOutcome, SocketAttachResult, sync_active_toml_to_disk, wait_and_attach_socket_typed,
 };
 /// Mutable TUI application state holding active config and UID.
