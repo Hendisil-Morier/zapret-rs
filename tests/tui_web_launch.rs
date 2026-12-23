@@ -106,7 +106,8 @@ fn global_w_key_opens_mode_modal_and_selects_lan_or_localhost()
 #[test]
 fn web_ui_launches_serves_healthz_displays_in_tabs_and_stops_on_second_w()
 {
-    let mut state = AppState::new(None, None, false);
+    let isolated_cfg = std::env::temp_dir().join(format!("zapret-rs-web-no-cfg-{}.toml", std::process::id()));
+    let mut state = AppState::new(Some(isolated_cfg), None, false);
     state.tab = ActiveTab::Run;
 
     let active = launch_web_ui(

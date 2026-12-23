@@ -126,7 +126,9 @@ fn verify_finder_mouse_panel(state: &mut AppState)
 #[test]
 fn mouse_interacts_with_finder_run_config_and_speed_panels()
 {
-    let mut state = AppState::new(None, None, false);
+    let isolated_cfg =
+        std::env::temp_dir().join(format!("zapret-rs-mouse-no-cfg-{}.toml", std::process::id()));
+    let mut state = AppState::new(Some(isolated_cfg), None, false);
 
     // Tab 1: click ProtoHttp row (body starts at y=3, inner row 0=y=4 -> ProtoHttp is y=5).
     verify_finder_mouse_panel(&mut state);
