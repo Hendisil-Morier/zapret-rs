@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 /// Parsed daemon configuration and CLI overrides updated from `DaemonAppOverrides`.
 use crate::config::{AppConfig, CliArgs};
 /// Default `nfqws2.toml` path and `~/` home expansion shared across headless and TUI code.
-use crate::tools::strat::interactive::{default_output_config_path, expand_tilde};
+use crate::tools::paths::{default_output_config_path, expand_tilde};
 
 /// Persistent daemon overrides loaded from `config.toml` and applied onto `nfqws2` launches.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

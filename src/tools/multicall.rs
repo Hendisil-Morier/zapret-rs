@@ -17,7 +17,7 @@ use crate::tools::dns::run_dns_cli;
 /// Self-installer and uninstaller CLI runners (`install` / `uninstall`).
 use crate::tools::installer::{run_install_cli, run_uninstall_cli};
 /// Shared `ip2net` subnet aggregator runner.
-use crate::tools::ip2net_cli::run_ip2net_cli;
+use crate::tools::ip2net::cli::run_ip2net_cli;
 /// Shared `mdig` multi-threaded DNS resolver runner.
 use crate::tools::mdig::cli::run_mdig_cli;
 /// Shared `strat_finder` CLI runner (`scan` / `strat_finder`).

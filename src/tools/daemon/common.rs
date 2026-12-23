@@ -26,7 +26,7 @@ use crate::timer::{TimerPool, boottime_ms, duration_until, run_no_intercept_call
 /// Shared daemon startup and event-loop error type.
 use crate::tools::daemon::error::DaemonError;
 /// Fallback `config.toml` daemon override loader when CLI/`nfqws2.toml` omit them.
-use crate::tools::daemon_overrides::DaemonAppOverrides;
+use crate::tools::daemon::overrides::DaemonAppOverrides;
 /// Inclusive TCP/UDP port range collector matching active `engine` profiles.
 use crate::tools::strat::firewall::{PortRangePair, collect_config_port_ranges};
 

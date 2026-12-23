@@ -2,8 +2,6 @@
 
 /// Daemon CLI dispatcher and Linux/Windows event-loop runtimes.
 pub mod daemon;
-/// Shared `config.toml` daemon override model and path helpers reused across TUI and headless runners.
-pub mod daemon_overrides;
 /// OS-level DNS and encrypted DNS (DoH/DoT) preset manager and CLI (`dns`).
 pub mod dns;
 /// Embedded and user-overlaid DNS/DoH preset catalog loader (`config/dns.toml`).
@@ -14,10 +12,8 @@ pub mod installer;
 pub mod installer_sys;
 /// Windows WinDivert cleanup and Task Scheduler / service installer helpers.
 pub mod installer_win;
-/// IPv4/IPv6 single-address and CIDR subnet aggregator (`zapret2/ip2net`).
+/// IPv4/IPv6 single-address and CIDR subnet aggregator (`zapret2/ip2net`) and CLI runner.
 pub mod ip2net;
-/// Shared `ip2net` CLI runner (`run_ip2net_cli`).
-pub mod ip2net_cli;
 /// Compile-time bundled Lua scripts and fallback extractor into user/system data paths.
 pub mod lua_bundle;
 /// Multi-threaded DNS resolver, RFC 1035 query/reply codec, and `mdig` CLI runner.
@@ -36,9 +32,7 @@ pub mod web;
 /// Public API re-export for the shared `nfqws2` daemon CLI entry point.
 pub use daemon::run_nfqws2_cli;
 /// Public API re-exports for shared `config.toml` daemon override helpers.
-pub use daemon_overrides::{
-    DaemonAppOverrides, default_autohostlist_debug_path, read_app_autohostlist_debug,
-};
+pub use daemon::{DaemonAppOverrides, default_autohostlist_debug_path, read_app_autohostlist_debug};
 /// Public API re-exports for OS DNS/DoH preset status, apply, catalog, and CLI runner.
 pub use dns::{DnsPreset, DnsStatus, apply_dns_preset, apply_dns_spec, detect_dns_status, run_dns_cli};
 /// Public API re-exports for embedded and user-overlaid DNS preset catalogs (`config/dns.toml`).
@@ -62,13 +56,13 @@ pub use installer_win::{
     is_windows_task_installed, query_windows_service_state, start_windows_service_detached,
     start_windows_task_detached,
 };
+/// Public API re-export for the shared `ip2net` CLI entry point.
+pub use ip2net::run_ip2net_cli;
 /// Public API re-exports for `ip2net` configuration, validation, and streaming execution.
 pub use ip2net::{
     Ip2NetConfig, Ip2NetError, Ip2NetFamily, parse_prefix_length, parse_v4_threshold, parse_v6_threshold,
     run_ip2net,
 };
-/// Public API re-export for the shared `ip2net` CLI entry point.
-pub use ip2net_cli::run_ip2net_cli;
 /// Public API re-exports for compile-time bundled Lua scripts, discovery, and XDG extraction.
 pub use lua_bundle::{
     BUNDLED_LUA_SCRIPTS, default_user_lua_dir, detect_lua_dir, extract_bundled_lua,
