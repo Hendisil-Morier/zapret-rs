@@ -163,30 +163,19 @@ impl QueueCatcher
                 break;
             }
 
-            let mut pfd = libc::pollfd {
-                fd: self
-                    .queue
+            let Some(revents) = crate::runtime::poll_fd_events(
+                self.queue
                     .as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            };
-            // SAFETY: `pfd` points to one initialized stack `libc::pollfd` entry for the duration of `poll`.
-            let rc = unsafe { libc::poll(&raw mut pfd, 1, timeout_ms) };
-            if rc < 0
-            {
-                let err = std::io::Error::last_os_error();
-                if err.kind() == ErrorKind::Interrupted
-                {
-                    continue;
-                }
-                return Err(err.into());
-            }
-            if rc == 0
+                libc::POLLIN,
+                timeout_ms,
+                true,
+            )?
+            else
             {
                 continue;
-            }
+            };
 
-            if (pfd.revents & libc::POLLIN) != 0
+            if (revents & libc::POLLIN) != 0
             {
                 if self.drain_ready_messages(stop, &mut on_packet)?
                 {
@@ -194,9 +183,9 @@ impl QueueCatcher
                 }
                 continue;
             }
-            if (pfd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL)) != 0
+            if (revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL)) != 0
             {
-                return Err(IntercepterError::PollError(pfd.revents));
+                return Err(IntercepterError::PollError(revents));
             }
         }
         Ok(())

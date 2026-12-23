@@ -338,22 +338,10 @@ pub(crate) fn unlink_if_same_socket(path: &Path, expected_dev: u64, expected_ino
 #[cfg(unix)]
 pub(crate) fn poll_listener_readable(listener: &UnixListener, timeout_ms: i32) -> bool
 {
-    let mut pfd = libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-    loop
-    {
-        // SAFETY: `pfd` points to a single initialized `pollfd` struct referencing `listener`'s fd.
-        let rc = unsafe { libc::poll(&raw mut pfd, 1, timeout_ms) };
-        if rc < 0
-        {
-            let err = std::io::Error::last_os_error();
-            if err.kind() == ErrorKind::Interrupted
-            {
-                continue;
-            }
-            return false;
-        }
-        return rc > 0 && (pfd.revents & (libc::POLLIN | libc::POLLERR | libc::POLLHUP)) != 0;
-    }
+    matches!(
+        crate::runtime::poll_fd_events(listener.as_raw_fd(), libc::POLLIN, timeout_ms, false),
+        Ok(Some(revents)) if (revents & (libc::POLLIN | libc::POLLERR | libc::POLLHUP)) != 0
+    )
 }
 
 /// Binds a non-blocking loopback TCP listener on non-Unix targets and writes its port to `path`.

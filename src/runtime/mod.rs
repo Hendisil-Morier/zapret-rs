@@ -40,6 +40,8 @@ pub use process::{
     parse_uid_spec, resolve_identity, resolve_user_spec,
 };
 /// Re-exported signal handler registration and atomic flag helpers.
+#[cfg(unix)]
+pub use signals::poll_fd_events;
 pub use signals::{
     install_signal_handlers, quit_flag, reload_flag, reset_signal_flags, take_reload_requested,
 };

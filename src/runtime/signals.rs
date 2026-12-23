@@ -128,3 +128,37 @@ pub fn install_signal_handlers() -> Result<(), ProcessError>
     reset_signal_flags();
     Ok(())
 }
+
+/// Polls one Unix file descriptor for `events` up to `timeout_ms`.
+///
+/// When `return_on_eintr` is `true`, `EINTR` returns `Ok(None)` so callers can re-check stop flags;
+/// otherwise `EINTR` retries automatically.
+#[cfg(unix)]
+pub fn poll_fd_events(
+    fd: libc::c_int,
+    events: libc::c_short,
+    timeout_ms: i32,
+    return_on_eintr: bool,
+) -> std::io::Result<Option<libc::c_short>>
+{
+    let mut pfd = libc::pollfd { fd, events, revents: 0 };
+    loop
+    {
+        // SAFETY: `pfd` points to one initialized stack `libc::pollfd` entry for the duration of `poll`.
+        let rc = unsafe { libc::poll(&raw mut pfd, 1, timeout_ms) };
+        if rc < 0
+        {
+            let err = std::io::Error::last_os_error();
+            if err.kind() == std::io::ErrorKind::Interrupted
+            {
+                if return_on_eintr
+                {
+                    return Ok(None);
+                }
+                continue;
+            }
+            return Err(err);
+        }
+        return Ok((rc > 0).then_some(pfd.revents));
+    }
+}
