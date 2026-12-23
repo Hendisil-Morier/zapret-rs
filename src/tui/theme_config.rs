@@ -11,6 +11,96 @@ pub use crate::tui::theme_presets::{
     DEFAULT_THEMES_TOML, PRESET_NAMES, Theme, format_color, parse_color, parse_preset_catalog,
 };
 
+/// Declares `THEME_FILE_KEYS`, [`RawThemeFile`], `Theme::apply_raw_overrides`, and `Theme::color_entries`
+/// from one single ordered list of palette fields.
+macro_rules! define_theme_schema {
+    (
+        $(
+            $(#[$doc:meta])*
+            $field:ident
+        ),+ $(,)?
+    ) => {
+        /// Theme palette field names recognized when importing a standalone `theme.toml` fragment.
+        pub(crate) const THEME_FILE_KEYS: &[&str] = &[
+            "preset",
+            $( stringify!($field), )+
+        ];
+
+        /// Raw TOML schema accepted from imported `theme.toml` fragments, `[theme]` in `config.toml`, or `--theme`.
+        #[derive(Debug, Clone, Default, Deserialize)]
+        #[serde(deny_unknown_fields)]
+        pub(crate) struct RawThemeFile
+        {
+            /// Optional base preset name (`neon`, `tokyo`, `dracula`, `gruvbox`, `ansi`).
+            preset: Option<String>,
+            $(
+                $(#[$doc])*
+                $field: Option<String>,
+            )+
+        }
+
+        impl Theme
+        {
+            /// Returns all customizable `(toml_key, color)` pairs in canonical display order.
+            pub(crate) fn color_entries(self) -> [(&'static str, ratatui::style::Color); 16]
+            {
+                [
+                    $( (stringify!($field), self.$field), )+
+                ]
+            }
+
+            /// Applies every present color override from `raw`, returning `true` when any override took effect.
+            fn apply_raw_overrides(&mut self, raw: &RawThemeFile) -> Result<bool, String>
+            {
+                let mut overridden = false;
+                $(
+                    if let Some(spec) = raw.$field.as_deref()
+                    {
+                        self.$field = parse_color(spec)?;
+                        overridden = true;
+                    }
+                )+
+                Ok(overridden)
+            }
+        }
+    };
+}
+
+define_theme_schema! {
+    /// Override for primary accent.
+    accent,
+    /// Override for bright accent.
+    accent_bright,
+    /// Override for panel border color.
+    frame,
+    /// Override for informational label color.
+    info,
+    /// Override for success accent.
+    ok,
+    /// Override for bright success accent.
+    ok_bright,
+    /// Override for warning accent.
+    warn,
+    /// Override for bright warning/keycap accent.
+    warn_bright,
+    /// Override for error accent.
+    err,
+    /// Override for bright error accent.
+    err_bright,
+    /// Override for special/desync accent.
+    special,
+    /// Override for bright magenta/profile accent.
+    special_bright,
+    /// Override for primary body text.
+    text,
+    /// Override for secondary labels.
+    subtle,
+    /// Override for dimmed text and comments.
+    muted,
+    /// Override for active header/row highlight background.
+    highlight_bg,
+}
+
 impl Theme
 {
     /// Parses a TOML theme configuration string, starting from `preset` (or `neon`) and applying overrides.
@@ -20,7 +110,7 @@ impl Theme
         Self::from_raw(&raw)
     }
 
-    /// Builds a [`Theme`] from a parsed [`RawThemeFile`] override block.
+    /// Applies a parsed [`RawThemeFile`] onto its declared `preset` (or `neon` when omitted).
     pub(crate) fn from_raw(raw: &RawThemeFile) -> Result<Self, String>
     {
         let mut theme = match raw
@@ -32,143 +122,12 @@ impl Theme
             })?,
             None => Self::neon(),
         };
-        let mut overridden = false;
-        for (slot, val) in [
-            (
-                &mut theme.accent,
-                raw.accent
-                    .as_deref(),
-            ),
-            (
-                &mut theme.accent_bright,
-                raw.accent_bright
-                    .as_deref(),
-            ),
-            (
-                &mut theme.frame,
-                raw.frame
-                    .as_deref(),
-            ),
-            (
-                &mut theme.info,
-                raw.info
-                    .as_deref(),
-            ),
-            (
-                &mut theme.ok,
-                raw.ok
-                    .as_deref(),
-            ),
-            (
-                &mut theme.ok_bright,
-                raw.ok_bright
-                    .as_deref(),
-            ),
-            (
-                &mut theme.warn,
-                raw.warn
-                    .as_deref(),
-            ),
-            (
-                &mut theme.warn_bright,
-                raw.warn_bright
-                    .as_deref(),
-            ),
-            (
-                &mut theme.err,
-                raw.err
-                    .as_deref(),
-            ),
-            (
-                &mut theme.err_bright,
-                raw.err_bright
-                    .as_deref(),
-            ),
-            (
-                &mut theme.special,
-                raw.special
-                    .as_deref(),
-            ),
-            (
-                &mut theme.special_bright,
-                raw.special_bright
-                    .as_deref(),
-            ),
-            (
-                &mut theme.text,
-                raw.text
-                    .as_deref(),
-            ),
-            (
-                &mut theme.subtle,
-                raw.subtle
-                    .as_deref(),
-            ),
-            (
-                &mut theme.muted,
-                raw.muted
-                    .as_deref(),
-            ),
-            (
-                &mut theme.highlight_bg,
-                raw.highlight_bg
-                    .as_deref(),
-            ),
-        ]
-        {
-            if let Some(spec) = val
-            {
-                *slot = parse_color(spec)?;
-                overridden = true;
-            }
-        }
-        if overridden
+        if theme.apply_raw_overrides(raw)?
         {
             theme.name = "custom";
         }
         Ok(theme)
     }
-}
-
-/// Raw TOML schema accepted from imported `theme.toml` fragments, `[theme]` in `config.toml`, or `--theme`.
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct RawThemeFile
-{
-    /// Optional base preset name (`neon`, `tokyo`, `dracula`, `gruvbox`, `ansi`).
-    preset: Option<String>,
-    /// Override for primary accent.
-    accent: Option<String>,
-    /// Override for bright accent.
-    accent_bright: Option<String>,
-    /// Override for panel border color.
-    frame: Option<String>,
-    /// Override for informational label color.
-    info: Option<String>,
-    /// Override for success accent.
-    ok: Option<String>,
-    /// Override for bright success accent.
-    ok_bright: Option<String>,
-    /// Override for warning accent.
-    warn: Option<String>,
-    /// Override for bright warning/keycap accent.
-    warn_bright: Option<String>,
-    /// Override for error accent.
-    err: Option<String>,
-    /// Override for bright error accent.
-    err_bright: Option<String>,
-    /// Override for special/desync accent.
-    special: Option<String>,
-    /// Override for bright magenta/profile accent.
-    special_bright: Option<String>,
-    /// Override for primary body text.
-    text: Option<String>,
-    /// Override for secondary labels.
-    subtle: Option<String>,
-    /// Override for dimmed text and comments.
-    muted: Option<String>,
-    /// Override for active header/row highlight background.
-    highlight_bg: Option<String>,
 }
 
 /// Resolves a CLI `--theme <preset|path>` override into a [`Theme`].

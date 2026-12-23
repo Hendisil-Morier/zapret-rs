@@ -5,27 +5,8 @@ use std::path::{Path, PathBuf};
 
 /// Shared relative/tilde path scalar key list normalized during recursive `config.toml` imports.
 use crate::tui::app_config::APP_PATH_KEYS;
-
-/// Theme palette field names recognized when importing a standalone `theme.toml` fragment.
-const THEME_FILE_KEYS: &[&str] = &[
-    "preset",
-    "accent",
-    "accent_bright",
-    "frame",
-    "info",
-    "ok",
-    "ok_bright",
-    "warn",
-    "warn_bright",
-    "err",
-    "err_bright",
-    "special",
-    "special_bright",
-    "text",
-    "subtle",
-    "muted",
-    "highlight_bg",
-];
+/// Canonical theme palette field names shared with `theme_config`.
+use crate::tui::theme_config::THEME_FILE_KEYS;
 
 /// Maximum nested import depth permitted to prevent runaway recursion.
 const MAX_IMPORT_DEPTH: usize = 16;

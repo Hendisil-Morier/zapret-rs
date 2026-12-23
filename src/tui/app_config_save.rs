@@ -32,24 +32,10 @@ pub(crate) fn sparse_theme_table(theme: Theme) -> toml::Table
     let base = Theme::from_preset(base_name).unwrap_or_else(Theme::neon);
     let mut tbl = toml::Table::new();
     tbl.insert("preset".to_owned(), toml::Value::String(base_name.to_owned()));
-    for (key, cur, def) in [
-        ("accent", theme.accent, base.accent),
-        ("accent_bright", theme.accent_bright, base.accent_bright),
-        ("frame", theme.frame, base.frame),
-        ("info", theme.info, base.info),
-        ("ok", theme.ok, base.ok),
-        ("ok_bright", theme.ok_bright, base.ok_bright),
-        ("warn", theme.warn, base.warn),
-        ("warn_bright", theme.warn_bright, base.warn_bright),
-        ("err", theme.err, base.err),
-        ("err_bright", theme.err_bright, base.err_bright),
-        ("special", theme.special, base.special),
-        ("special_bright", theme.special_bright, base.special_bright),
-        ("text", theme.text, base.text),
-        ("subtle", theme.subtle, base.subtle),
-        ("muted", theme.muted, base.muted),
-        ("highlight_bg", theme.highlight_bg, base.highlight_bg),
-    ]
+    for ((key, cur), (_, def)) in theme
+        .color_entries()
+        .into_iter()
+        .zip(base.color_entries())
     {
         if cur != def
         {
