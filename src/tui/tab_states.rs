@@ -21,7 +21,7 @@ use crate::tools::{
     TargetedDomainEntry, default_output_config_path, detect_lua_dir,
 };
 /// Persistent Tab 1 scan preferences stored in centralized `config.toml`.
-use crate::tui::app_config::FinderPrefs;
+use crate::tui::config::app_config::FinderPrefs;
 /// Installed-executable path detection helper for Tab 5 host uninstall defaults.
 use crate::tui::install::actions::running_from_installed_bin_current_host;
 /// Composable Install/Uninstall checkbox option models stored on Tab 5 state.

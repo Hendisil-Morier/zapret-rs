@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 /// Relative/tilde path expansion shared with centralized `config.toml` scalar paths.
 use crate::tools::expand_tilde;
 /// Root `config.toml` relative path resolver used for optional `[hints].file`.
-use crate::tui::app_config_import::resolve_import_path;
+use crate::tui::config::import::resolve_import_path;
 /// Compiled/overridden hint copy catalog and strongly-typed hint identifiers.
 use crate::tui::hints::{HintCatalog, HintEntry, HintId, default_hints_override_path};
 

@@ -6,20 +6,22 @@ use std::path::Path;
 /// Shared `nfqws2.toml` default path, `~/` expander, and auto-detected Lua folder check.
 use crate::tools::{default_output_config_path, detect_lua_dir, expand_tilde};
 /// Theme and config table constructors for sparse TOML diffing.
-pub use crate::tui::app_config::AppRootOptions;
-use crate::tui::app_config::{FinderPrefs, ResolvedAppConfig, parse_app_config_str, save_app_config_to_path};
+pub use crate::tui::config::app_config::AppRootOptions;
+use crate::tui::config::app_config::{
+    FinderPrefs, ResolvedAppConfig, parse_app_config_str, save_app_config_to_path,
+};
 /// Path expansion and imported fragment classification helpers.
-use crate::tui::app_config_import::resolve_import_path;
+use crate::tui::config::import::resolve_import_path;
+/// Comment-preserving TOML preamble and section splicing helpers.
+use crate::tui::config::toml_splice::{
+    replace_sections, strip_root_assignments, update_root_scalars, update_single_root_string_scalar,
+};
 /// Runtime contextual hint preferences serialized sparsely into `[hints]`.
 use crate::tui::hints::state::HintsPrefs;
 /// Keybinding schema compared against built-in defaults before serializing.
 use crate::tui::keybinds::schema::Keybinds;
 /// Palette slot formatter and built-in baseline preset lookup.
 use crate::tui::theme_config::{Theme, format_color};
-/// Comment-preserving TOML preamble and section splicing helpers.
-use crate::tui::toml_splice::{
-    replace_sections, strip_root_assignments, update_root_scalars, update_single_root_string_scalar,
-};
 
 /// Header written on freshly auto-generated `config.toml` files.
 const SPARSE_HEADER: &str = "# zapret-rs TUI configuration (~/.config/zapret-rs/config.toml)\n\

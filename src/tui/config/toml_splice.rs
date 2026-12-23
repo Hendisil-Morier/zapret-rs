@@ -4,7 +4,7 @@
 use std::path::Path;
 
 /// Grouped root-level `config.toml` scalar options spliced into the preamble.
-use crate::tui::app_config::AppRootOptions;
+use crate::tui::config::app_config::AppRootOptions;
 
 /// Splices `desired` `(key, optional_rendered_value)` pairs into the root TOML preamble, keeping comments.
 pub(crate) fn splice_root_scalars(doc: &str, desired: &[(&str, Option<String>)]) -> String

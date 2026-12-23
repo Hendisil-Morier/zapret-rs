@@ -15,7 +15,7 @@ use ratatui::{Terminal, backend::TestBackend};
 /// Default hints settings verified against compiled `config/config.toml`.
 use zapret_rs::tui::HintsPrefs;
 /// Centralized app config parser, serializer, and startup resolver under test.
-use zapret_rs::tui::app_config::{
+use zapret_rs::tui::config::app_config::{
     DEFAULT_APP_CONFIG_TOML, FinderPrefs, StartupConfigRequest, ensure_default_app_config_file,
     is_centralized_app_config, parse_app_config_str, render_app_config_toml, resolve_startup_app_config,
 };
@@ -484,7 +484,7 @@ fn config_classification_recognizes_settings_keybinds_and_control_socket()
         KeyList::deserialize_test("X")
     );
     let sock_only = "control_socket = \"/tmp/zapret-test.sock\"\n";
-    assert!(zapret_rs::tui::app_config::is_centralized_app_config(
+    assert!(zapret_rs::tui::config::app_config::is_centralized_app_config(
         sock_only,
         std::path::Path::new("custom.toml")
     ));
@@ -502,7 +502,7 @@ fn toml_splice_ignores_quoted_triple_quotes_and_preserves_section_detection()
     let doc = "lua_dir = \"'''\"\ncontrol_socket = \"\\\"\\\"\\\"\"\n[theme]\npreset = \"neon\"\n";
     fs::write(&cfg_path, doc).expect("write config.toml");
     let sock_path = std::path::Path::new("\"\"\"");
-    zapret_rs::tui::app_config_save::save_settings_surgically(
+    zapret_rs::tui::config::save::save_settings_surgically(
         &cfg_path,
         zapret_rs::tui::AppRootOptions {
             lua_dir: Some("'''"),

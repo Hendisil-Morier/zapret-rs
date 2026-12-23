@@ -8,7 +8,7 @@ use crate::tools::{
     mutate_hostlist_file, mutate_profile_domains_toml, mutate_sectioned_hostlist_file, write_config_nofollow,
 };
 /// Surgical single-scalar persistence for `autohostlist_debug` in centralized `config.toml`.
-use crate::tui::app_config_save::save_autohostlist_debug_only;
+use crate::tui::config::save::save_autohostlist_debug_only;
 /// Tab 6 column focus variant.
 use crate::tui::hostlist_tab::HostlistFocus;
 /// Mutable top-level TUI state updated by Tab 6 operations.

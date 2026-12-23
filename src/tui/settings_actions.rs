@@ -6,8 +6,8 @@ use ratatui::layout::{Position, Rect};
 /// Expansion of `~/` paths for `nfqws2.toml` and Lua directory overrides.
 use crate::tools::expand_tilde;
 /// Centralized `config.toml` parser, default generator, and surgical saver.
-use crate::tui::app_config::{ResolvedAppConfig, parse_app_config_str};
-use crate::tui::app_config_save::ensure_default_app_config_file;
+use crate::tui::config::app_config::{ResolvedAppConfig, parse_app_config_str};
+use crate::tui::config::save::ensure_default_app_config_file;
 /// Unprivileged `$VISUAL` / `$EDITOR` launcher reused for editing `config.toml`.
 use crate::tui::editor::{resolve_editor_command, spawn_unprivileged_editor};
 /// Complete remappable keymap baseline used when resetting modified bindings.
@@ -27,10 +27,10 @@ use crate::tui::state::AppState;
 pub(crate) fn save_app_config_from_settings(state: &mut AppState)
 {
     let finder = state.finder_prefs();
-    match crate::tui::app_config_save::save_settings_surgically_with_prefs(
+    match crate::tui::config::save::save_settings_surgically_with_prefs(
         &state.app_config_path,
         state.root_options(),
-        crate::tui::app_config_save::PersistentPrefs {
+        crate::tui::config::save::PersistentPrefs {
             finder: Some(&finder),
             hints: Some(
                 &state

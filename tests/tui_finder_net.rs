@@ -18,8 +18,8 @@ use zapret_rs::tools::{
     ScanLevel, ScanReport, StrategyMatch, StrategySpec, TargetScanResult, TomlRenderOptions, build_catalog,
 };
 /// TUI state, preferences, hints resolver, renderer, and Tab 5 status checks under test.
-use zapret_rs::tui::app_config::{DEFAULT_APP_CONFIG_TOML, parse_app_config_str};
-use zapret_rs::tui::app_config_save::{PersistentPrefs, render_sparse_app_config_with_prefs};
+use zapret_rs::tui::config::app_config::{DEFAULT_APP_CONFIG_TOML, parse_app_config_str};
+use zapret_rs::tui::config::save::{PersistentPrefs, render_sparse_app_config_with_prefs};
 use zapret_rs::tui::status_check::collect_component_statuses;
 use zapret_rs::tui::{
     ActiveTab, AppState, FinderField, HintId, RemoteDaemonMeta, active_hint_id, draw_app,

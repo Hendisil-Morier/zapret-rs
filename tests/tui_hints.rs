@@ -15,8 +15,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
 /// TUI config parser/saver helpers verified alongside `[hints]` persistence tests.
-use zapret_rs::tui::app_config::parse_app_config_str;
-use zapret_rs::tui::app_config_save::{
+use zapret_rs::tui::config::app_config::parse_app_config_str;
+use zapret_rs::tui::config::save::{
     PersistentPrefs, render_sparse_app_config_with_prefs, save_hints_prefs_only,
     save_settings_surgically_with_prefs,
 };

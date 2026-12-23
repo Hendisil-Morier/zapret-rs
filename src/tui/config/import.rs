@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 /// Shared relative/tilde path scalar key list normalized during recursive `config.toml` imports.
-use crate::tui::app_config::APP_PATH_KEYS;
+use crate::tui::config::app_config::APP_PATH_KEYS;
 /// Canonical theme palette field names shared with `theme_config`.
 use crate::tui::theme_config::THEME_FILE_KEYS;
 

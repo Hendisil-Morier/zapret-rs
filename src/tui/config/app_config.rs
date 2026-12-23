@@ -14,7 +14,7 @@ use crate::tools::{
     write_config_nofollow,
 };
 /// Recursive `import` / `imports` resolution and TOML table merging helper.
-use crate::tui::app_config_import::{load_merged_app_table, resolve_import_path};
+use crate::tui::config::import::{load_merged_app_table, resolve_import_path};
 /// Runtime contextual hint preferences stored under `[hints]` in `config.toml`.
 use crate::tui::hints::state::HintsPrefs;
 /// Complete remappable keybinding map across global chrome and all seven tabs.
@@ -65,7 +65,7 @@ pub(crate) const APP_PATH_KEYS: &[&str] =
     &["nfqws2_config", "lua_dir", "control_socket", "autohostlist_debug"];
 
 /// Built-in default centralized TUI config compiled into the binary from `config/config.toml`.
-pub const DEFAULT_APP_CONFIG_TOML: &str = include_str!("../../config/config.toml");
+pub const DEFAULT_APP_CONFIG_TOML: &str = include_str!("../../../config/config.toml");
 
 /// Keys exclusive to centralized TUI `config.toml`.
 const APP_CONFIG_ONLY_KEYS: &[&str] = &[
@@ -302,7 +302,7 @@ pub fn parse_app_config_str(
 }
 
 /// Re-exported sparse diff-only config generator and surgical saver for tests and callers.
-pub use crate::tui::app_config_save::{ensure_default_app_config_file, render_sparse_app_config};
+pub use crate::tui::config::save::{ensure_default_app_config_file, render_sparse_app_config};
 
 /// Scalar root-level `config.toml` preamble options shared across config renders and surgical saves.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

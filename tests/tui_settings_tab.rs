@@ -11,8 +11,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{Terminal, backend::TestBackend};
 
 /// Surgical `config.toml` writer and parser helpers under test.
-use zapret_rs::tui::app_config::parse_app_config_str;
-use zapret_rs::tui::app_config_save::save_settings_surgically;
+use zapret_rs::tui::config::app_config::parse_app_config_str;
+use zapret_rs::tui::config::save::save_settings_surgically;
 /// Shared TUI state, Tab 7 enums, hint modes, theme/keybind types, and top-level renderer.
 use zapret_rs::tui::{
     ActiveTab, AppAction, AppState, HintId, HintsMode, Keybinds, SettingsFocus, Theme, draw_app,
@@ -221,8 +221,8 @@ fn finder_prefs_persist_sparsely_in_config_toml_and_reload()
 {
     use zapret_rs::tools::{DomainScope, ScanLevel};
     use zapret_rs::tui::IpMode;
-    use zapret_rs::tui::app_config::parse_app_config_str;
-    use zapret_rs::tui::app_config_save::{PersistentPrefs, save_settings_surgically_with_prefs};
+    use zapret_rs::tui::config::app_config::parse_app_config_str;
+    use zapret_rs::tui::config::save::{PersistentPrefs, save_settings_surgically_with_prefs};
 
     let dir = std::env::temp_dir().join(format!("zapret-rs-finder-prefs-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -431,7 +431,7 @@ fn surgical_save_handles_theme_import_dotted_keys_and_invalid_abort()
 fn tab7_autohostlist_debug_edits_persists_and_resets_cleanly()
 {
     use zapret_rs::tools::read_app_autohostlist_debug;
-    use zapret_rs::tui::app_config_save::{PersistentPrefs, save_settings_surgically_with_prefs};
+    use zapret_rs::tui::config::save::{PersistentPrefs, save_settings_surgically_with_prefs};
 
     let dir = std::env::temp_dir().join(format!("zapret-rs-tab7-ahdbg-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

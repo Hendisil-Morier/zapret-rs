@@ -12,7 +12,7 @@ use zapret_rs::tools::{IpFamily, ProbeOutcome, ProbeProtocol, TargetScanResult};
 /// Mouse handler, config parsing, and state types under test.
 use zapret_rs::tui::{
     AppState, AuthModal, ModalPurpose, PromptKind, PromptModal,
-    app_config::{StartupConfigRequest, parse_app_config_str, resolve_startup_app_config},
+    config::app_config::{StartupConfigRequest, parse_app_config_str, resolve_startup_app_config},
     draw_app,
     mouse::handle_mouse_event,
     settings_tab::SettingsFocus,

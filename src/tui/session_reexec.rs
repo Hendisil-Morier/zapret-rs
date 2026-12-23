@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 /// Tilde path expansion and persistent daemon override model preserved across restarts.
 use crate::tools::{DaemonAppOverrides, expand_tilde};
 /// Persistent Finder preferences, centralized `config.toml` codec, and keybinding serializer.
-use crate::tui::app_config::{FinderPrefs, parse_app_config_str, render_app_config_toml};
+use crate::tui::config::app_config::{FinderPrefs, parse_app_config_str, render_app_config_toml};
 /// Application state updated from restored snapshot payloads.
 use crate::tui::state::AppState;
 /// Navigation tab and deferred post-restart action types.

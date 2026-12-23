@@ -2,16 +2,12 @@
 
 /// Side-effectful action executors bridging Tab 1/2/3 workers, `sudo` modals, and remote attach.
 pub mod actions;
-/// Centralized `~/.config/zapret-rs/config.toml` loader, writer, and startup option resolver.
-pub mod app_config;
-/// Recursive `import` / `imports` resolution and TOML table deep-merging for `config.toml`.
-pub mod app_config_import;
-/// Sparse diff-only `config.toml` serializer and comment-preserving updater.
-pub mod app_config_save;
 /// System clipboard and terminal OSC 52 I/O helpers.
 pub mod clipboard;
 /// Context-aware TUI copy selection extraction and active-input paste handlers.
 pub mod clipboard_context;
+/// Centralized `config.toml` loading, recursive import merging, sparse saving, and TOML splicing.
+pub mod config;
 /// Daemon lifecycle orchestration, detached background launch, and systemd integration for Tab 2.
 pub mod daemon;
 /// Plain-text diagnostic report exporter (`zapret-rs-debug.txt`) bound to `[d]` on Tab 5.
@@ -114,8 +110,6 @@ pub mod theme;
 pub mod theme_config;
 /// Built-in TUI `Theme` struct and vivid color palette presets.
 pub mod theme_presets;
-/// Comment-preserving TOML preamble and section splicing helpers.
-pub mod toml_splice;
 /// Navigation enums, form field descriptors, telemetry counters, and worker events.
 pub mod types;
 /// TUI side-effect executors for Blacklist (`hostlist_exclude`), Auto Hostlist, and Web UI actions.
@@ -126,7 +120,7 @@ pub mod workers;
 /// Re-exported shared telemetry counters, verdicts, decoded records, and builder.
 pub use crate::telemetry::{PacketCounters, PacketRecord, PacketVerdict, build_packet_record};
 /// Re-exported centralized app configuration loader, root options, persistent Finder prefs, and keybind types.
-pub use app_config::{AppRootOptions, FinderPrefs, ResolvedAppConfig};
+pub use config::{AppRootOptions, FinderPrefs, ResolvedAppConfig};
 /// Re-exported Tab 1 active network targeting and circular TOML rendering helpers.
 pub use finder_net::{discover_active_network_label, render_finder_scan_toml, resolve_finder_network_target};
 /// Re-exported contextual hint focus mapper helper.

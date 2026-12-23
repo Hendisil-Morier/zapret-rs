@@ -12,12 +12,14 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// Interactive path expansion and persistent daemon override model from `config.toml`.
 use crate::tools::{DaemonAppOverrides, expand_tilde};
-/// Centralized TUI `config.toml` defaults, root options, persistent Finder preferences, and startup resolution types.
-use crate::tui::app_config::{AppRootOptions, FinderPrefs, ResolvedAppConfig, default_app_config_path};
-/// Sparse surgical persistence helper writing `[finder]` updates into `config.toml`.
-use crate::tui::app_config_save::save_finder_prefs_only;
 /// Application clipboard shortcut detector mapping `Ctrl+v` / `Ctrl+y` cleanly before mode dispatch.
 use crate::tui::clipboard_context::has_paste_target;
+/// Centralized TUI `config.toml` defaults, root options, persistent Finder preferences, and startup resolution types.
+use crate::tui::config::app_config::{
+    AppRootOptions, FinderPrefs, ResolvedAppConfig, default_app_config_path,
+};
+/// Sparse surgical persistence helper writing `[finder]` updates into `config.toml`.
+use crate::tui::config::save::save_finder_prefs_only;
 /// Compiled and user-overridden contextual hint copy catalog.
 use crate::tui::hints::HintCatalog;
 /// Runtime contextual hint state and `[hints]` preferences from `config.toml`.
