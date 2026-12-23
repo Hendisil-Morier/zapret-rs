@@ -498,12 +498,14 @@ fn check_daemon_ipc(state: &AppState, win_svc_note: Option<&str>) -> ComponentCh
     };
 
     #[cfg(target_os = "linux")]
-    let svc_note = match Command::new("systemctl")
-        .args(["is-active", "zapret-rs.service"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
+    let svc_note = match crate::runtime::resolve_trusted_system_bin("systemctl").and_then(|bin| {
+        Command::new(bin)
+            .args(["is-active", "zapret-rs.service"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+    })
     {
         Ok(out) =>
         {

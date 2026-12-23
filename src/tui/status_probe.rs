@@ -115,12 +115,14 @@ fn check_packet_driver_raw(exe_path: &str, no_nft: bool) -> ComponentCheck
                     .to_owned(),
             };
         }
-        match Command::new("nft")
-            .arg("--version")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .output()
+        match crate::runtime::resolve_trusted_system_bin("nft").and_then(|bin| {
+            Command::new(bin)
+                .arg("--version")
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .output()
+        })
         {
             Ok(out)
                 if out
