@@ -473,10 +473,7 @@ impl AppState
         }
         if self
             .settings
-            .capturing_rebind
-            || self
-                .settings
-                .editing_option
+            .editing_option
         {
             return self.handle_settings_key(key);
         }

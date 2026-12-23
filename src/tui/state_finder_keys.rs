@@ -1,7 +1,7 @@
 //! Tab 1 Strategy Finder setup navigation, field toggles, text editing, and key handling.
 
 /// Keyboard key codes, modifiers, and events handled inside the Strategy Finder form and text editor.
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 
 /// Declarative Tab 1 Strategy Finder row descriptors unifying text, boolean, and cycle controls.
 use crate::tui::finder_specs::{FinderFieldKind, finder_field_spec};
@@ -196,18 +196,6 @@ impl AppState
     /// Edits the active text field buffer while `editing_text` is `true`.
     pub(crate) fn handle_text_edit_key(&mut self, key: KeyEvent) -> AppAction
     {
-        if key
-            .modifiers
-            .contains(KeyModifiers::CONTROL)
-        {
-            return match key.code
-            {
-                KeyCode::Char('c' | 'C') => AppAction::Quit,
-                KeyCode::Char('v' | 'V') => AppAction::PasteClipboard,
-                KeyCode::Char('y' | 'Y') => AppAction::CopyContextText,
-                _ => AppAction::None,
-            };
-        }
         let code = key.code;
         if matches!(code, KeyCode::Esc | KeyCode::Enter)
         {

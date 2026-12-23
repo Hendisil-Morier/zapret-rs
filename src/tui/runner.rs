@@ -509,10 +509,7 @@ fn teardown_tui_session(state: &mut AppState, mut rt: TuiSessionHandles) -> Resu
         let _ = execute!(io::stdout(), LeaveAlternateScreen);
         return Err(format!("failed to restart {}: {err}", exe.display()));
     }
-    if !rt.reexec_after_exit
-    {
-        state.save_finder_prefs();
-    }
+    state.save_finder_prefs();
     drop(rt.session);
     Ok(())
 }
