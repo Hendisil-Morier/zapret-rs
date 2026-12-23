@@ -274,9 +274,11 @@ impl NftFirewallBackend
     fn install_script_non_interactive(&self, script: &str) -> io::Result<Box<dyn FirewallHandle>>
     {
         let trusted_nft = validate_trusted_bin_path(&self.nft_bin)?;
-        delete_nft_table_best_effort(&trusted_nft, STRAT_FINDER_NFT_TABLE, SudoMode::None);
+        let atomic_script = format!(
+            "table inet {STRAT_FINDER_NFT_TABLE} {{}}\ndelete table inet {STRAT_FINDER_NFT_TABLE}\n{script}"
+        );
 
-        match run_nft_script(&trusted_nft, SudoMode::None, script)
+        match run_nft_script(&trusted_nft, SudoMode::None, &atomic_script)
         {
             Ok(()) => Ok(Box::new(NftQueueGuard {
                 nft_bin: trusted_nft,
@@ -301,8 +303,7 @@ impl NftFirewallBackend
                         "sudo password required for nft",
                     ));
                 }
-                delete_nft_table_best_effort(&trusted_nft, STRAT_FINDER_NFT_TABLE, SudoMode::NonInteractive);
-                install_script_with_sudo(trusted_nft, SudoMode::NonInteractive, script)
+                install_script_with_sudo(trusted_nft, SudoMode::NonInteractive, &atomic_script)
             }
             Err((kind, msg)) =>
             {
@@ -339,8 +340,10 @@ impl NftFirewallBackend
                 eprintln!(
                     "[nft] elevating only `nft` via sudo to install temporary table inet {STRAT_FINDER_NFT_TABLE}"
                 );
-                delete_nft_table_best_effort(&trusted_nft, STRAT_FINDER_NFT_TABLE, SudoMode::Interactive);
-                install_script_with_sudo(trusted_nft, SudoMode::Interactive, script)
+                let atomic_script = format!(
+                    "table inet {STRAT_FINDER_NFT_TABLE} {{}}\ndelete table inet {STRAT_FINDER_NFT_TABLE}\n{script}"
+                );
+                install_script_with_sudo(trusted_nft, SudoMode::Interactive, &atomic_script)
             }
             Err(err) => Err(err),
         }
