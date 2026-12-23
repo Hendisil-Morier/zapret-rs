@@ -178,9 +178,12 @@ pub(crate) fn draw_install_modal(frame: &mut Frame, modal: &AuthModal, t: &Theme
         };
         draw_bordered_notice(frame, rows[3], msg, t.ok_bright, t.ok);
     }
-    else if modal
+    else if (modal
         .command_preview
         .contains("--no-caps")
+        || modal
+            .command_preview
+            .contains("~/.local"))
         && !modal
             .command_preview
             .contains("/usr/local")

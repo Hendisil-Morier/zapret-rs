@@ -197,12 +197,23 @@ fn handle_header_click(state: &mut AppState, col: u16, header_area: Rect)
     }
 }
 
-/// Matches a click within a substring region of `haystack` starting at `base_offset`.
+/// Matches a click within a substring region of `haystack` starting at `base_offset`,
+/// measuring character columns rather than UTF-8 byte offsets.
 pub(super) fn hit_substring(rel: usize, base: usize, haystack: &str, needle: &str) -> bool
 {
-    haystack
-        .find(needle)
-        .is_some_and(|idx| rel >= base + idx && rel < base + idx + needle.len())
+    let Some(byte_idx) = haystack.find(needle)
+    else
+    {
+        return false;
+    };
+    let start_col = base
+        + haystack[..byte_idx]
+            .chars()
+            .count();
+    let needle_cols = needle
+        .chars()
+        .count();
+    rel >= start_col && rel < start_col + needle_cols
 }
 
 /// Handles clicks on `[?] Keys` and active Web UI link/copy chips in the footer.
