@@ -19,7 +19,7 @@ use crate::tui::session::TerminalSession;
 /// Declarative Tab 7 option descriptors shared across mouse activation and option resets.
 use crate::tui::setting_specs::{SETTING_SPECS, SettingKind};
 /// Tab 7 table metrics and selectable option/keybind descriptors.
-use crate::tui::settings_tab::{KEYBIND_ENTRIES, SettingsFocus};
+use crate::tui::settings_tab::SettingsFocus;
 /// Mutable top-level TUI state updated by Tab 7 actions.
 use crate::tui::state::AppState;
 
@@ -266,30 +266,17 @@ pub(crate) fn handle_settings_mouse(
             }
         }
     }
-    else if was_focused
-        && click_windowed_row(
-            pos.y,
-            cols[1],
-            2,
-            KEYBIND_ENTRIES.len(),
-            &mut state
-                .settings
-                .keybind_sel,
-        )
+    else if click_windowed_row(
+        pos.y,
+        cols[1],
+        2,
+        Keybinds::entry_ids().len(),
+        &mut state
+            .settings
+            .keybind_sel,
+    ) && was_focused
     {
         state.activate_selected_setting_or_keybind();
-    }
-    else
-    {
-        click_windowed_row(
-            pos.y,
-            cols[1],
-            2,
-            KEYBIND_ENTRIES.len(),
-            &mut state
-                .settings
-                .keybind_sel,
-        );
     }
 }
 
@@ -352,18 +339,24 @@ impl AppState
             .focus
             == SettingsFocus::Keybinds
         {
-            if let Some(spec) = KEYBIND_ENTRIES.get(
+            if let Some(id) = Keybinds::entry_ids().get(
                 self.settings
                     .keybind_sel,
             )
             {
                 let defaults = Keybinds::default();
-                let def_val = (spec.get)(&defaults).clone();
-                let lbl = def_val.joined_label();
-                (spec.set)(&mut self.keybinds, def_val);
-                self.settings
-                    .dirty = true;
-                self.status_banner = format!("Reset '{}' to [{lbl}].", spec.id);
+                if let (Some(def_val), Some(slot)) = (
+                    defaults.lookup(id),
+                    self.keybinds
+                        .lookup_mut(id),
+                )
+                {
+                    let lbl = def_val.joined_label();
+                    *slot = def_val.clone();
+                    self.settings
+                        .dirty = true;
+                    self.status_banner = format!("Reset '{id}' to [{lbl}].");
+                }
             }
             return;
         }

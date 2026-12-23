@@ -62,68 +62,6 @@ impl SettingRow
     ];
 }
 
-/// Descriptor binding one named `"section.field"` entry in [`Keybinds`] to read/write accessors.
-pub(crate) struct KeybindEntrySpec
-{
-    /// Human-readable `"section.field"` identifier matching TOML `[keybinds.<section>].<field>`.
-    pub id: &'static str,
-    /// Accessor returning the current binding list from `keybinds`.
-    pub get: fn(&Keybinds) -> &KeyList,
-    /// Mutable accessor replacing the binding list inside `keybinds`.
-    pub set: fn(&mut Keybinds, KeyList),
-}
-
-/// Generates static read/write descriptors across every field of [`Keybinds`].
-macro_rules! kb_specs {
-    ( $( $sec:ident : [ $( $field:ident ),+ $(,)? ] ),+ $(,)? ) => {
-        &[
-            $(
-                $(
-                    KeybindEntrySpec {
-                        id: concat!(stringify!($sec), ".", stringify!($field)),
-                        get: |kb| &kb.$sec.$field,
-                        set: |kb, val| kb.$sec.$field = val,
-                    },
-                )+
-            )+
-        ]
-    };
-}
-
-/// Ordered keybinding rows displayed and interactively remapped in Tab 7.
-pub(crate) const KEYBIND_ENTRIES: &[KeybindEntrySpec] = kb_specs!(
-    global: [
-        help,
-        toggle_hint,
-        dismiss_hint_forever,
-        quit,
-        caps_modal,
-        tab_1,
-        tab_2,
-        tab_3,
-        tab_4,
-        tab_5,
-        tab_6,
-        tab_7,
-        prev_tab,
-        next_tab,
-        next_panel,
-        prev_panel,
-        web_ui,
-        copy_web_passcode,
-        open_web_ui,
-    ],
-    nav: [up, down, left, right, page_up, page_down, home, end],
-    finder: [activate, start_scan, stop_scan, save_toml, open_run_tab],
-    run: [start_stop, stop_or_detach, restart, reload, stop_attached, clear],
-    inspector: [filter_cycle, filter_edit, pause, detail, close_detail],
-    config: [edit, push, save, reload],
-    speed: [start, cancel, clear],
-    status: [refresh, export_debug, next_dns, apply_dns, install, uninstall],
-    hostlist: [filter, clear_filter, add_auto, add_blacklist, delete, move_entry, reload, toggle_debug],
-    settings: [save, reload, edit, rebind, reset],
-);
-
 /// Interactive state for Tab 7 (`Settings`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SettingsTabState
@@ -132,7 +70,7 @@ pub struct SettingsTabState
     pub focus: SettingsFocus,
     /// Selected row inside `SettingRow::ALL`.
     pub option_sel: usize,
-    /// Selected row inside [`KEYBIND_ENTRIES`].
+    /// Selected row inside [`Keybinds::entry_ids`].
     pub keybind_sel: usize,
     /// Inline text editing active for a path row in `Options`.
     pub editing_option: bool,
@@ -140,7 +78,7 @@ pub struct SettingsTabState
     pub edit_buf: String,
     /// Byte cursor inside `edit_buf` while `editing_option` is `true`.
     pub edit_cursor: usize,
-    /// Waiting for the next raw [`KeyEvent`] to bind to `KEYBIND_ENTRIES[keybind_sel]`.
+    /// Waiting for the next raw [`KeyEvent`] to bind to `Keybinds::entry_ids()[keybind_sel]`.
     pub capturing_rebind: bool,
     /// `true` when memory holds unsaved changes compared to `config.toml` on disk.
     pub dirty: bool,
@@ -164,7 +102,7 @@ impl SettingsTabState
         let (len, target) = match self.focus
         {
             SettingsFocus::Options => (SettingRow::ALL.len(), &mut self.option_sel),
-            SettingsFocus::Keybinds => (KEYBIND_ENTRIES.len(), &mut self.keybind_sel),
+            SettingsFocus::Keybinds => (Keybinds::entry_ids().len(), &mut self.keybind_sel),
         };
         *target = step_selection(*target, len, delta);
     }
@@ -220,14 +158,19 @@ impl AppState
                 self.status_banner = "Cancelled keybind capture.".to_owned();
                 return AppAction::None;
             }
-            if let Some(spec) = KEYBIND_ENTRIES.get(
+            if let Some(id) = Keybinds::entry_ids().get(
                 self.settings
                     .keybind_sel,
             )
             {
                 let bound = normalize_captured_key(key);
                 let label = bound.format_label();
-                (spec.set)(&mut self.keybinds, KeyList(vec![bound]));
+                if let Some(slot) = self
+                    .keybinds
+                    .lookup_mut(id)
+                {
+                    *slot = KeyList(vec![bound]);
+                }
                 self.settings
                     .capturing_rebind = false;
                 self.settings
@@ -237,8 +180,7 @@ impl AppState
                     .settings
                     .save
                     .primary_label();
-                self.status_banner =
-                    format!("Bound '{}' to [{label}] (press '{save_key}' to save).", spec.id);
+                self.status_banner = format!("Bound '{id}' to [{label}] (press '{save_key}' to save).");
             }
             return AppAction::None;
         }
@@ -332,14 +274,14 @@ impl AppState
             .focus
             == SettingsFocus::Keybinds
         {
-            if let Some(spec) = KEYBIND_ENTRIES.get(
+            if let Some(id) = Keybinds::entry_ids().get(
                 self.settings
                     .keybind_sel,
             )
             {
                 self.settings
                     .capturing_rebind = true;
-                self.status_banner = format!("Press new key for '{}' (Esc cancel)...", spec.id);
+                self.status_banner = format!("Press new key for '{id}' (Esc cancel)...");
             }
             return;
         }

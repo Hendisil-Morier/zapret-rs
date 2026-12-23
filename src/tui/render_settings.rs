@@ -14,7 +14,7 @@ use crate::tui::keybind_schema::default_keybinds;
 /// Declarative Tab 7 option descriptors providing labels, formatters, and highlights.
 use crate::tui::setting_specs::SETTING_SPECS;
 /// Selected column and ordered keybinding entry descriptors on Tab 7.
-use crate::tui::settings_tab::{KEYBIND_ENTRIES, SettingsFocus};
+use crate::tui::settings_tab::SettingsFocus;
 /// Shared TUI state rendered inside Tab 7.
 use crate::tui::state::AppState;
 /// Shared bordered panel, banner splitter, and inline cursor banner helpers.
@@ -32,13 +32,13 @@ pub(crate) fn draw_settings_tab(frame: &mut Frame, area: Rect, state: &AppState)
         .settings
         .capturing_rebind
     {
-        let target = KEYBIND_ENTRIES
+        let target = crate::tui::keybind_schema::Keybinds::entry_ids()
             .get(
                 state
                     .settings
                     .keybind_sel,
             )
-            .map_or("", |s| s.id);
+            .map_or("", String::as_str);
         Line::from(vec![
             Span::styled(
                 " Rebinding ",
@@ -85,9 +85,15 @@ pub(crate) fn draw_settings_tab(frame: &mut Frame, area: Rect, state: &AppState)
             "Keybindings"
         };
         let defaults = default_keybinds();
-        let custom_count = KEYBIND_ENTRIES
+        let ids = crate::tui::keybind_schema::Keybinds::entry_ids();
+        let custom_count = ids
             .iter()
-            .filter(|spec| (spec.get)(&state.keybinds) != (spec.get)(defaults))
+            .filter(|id| {
+                state
+                    .keybinds
+                    .lookup(id)
+                    != defaults.lookup(id)
+            })
             .count();
         Line::from(Span::styled(
             format!(
@@ -95,7 +101,7 @@ pub(crate) fn draw_settings_tab(frame: &mut Frame, area: Rect, state: &AppState)
                 state
                     .theme
                     .name,
-                KEYBIND_ENTRIES.len(),
+                ids.len(),
             ),
             Style::default().fg(t.info),
         ))
@@ -293,8 +299,9 @@ fn draw_keybinds_column(frame: &mut Frame, area: Rect, state: &AppState)
             .saturating_sub(3),
     )
     .max(1);
+    let ids = crate::tui::keybind_schema::Keybinds::entry_ids();
     let (start, end) = visible_window(
-        KEYBIND_ENTRIES.len(),
+        ids.len(),
         state
             .settings
             .keybind_sel,
@@ -310,13 +317,15 @@ fn draw_keybinds_column(frame: &mut Frame, area: Rect, state: &AppState)
 
     let rows: Vec<Row> = (start..end)
         .map(|idx| {
-            let spec = &KEYBIND_ENTRIES[idx];
+            let id = ids[idx].as_str();
             let selected = idx
                 == state
                     .settings
                     .keybind_sel;
-            let cur = (spec.get)(&state.keybinds);
-            let def = (spec.get)(defaults);
+            let cur = state
+                .keybinds
+                .lookup(id);
+            let def = defaults.lookup(id);
             let is_custom = cur != def;
             let capturing = selected
                 && state
@@ -324,7 +333,14 @@ fn draw_keybinds_column(frame: &mut Frame, area: Rect, state: &AppState)
                     .capturing_rebind;
             let bg = if selected { t.highlight_bg } else { Color::Reset };
 
-            let bind_txt = if capturing { "<press new key...>".to_owned() } else { cur.joined_label() };
+            let bind_txt = if capturing
+            {
+                "<press new key...>".to_owned()
+            }
+            else
+            {
+                cur.map_or_else(String::new, |k| k.joined_label())
+            };
             let state_txt = if capturing
             {
                 "CAPTURING"
@@ -363,7 +379,7 @@ fn draw_keybinds_column(frame: &mut Frame, area: Rect, state: &AppState)
                 "  "
             };
             Row::new([
-                Cell::from(format!("{marker}{}", spec.id)).style(
+                Cell::from(format!("{marker}{id}")).style(
                     Style::default()
                         .fg(t.info)
                         .bg(bg),
@@ -383,7 +399,7 @@ fn draw_keybinds_column(frame: &mut Frame, area: Rect, state: &AppState)
         })
         .collect();
 
-    let title = format!(" Keybindings ({} total, Enter to rebind) ", KEYBIND_ENTRIES.len());
+    let title = format!(" Keybindings ({} total, Enter to rebind) ", ids.len());
     let table = Table::new(
         rows,
         [Constraint::Percentage(48), Constraint::Percentage(34), Constraint::Percentage(18)],

@@ -1,4 +1,4 @@
-//! Complete remappable keybinding table spanning global chrome, navigation, and all six tabs.
+//! Complete remappable keybinding table spanning global chrome, navigation, and all seven tabs.
 
 /// Thread-safe one-shot initialization caching the parsed default [`Keybinds`] schema.
 use std::sync::OnceLock;
@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::tui::keybind_spec::KeyList;
 
 /// Declares a keybind section struct with `#[serde(default)]`, `#[serde(deny_unknown_fields)]`,
-/// per-field docstrings, and matching `Default` key specifications.
+/// per-field docstrings, lookup helpers, and matching `Default` key specifications.
 macro_rules! keybind_section {
     (
         $(#[$struct_doc:meta])*
@@ -44,6 +44,11 @@ macro_rules! keybind_section {
         }
 
         impl $Name {
+            /// Ordered TOML field names belonging to this keybind section.
+            pub(crate) const FIELD_NAMES: &'static [&'static str] = &[
+                $( stringify!($field), )+
+            ];
+
             /// Looks up a single field binding in this section by its TOML key name.
             pub fn field_binding(&self, name: &str) -> Option<&KeyList> {
                 [
@@ -54,78 +59,110 @@ macro_rules! keybind_section {
                 .into_iter()
                 .find_map(|(k, v)| (k == name).then_some(v))
             }
+
+            /// Looks up a mutable field binding in this section by its TOML key name.
+            pub fn field_binding_mut(&mut self, name: &str) -> Option<&mut KeyList> {
+                [
+                    $(
+                        (stringify!($field), &mut self.$field),
+                    )+
+                ]
+                .into_iter()
+                .find_map(|(k, v)| (k == name).then_some(v))
+            }
         }
     };
 }
 
-/// Complete configurable TUI keymap grouped by scope (`global`, `nav`, per-tab, and `inspector`).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Keybinds
-{
-    /// Keys honored on every tab outside modal prompts and inline text-editing fields.
-    pub global: GlobalKeybinds,
-    /// Directional cursor and viewport scrolling keys shared across tables, lists, and logs.
-    pub nav: NavKeybinds,
-    /// Keys specific to Tab 1 (`Strategy Finder`).
-    pub finder: FinderKeybinds,
-    /// Keys specific to Tab 2 (`Run nfqws2` / `Run WinDivert`).
-    pub run: RunKeybinds,
-    /// Keys specific to Tab 2's live Packet Inspector panel and detail modal.
-    pub inspector: InspectorKeybinds,
-    /// Keys specific to Tab 3 (`Config & Diagnostics`).
-    pub config: ConfigKeybinds,
-    /// Keys specific to Tab 4 (`Speed Test`).
-    pub speed: SpeedKeybinds,
-    /// Keys specific to Tab 5 (`Status`).
-    pub status: StatusKeybinds,
-    /// Keys specific to Tab 6 (`Auto Hostlist & Blacklist`).
-    pub hostlist: HostlistKeybinds,
-    /// Keys specific to Tab 7 (`Settings`).
-    pub settings: SettingsKeybinds,
+/// Declares [`Keybinds`], its canonical `SECTION_NAMES`, `lookup`/`lookup_mut`, and ordered entry IDs
+/// from one single source of truth.
+macro_rules! define_keybinds {
+    (
+        $(
+            $(#[$doc:meta])*
+            $sec:ident : $Ty:ident
+        ),+ $(,)?
+    ) => {
+        /// Complete configurable TUI keymap grouped by scope (`global`, `nav`, per-tab, and `inspector`).
+        #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+        #[serde(default, deny_unknown_fields)]
+        pub struct Keybinds
+        {
+            $(
+                $(#[$doc])*
+                pub $sec: $Ty,
+            )+
+        }
+
+        impl Keybinds
+        {
+            /// Canonical TOML section names accepted inside `[keybinds]` and standalone `keybinds.toml`.
+            pub const SECTION_NAMES: &'static [&'static str] = &[
+                $( stringify!($sec), )+
+            ];
+
+            /// Looks up a keybinding list by its canonical `"section.field"` identifier.
+            pub fn lookup(&self, id: &str) -> Option<&KeyList>
+            {
+                let (sec, field) = id.split_once('.')?;
+                match sec
+                {
+                    $( stringify!($sec) => self.$sec.field_binding(field), )+
+                    _ => None,
+                }
+            }
+
+            /// Looks up a mutable keybinding list by its canonical `"section.field"` identifier.
+            pub fn lookup_mut(&mut self, id: &str) -> Option<&mut KeyList>
+            {
+                let (sec, field) = id.split_once('.')?;
+                match sec
+                {
+                    $( stringify!($sec) => self.$sec.field_binding_mut(field), )+
+                    _ => None,
+                }
+            }
+
+            /// Returns ordered `"section.field"` identifiers across all sections derived from the schema.
+            pub(crate) fn entry_ids() -> &'static [String]
+            {
+                static ENTRY_IDS: OnceLock<Vec<String>> = OnceLock::new();
+                ENTRY_IDS.get_or_init(|| {
+                    let mut ids = Vec::new();
+                    $(
+                        for field in $Ty::FIELD_NAMES
+                        {
+                            ids.push(format!("{}.{field}", stringify!($sec)));
+                        }
+                    )+
+                    ids
+                })
+            }
+        }
+    };
 }
 
-impl Keybinds
-{
-    /// Looks up a keybinding list by its canonical `"section.field"` identifier.
-    pub fn lookup(&self, id: &str) -> Option<&KeyList>
-    {
-        let (sec, field) = id.split_once('.')?;
-        match sec
-        {
-            "global" => self
-                .global
-                .field_binding(field),
-            "nav" => self
-                .nav
-                .field_binding(field),
-            "finder" => self
-                .finder
-                .field_binding(field),
-            "run" => self
-                .run
-                .field_binding(field),
-            "inspector" => self
-                .inspector
-                .field_binding(field),
-            "config" => self
-                .config
-                .field_binding(field),
-            "speed" => self
-                .speed
-                .field_binding(field),
-            "status" => self
-                .status
-                .field_binding(field),
-            "hostlist" => self
-                .hostlist
-                .field_binding(field),
-            "settings" => self
-                .settings
-                .field_binding(field),
-            _ => None,
-        }
-    }
+define_keybinds! {
+    /// Keys honored on every tab outside modal prompts and inline text-editing fields.
+    global: GlobalKeybinds,
+    /// Directional cursor and viewport scrolling keys shared across tables, lists, and logs.
+    nav: NavKeybinds,
+    /// Keys specific to Tab 1 (`Strategy Finder`).
+    finder: FinderKeybinds,
+    /// Keys specific to Tab 2 (`Run nfqws2` / `Run WinDivert`).
+    run: RunKeybinds,
+    /// Keys specific to Tab 2's live Packet Inspector panel and detail modal.
+    inspector: InspectorKeybinds,
+    /// Keys specific to Tab 3 (`Config & Diagnostics`).
+    config: ConfigKeybinds,
+    /// Keys specific to Tab 4 (`Speed Test`).
+    speed: SpeedKeybinds,
+    /// Keys specific to Tab 5 (`Status`).
+    status: StatusKeybinds,
+    /// Keys specific to Tab 6 (`Auto Hostlist & Blacklist`).
+    hostlist: HostlistKeybinds,
+    /// Keys specific to Tab 7 (`Settings`).
+    settings: SettingsKeybinds,
 }
 
 keybind_section! {

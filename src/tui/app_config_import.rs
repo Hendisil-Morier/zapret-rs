@@ -27,10 +27,6 @@ const THEME_FILE_KEYS: &[&str] = &[
     "highlight_bg",
 ];
 
-/// Keybind section names recognized when importing a standalone `keybinds.toml` fragment.
-const KEYBIND_SECTION_KEYS: &[&str] =
-    &["global", "nav", "finder", "run", "inspector", "config", "speed", "status", "hostlist", "settings"];
-
 /// Maximum nested import depth permitted to prevent runaway recursion.
 const MAX_IMPORT_DEPTH: usize = 16;
 
@@ -165,7 +161,7 @@ fn load_fragment_from_spec(
     if !raw_tbl.is_empty()
         && raw_tbl
             .keys()
-            .all(|k| KEYBIND_SECTION_KEYS.contains(&k.as_str()))
+            .all(|k| crate::tui::keybind_schema::Keybinds::SECTION_NAMES.contains(&k.as_str()))
     {
         let mut wrapper = toml::Table::new();
         wrapper.insert("keybinds".to_owned(), toml::Value::Table(raw_tbl));

@@ -11,7 +11,7 @@ use crate::tui::prompt_modal::PromptKind;
 /// Declarative Tab 7 option descriptors providing copyable value extractors.
 use crate::tui::setting_specs::SETTING_SPECS;
 /// Remappable keybinding action labels copied when Tab 7 focus sits in Keybinds.
-use crate::tui::settings_tab::{KEYBIND_ENTRIES, SettingsFocus};
+use crate::tui::settings_tab::SettingsFocus;
 /// Speed comparison formatting helpers for Tab 4 selection copy.
 use crate::tui::speed::describe_sample;
 /// Top-level mutable TUI application state inspected and updated by copy/paste helpers.
@@ -177,15 +177,18 @@ fn copyable_settings_text(state: &AppState) -> Option<(&'static str, String)>
                     .option_sel,
             )
             .and_then(|spec| (spec.copy)(state)),
-        SettingsFocus::Keybinds => KEYBIND_ENTRIES
+        SettingsFocus::Keybinds => crate::tui::keybind_schema::Keybinds::entry_ids()
             .get(
                 state
                     .settings
                     .keybind_sel,
             )
-            .map(|spec| {
-                let lbl = (spec.get)(&state.keybinds).joined_label();
-                ("keybind", format!("{} = {lbl}", spec.id))
+            .and_then(|id| {
+                let lbl = state
+                    .keybinds
+                    .lookup(id)?
+                    .joined_label();
+                Some(("keybind", format!("{id} = {lbl}")))
             }),
     }
 }
