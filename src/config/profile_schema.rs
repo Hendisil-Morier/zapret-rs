@@ -22,8 +22,8 @@ use crate::config::net_filter::{GatewayFilter, NameFilter};
 use crate::config::range::PacketRange;
 /// Validated per-profile hostlist/ipset configuration model.
 use crate::config::runtime_cfg::ProfileListsConfig;
-/// Scalar field copy macro and relative config path helper shared with top-level TOML parsing.
-use crate::config::schema::{copy_some_fields, resolve_path};
+/// Relative config path helper shared with top-level TOML parsing.
+use crate::config::schema::resolve_path;
 /// Per-profile autohostlist thresholds structure.
 use crate::lists::AutoHostlistSettings;
 
@@ -61,7 +61,6 @@ pub(super) struct RawAction
 
 /// Raw TOML `[[profiles]]` block defining matching criteria, lists, and action pipeline.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(super) struct RawProfile
 {
     /// Optional human-readable profile name.
@@ -120,30 +119,12 @@ pub(super) struct RawProfile
     hostlist_exclude_domains: Vec<String>,
     /// Writable autohostlist file (`--hostlist-auto`).
     hostlist_auto: Option<PathBuf>,
-    /// Autohostlist failure count threshold (`1..=20`).
-    hostlist_auto_fail_threshold: Option<u32>,
-    /// Autohostlist sliding window duration in seconds (`>= 1`).
-    hostlist_auto_fail_time: Option<i64>,
-    /// Autohostlist TCP retransmission threshold (`2..=10`).
-    hostlist_auto_retrans_threshold: Option<u8>,
-    /// Autohostlist maximum relative TCP sequence for retrans detection.
-    hostlist_auto_retrans_maxseq: Option<u32>,
-    /// Autohostlist synthetic RST toggle on retransmission limit.
-    hostlist_auto_retrans_reset: Option<bool>,
-    /// Autohostlist maximum relative server TCP sequence for failure/success checks.
-    hostlist_auto_incoming_maxseq: Option<u32>,
-    /// Autohostlist minimum outgoing UDP packet count for failure detection (`0` disables).
-    hostlist_auto_udp_out: Option<u64>,
-    /// Autohostlist maximum incoming UDP packet count still considered stalled.
-    hostlist_auto_udp_in: Option<u64>,
-    /// Cooldown in seconds between counted failures on the same host (`0` disables burst coalescing).
-    hostlist_auto_fail_cooldown: Option<i64>,
-    /// Distinct failing subdomains inside `fail_time_sec` required to promote their safe parent (`0` disables).
-    hostlist_auto_sibling_threshold: Option<u32>,
-    /// Enable non-blocking background TCP/TLS/HTTP confirmation probes for failing hosts.
-    hostlist_auto_confirm: Option<bool>,
-    /// Ignore bare IPv4/IPv6 literals when discovering autohostlist failures (`true` by default).
-    hostlist_auto_ignore_ip: Option<bool>,
+    /// Flattened `hostlist_auto_*` threshold and heuristic overrides.
+    #[serde(flatten)]
+    hostlist_auto_settings: AutoHostlistSettings,
+    /// Rejects unknown profile fields explicitly (since `serde(deny_unknown_fields)` conflicts with `flatten`).
+    #[serde(flatten)]
+    extra: BTreeMap<String, toml::Value>,
     /// Include CIDR ipset files (`--ipset`).
     #[serde(default)]
     ipset: Vec<PathBuf>,
@@ -199,6 +180,13 @@ pub(super) fn build_profile(
     base_dir: Option<&Path>,
 ) -> Result<DesyncProfile, ConfigError>
 {
+    if let Some(unknown) = raw
+        .extra
+        .keys()
+        .next()
+    {
+        return Err(ConfigError::Validation(format!("unknown field '{unknown}' in profile {index}")));
+    }
     let (filter_ipv4, filter_ipv6) = parse_l3_filters(&raw.filter_l3)?;
     let mut filter_tcp = parse_comma_list(&raw.filter_tcp, PortFilter::parse)?;
     let mut filter_udp = parse_comma_list(&raw.filter_udp, PortFilter::parse)?;
@@ -287,22 +275,7 @@ pub(super) fn build_profile(
 /// Validates and populates hostlist, autohostlist, and ipset settings for one profile.
 fn build_profile_lists(raw: &RawProfile, base_dir: Option<&Path>) -> Result<ProfileListsConfig, ConfigError>
 {
-    let mut settings = AutoHostlistSettings::default();
-    copy_some_fields!(
-        raw => settings;
-        hostlist_auto_fail_threshold => fail_threshold,
-        hostlist_auto_fail_time => fail_time_sec,
-        hostlist_auto_retrans_threshold => retrans_threshold,
-        hostlist_auto_retrans_maxseq => retrans_maxseq,
-        hostlist_auto_retrans_reset => retrans_reset,
-        hostlist_auto_incoming_maxseq => incoming_maxseq,
-        hostlist_auto_udp_out => udp_out,
-        hostlist_auto_udp_in => udp_in,
-        hostlist_auto_fail_cooldown => fail_cooldown_sec,
-        hostlist_auto_sibling_threshold => sibling_threshold,
-        hostlist_auto_confirm => confirm_block,
-        hostlist_auto_ignore_ip => ignore_ip,
-    );
+    let settings = raw.hostlist_auto_settings;
     if let Err(msg) = settings.validate()
     {
         return Err(ConfigError::Validation(msg.to_owned()));

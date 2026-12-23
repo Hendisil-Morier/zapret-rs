@@ -33,32 +33,45 @@ pub const MIN_AUTOHOSTLIST_RETRANS_THRESHOLD: u8 = 2;
 pub const MAX_AUTOHOSTLIST_RETRANS_THRESHOLD: u8 = 10;
 
 /// Per-profile autohostlist thresholds and heuristic parameters matching `zapret2/nfq2/desync.h`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(default)]
 pub struct AutoHostlistSettings
 {
     /// Number of failures within `fail_time_sec` required before appending a host (`3`).
+    #[serde(rename = "hostlist_auto_fail_threshold")]
     pub fail_threshold: u32,
     /// Non-refreshed sliding expiration window in seconds from the first failure (`60`).
+    #[serde(rename = "hostlist_auto_fail_time")]
     pub fail_time_sec: i64,
     /// Outgoing TCP retransmission count triggering a failure (`3`).
+    #[serde(rename = "hostlist_auto_retrans_threshold")]
     pub retrans_threshold: u8,
     /// Maximum initial relative TCP sequence window watched for retransmissions (`32768`).
+    #[serde(rename = "hostlist_auto_retrans_maxseq")]
     pub retrans_maxseq: u32,
     /// Whether hitting `retrans_threshold` should trigger a synthetic TCP RST (`true`).
+    #[serde(rename = "hostlist_auto_retrans_reset")]
     pub retrans_reset: bool,
     /// Maximum initial relative server TCP sequence watched for RST/Alert/FIN/HTTP failures (`4096`).
+    #[serde(rename = "hostlist_auto_incoming_maxseq")]
     pub incoming_maxseq: u32,
     /// Minimum outgoing UDP packet count required to declare a UDP stall failure (`4`, `0` disables).
+    #[serde(rename = "hostlist_auto_udp_out")]
     pub udp_out: u64,
     /// Maximum incoming UDP packet count still considered a UDP failure (`1`).
+    #[serde(rename = "hostlist_auto_udp_in")]
     pub udp_in: u64,
     /// Minimum seconds between counted failures for the same hostname to coalesce parallel bursts (`2`, `0` disables).
+    #[serde(rename = "hostlist_auto_fail_cooldown")]
     pub fail_cooldown_sec: i64,
     /// Distinct failing subdomains inside `fail_time_sec` required to promote their safe parent domain (`2`, `0` disables).
+    #[serde(rename = "hostlist_auto_sibling_threshold")]
     pub sibling_threshold: u32,
     /// Run a non-blocking background TCP/TLS/HTTP confirmation probe before/alongside passive promotion (`false`).
+    #[serde(rename = "hostlist_auto_confirm")]
     pub confirm_block: bool,
     /// Ignore bare IPv4/IPv6 literals when counting or promoting autohostlist failures (`true`).
+    #[serde(rename = "hostlist_auto_ignore_ip")]
     pub ignore_ip: bool,
 }
 

@@ -241,8 +241,6 @@ macro_rules! copy_some_fields
         )+
     };
 }
-/// Exposes `copy_some_fields!` to sibling configuration schema modules under `crate::config`.
-pub(super) use copy_some_fields;
 
 /// Applies top-level scalar, path, conntrack, ipcache, and L7 disable options from `raw`.
 fn apply_scalar_fields(
