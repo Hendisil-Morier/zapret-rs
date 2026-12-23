@@ -150,6 +150,25 @@ fn oversized_line_and_malformed_json_return_typed_errors()
     );
 }
 
+/// Verifies an oversized line spanning multiple `BufReader` chunks drains cleanly before the next frame.
+#[test]
+fn oversized_multi_chunk_line_does_not_corrupt_next_frame()
+{
+    let payload = format!("{}\n{{\"op\":\"status\"}}\n", "x".repeat(48));
+    let mut reader = zapret_rs::control::LineReader::with_max_bytes(
+        std::io::BufReader::with_capacity(8, payload.as_bytes()),
+        16,
+    );
+    let err = reader
+        .read_line()
+        .expect_err("oversized multi-chunk line must fail");
+    assert!(matches!(err, CodecError::LineTooLong { max: 16 }));
+    let next = reader
+        .read_message::<Request>()
+        .expect("next frame after drained line must decode cleanly");
+    assert_eq!(next, Some(Request::Status));
+}
+
 #[test]
 fn unknown_protocol_version_is_reported_distinctly()
 {

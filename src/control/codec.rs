@@ -89,6 +89,8 @@ pub struct LineReader<R>
     buf: Vec<u8>,
     /// Maximum allowed byte length per frame (including line terminator).
     max_bytes: usize,
+    /// When `true`, discard incoming bytes until `\n` (or EOF) after an oversized line.
+    discarding: bool,
 }
 
 impl<R: BufRead> LineReader<R>
@@ -102,7 +104,7 @@ impl<R: BufRead> LineReader<R>
     /// Wraps `reader` with an explicit maximum frame limit `max_bytes`.
     pub fn with_max_bytes(reader: R, max_bytes: usize) -> Self
     {
-        Self { reader, buf: Vec::new(), max_bytes }
+        Self { reader, buf: Vec::new(), max_bytes, discarding: false }
     }
 
     /// Returns a shared reference to the underlying buffered reader.
@@ -132,6 +134,11 @@ impl<R: BufRead> LineReader<R>
             };
             if available.is_empty()
             {
+                if self.discarding
+                {
+                    self.discarding = false;
+                    return Err(CodecError::LineTooLong { max: self.max_bytes });
+                }
                 if self
                     .buf
                     .is_empty()
@@ -139,6 +146,22 @@ impl<R: BufRead> LineReader<R>
                     return Ok(None);
                 }
                 break std::mem::take(&mut self.buf);
+            }
+            if self.discarding
+            {
+                if let Some(pos) = available
+                    .iter()
+                    .position(|&b| b == b'\n')
+                {
+                    self.reader
+                        .consume(pos + 1);
+                    self.discarding = false;
+                    return Err(CodecError::LineTooLong { max: self.max_bytes });
+                }
+                let chunk_len = available.len();
+                self.reader
+                    .consume(chunk_len);
+                continue;
             }
             if let Some(pos) = available
                 .iter()
@@ -166,7 +189,8 @@ impl<R: BufRead> LineReader<R>
                     .clear();
                 self.reader
                     .consume(chunk_len);
-                return Err(CodecError::LineTooLong { max: self.max_bytes });
+                self.discarding = true;
+                continue;
             }
             self.buf
                 .extend_from_slice(available);
