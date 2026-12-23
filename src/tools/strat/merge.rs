@@ -2,8 +2,6 @@
 
 /// Case-insensitive duplicate filtering while merging profile domain arrays.
 use std::collections::HashSet;
-/// Writing scoped profile directives into rendered TOML strings cleanly.
-use std::fmt::Write as _;
 
 /// Serialization support so Tab 1's domain scope survives `setcap` `exec()` restarts.
 use serde::{Deserialize, Serialize};
@@ -12,10 +10,10 @@ use serde::{Deserialize, Serialize};
 use crate::config::AppConfig;
 /// Canonical gateway MAC parser normalizing filter signature keys across formats.
 use crate::config::parse_mac_address;
-/// Network scoping injection helper wrapped by [`render_nfqws2_toml_with_options`].
-use crate::tools::strat::net_scope::{ActiveNetworkTarget, inject_network_scope_toml};
-/// Base strategy TOML renderer wrapped by [`render_nfqws2_toml_scoped`].
-use crate::tools::strat::toml::{CoveredProfile, TomlRenderOptions, render_nfqws2_toml};
+/// Optional per-network filter lines attached during TOML generation.
+use crate::tools::strat::net_scope::ActiveNetworkTarget;
+/// Strategy cover types and `nfqws2.toml` render options.
+use crate::tools::strat::toml::{CoveredProfile, TomlRenderOptions};
 
 /// Default relative autohostlist file placed beside `nfqws2.toml`.
 pub const DEFAULT_AUTOHOSTLIST_FILE: &str = "autohostlist.txt";
@@ -69,6 +67,17 @@ pub fn render_nfqws2_toml_scoped(
     scope: DomainScope,
 ) -> String
 {
+    render_nfqws2_toml_with_options(profiles, opts, scope, None)
+}
+
+/// Renders scoped `nfqws2.toml` profiles and attaches optional per-network filters (`filter_ssid`/`iface`/`gateway`).
+pub fn render_nfqws2_toml_with_options(
+    profiles: &[CoveredProfile],
+    opts: &TomlRenderOptions,
+    scope: DomainScope,
+    net_target: Option<&ActiveNetworkTarget>,
+) -> String
+{
     let deduped: Vec<CoveredProfile>;
     let scoped = if scope == DomainScope::ScannedOnly
     {
@@ -96,41 +105,15 @@ pub fn render_nfqws2_toml_scoped(
             .collect();
         &deduped
     };
-    let base = render_nfqws2_toml(scoped, opts);
-    if scope == DomainScope::ScannedOnly
-    {
-        return base;
-    }
-    let mut out = String::with_capacity(base.len() + 64);
-    for line in base.lines()
-    {
-        if line.starts_with("hostlist_domains = ")
-        {
-            continue;
-        }
-        let _ = writeln!(out, "{line}");
-        if scope == DomainScope::AutoHostlist && line.starts_with("filter_l7 = ")
-        {
-            let _ = writeln!(out, "hostlist_auto = \"{DEFAULT_AUTOHOSTLIST_FILE}\"");
-        }
-    }
-    out
-}
-
-/// Renders scoped `nfqws2.toml` profiles and attaches optional per-network filters (`filter_ssid`/`iface`/`gateway`).
-pub fn render_nfqws2_toml_with_options(
-    profiles: &[CoveredProfile],
-    opts: &TomlRenderOptions,
-    scope: DomainScope,
-    net_target: Option<&ActiveNetworkTarget>,
-) -> String
-{
-    let base = render_nfqws2_toml_scoped(profiles, opts, scope);
-    match net_target
-    {
-        Some(target) => inject_network_scope_toml(&base, target),
-        None => base,
-    }
+    let extra_l3_lines = net_target.map_or_else(Vec::new, ActiveNetworkTarget::toml_filter_lines);
+    let autohostlist_file = (scope == DomainScope::AutoHostlist).then_some(DEFAULT_AUTOHOSTLIST_FILE);
+    crate::tools::strat::toml::render_nfqws2_toml_inner(
+        scoped,
+        opts,
+        scope == DomainScope::ScannedOnly,
+        &extra_l3_lines,
+        autohostlist_file,
+    )
 }
 
 /// Extracts unique, trimmed inline `hostlist_domains` entries across every profile in `cfg`.
