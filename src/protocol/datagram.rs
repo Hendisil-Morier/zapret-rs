@@ -3,8 +3,8 @@
 /// IPv4 and IPv6 address containers decoded from DNS resource records.
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-/// AES-256 single-block cipher and counter increment used by the `IsMTProto` probe.
-use crate::protocol::aes_block::{aes256_encrypt_block, ctr_add};
+/// Shared FIPS-197 AES key schedule and counter increment used by the `IsMTProto` probe.
+use crate::crypto::aes::{AesKey, ctr_add};
 
 /// Checks a WireGuard 4-byte little-endian message header (`[kind, 0, 0, 0]`).
 fn is_wg_header(data: &[u8], kind: u8) -> bool
@@ -209,7 +209,7 @@ pub fn is_mtproto(data: &[u8]) -> bool
     }
 
     ctr_add(&mut iv, 3);
-    let keystream = aes256_encrypt_block(&key, &iv);
+    let keystream = AesKey::new_256(&key).encrypt_block(&iv);
     [
         keystream[8] ^ cipher_tag[0],
         keystream[9] ^ cipher_tag[1],

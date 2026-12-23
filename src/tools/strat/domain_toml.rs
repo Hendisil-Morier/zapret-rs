@@ -134,27 +134,13 @@ pub fn detect_domain_manager_mode(cfg: &AppConfig) -> DomainManagerMode
 /// Formats the canonical UI label for active profile index `idx` within `prof`.
 fn profile_label(idx: usize, prof: &DesyncProfile) -> String
 {
-    prof.name
-        .clone()
-        .unwrap_or_else(|| format!("profile #{}", prof.index))
-        .trim()
-        .to_owned()
-        .pipe_non_empty(idx)
-}
-
-/// Small private helper avoiding empty trimmed labels on hand-edited configs.
-trait PipeNonEmpty
-{
-    /// Replaces empty strings cleanly with `profile #(idx + 1)`.
-    fn pipe_non_empty(self, idx: usize) -> String;
-}
-
-impl PipeNonEmpty for String
-{
-    fn pipe_non_empty(self, idx: usize) -> String
-    {
-        if self.is_empty() { format!("profile #{}", idx + 1) } else { self }
-    }
+    let fallback = format!("profile #{}", prof.index);
+    let trimmed = prof
+        .name
+        .as_deref()
+        .unwrap_or(fallback.as_str())
+        .trim();
+    if trimmed.is_empty() { format!("profile #{}", idx + 1) } else { trimmed.to_owned() }
 }
 
 /// Builds a concise transport/L7 badge summarizing what traffic `prof` intercepts.

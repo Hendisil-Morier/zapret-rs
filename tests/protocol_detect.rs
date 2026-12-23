@@ -3,13 +3,15 @@
 /// File path resolution for unmodified `zapret2/files/fake/` fixtures.
 use std::path::Path;
 
-/// Concrete `zapret2` protocol probes, QUIC Initial decryptor, and AES-256 block cipher under test.
+/// Shared FIPS-197 AES-256 key schedule used to verify the MTProto vector.
+use zapret_rs::crypto::aes::AesKey;
+/// Concrete `zapret2` protocol probes and QUIC Initial decryptor under test.
 use zapret_rs::protocol::{
-    aes256_encrypt_block, ctr_add, http_extract_host, http_reply_code, http_reply_looks_like_dpi_redirect,
-    is_bt_handshake, is_dht, is_discord_ip_discovery_request, is_dns_query, is_dns_response, is_dtls,
-    is_dtls_client_hello, is_dtls_server_hello, is_http, is_http_reply, is_mtproto, is_quic_crypto_hello,
-    is_quic_initial, is_quic_v2, is_stun_message, is_tls_client_hello, is_tls_server_hello,
-    is_utp_bt_handshake, is_wireguard_data, is_wireguard_handshake_cookie, is_wireguard_handshake_initiation,
+    ctr_add, http_extract_host, http_reply_code, http_reply_looks_like_dpi_redirect, is_bt_handshake, is_dht,
+    is_discord_ip_discovery_request, is_dns_query, is_dns_response, is_dtls, is_dtls_client_hello,
+    is_dtls_server_hello, is_http, is_http_reply, is_mtproto, is_quic_crypto_hello, is_quic_initial,
+    is_quic_v2, is_stun_message, is_tls_client_hello, is_tls_server_hello, is_utp_bt_handshake,
+    is_wireguard_data, is_wireguard_handshake_cookie, is_wireguard_handshake_initiation,
     is_wireguard_handshake_response, is_wireguard_keepalive, is_xmpp_features, is_xmpp_proceed_tls,
     is_xmpp_starttls, is_xmpp_stream, quic_decrypt_initial, quic_defrag_crypto, quic_draft_version,
     tls_hello_extract_host, tls_hello_extract_host_from_handshake, tls_version_str,
@@ -43,7 +45,7 @@ fn aes256_ctr_add_and_mtproto_probe_match_spec()
     let pt: [u8; 16] = std::array::from_fn(|i| ((i * 0x11) & 0xFF) as u8);
     let expected: [u8; 16] =
         [0x8e, 0xa2, 0xb7, 0xca, 0x51, 0x67, 0x45, 0xbf, 0xea, 0xfc, 0x49, 0x90, 0x4b, 0x49, 0x60, 0x89];
-    assert_eq!(aes256_encrypt_block(&key, &pt), expected);
+    assert_eq!(AesKey::new_256(&key).encrypt_block(&pt), expected);
 
     let mut ctr: [u8; 16] = [0; 16];
     ctr[8..16].copy_from_slice(&u64::MAX.to_be_bytes());
@@ -58,7 +60,7 @@ fn aes256_ctr_add_and_mtproto_probe_match_spec()
     mt[40..56].copy_from_slice(&iv_orig);
     let mut iv_blk3 = iv_orig;
     ctr_add(&mut iv_blk3, 3);
-    let ks = aes256_encrypt_block(&key, &iv_blk3);
+    let ks = AesKey::new_256(&key).encrypt_block(&iv_blk3);
     for i in 0..4
     {
         mt[56 + i] = ks[8 + i] ^ 0xEF;

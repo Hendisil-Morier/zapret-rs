@@ -1,7 +1,5 @@
 //! L7 protocol detectors, QUIC Initial decryption, TLS mutation helpers, and split markers.
 
-/// FIPS-197 AES-256 single-block cipher and 128-bit counter addition helper.
-pub mod aes_block;
 /// Stateless L7 probes for XMPP, DNS, WireGuard, DHT, Discord, STUN, MTProto, DTLS, and BT.
 pub mod datagram;
 /// Wire hostname and HTTP `Host` header sanitization helpers preventing directive injection.
@@ -21,7 +19,7 @@ pub mod tls;
 /// TLS ClientHello fake mutator (`tls_mod`).
 pub mod tls_mod;
 
-pub use aes_block::{aes256_encrypt_block, ctr_add};
+pub use crate::crypto::aes::ctr_add;
 pub use datagram::{
     dns_parse_in_ip_rr, dns_skip_name, is_bt_handshake, is_dht, is_discord_ip_discovery_request,
     is_dns_query, is_dns_response, is_dtls, is_dtls_client_hello, is_dtls_server_hello, is_mtproto,
