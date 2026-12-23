@@ -24,6 +24,8 @@ pub mod lua_bundle;
 pub mod mdig;
 /// BusyBox-style multicall dispatcher mapping `argv[0]` symlinks and subcommands to applets.
 pub mod multicall;
+/// Shared user home directory, tilde expansion, and XDG config/data path helpers.
+pub mod paths;
 /// Timed `curl` samples (connect, first byte, throughput) for before/after speed comparison.
 pub mod speed_probe;
 /// Strategy finder (`strat_finder`), firewall rule backends, TOML renderer, and merge helpers.

@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 /// Typed Lua startup script entry variant inspected during missing-script recovery.
 use crate::config::LuaInitEntry;
-/// User home directory lookup and tilde expansion shared with config path resolution.
-use crate::tools::strat::interactive::{expand_tilde, resolve_user_home};
+/// User home directory lookup, tilde expansion, and XDG path resolution.
+use crate::tools::paths::{expand_tilde, xdg_zapret_dir};
 /// Symlink-safe file writer using `O_NOFOLLOW` so pre-existing symlinks are never overwritten.
 use crate::tools::strat::toml::write_config_nofollow;
 
@@ -21,23 +21,6 @@ pub const BUNDLED_LUA_SCRIPTS: &[(&str, &str)] = &[
     ("zapret-pcap.lua", include_str!("../../lua/zapret-pcap.lua")),
     ("zapret-tests.lua", include_str!("../../lua/zapret-tests.lua")),
 ];
-
-/// Resolves `$<xdg_env>/zapret-rs` or `~/<home_segments>/zapret-rs`.
-pub(crate) fn xdg_zapret_dir(xdg_env: &str, home_segments: &[&str]) -> Option<PathBuf>
-{
-    if let Some(xdg) = std::env::var_os(xdg_env).filter(|v| !v.is_empty())
-    {
-        return Some(PathBuf::from(xdg).join("zapret-rs"));
-    }
-    resolve_user_home().map(|mut h| {
-        for seg in home_segments
-        {
-            h.push(seg);
-        }
-        h.push("zapret-rs");
-        h
-    })
-}
 
 /// Returns the default user Lua directory (`$XDG_DATA_HOME/zapret-rs/lua` or `~/.local/share/zapret-rs/lua`).
 pub fn default_user_lua_dir() -> Option<PathBuf>
