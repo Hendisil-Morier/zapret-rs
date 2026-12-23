@@ -9,7 +9,7 @@ use crossterm::event::KeyEvent;
 use serde::{Deserialize, Serialize};
 
 /// Multi-key binding list type supporting single string or string array syntax in TOML.
-use crate::tui::keybind_spec::KeyList;
+use crate::tui::keybinds::spec::KeyList;
 
 /// Declares a keybind section struct with `#[serde(default)]`, `#[serde(deny_unknown_fields)]`,
 /// per-field docstrings, lookup helpers, and matching `Default` key specifications.

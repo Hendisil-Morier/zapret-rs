@@ -12,7 +12,7 @@ use zapret_rs::tui::install::actions::{
     build_windows_self_delete_args, is_running_from_installed_bin, prepare_host_uninstall,
     run_install_subcommand,
 };
-use zapret_rs::tui::keybind_schema::Keybinds;
+use zapret_rs::tui::keybinds::schema::Keybinds;
 use zapret_rs::tui::mouse::handle_mouse_event;
 use zapret_rs::tui::{ActiveTab, AppState, AuthModal, ModalPurpose, draw_app};
 

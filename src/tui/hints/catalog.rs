@@ -13,7 +13,7 @@ use serde::Deserialize;
 /// Default config directory helper reused to locate `~/.config/zapret-rs/hints.toml`.
 use crate::tools::default_output_config_path;
 /// Active remappable keybindings used to expand `{key:section.field}` tokens inside hints.
-use crate::tui::keybind_schema::Keybinds;
+use crate::tui::keybinds::schema::Keybinds;
 
 /// Built-in contextual hint catalog compiled directly into the binary from `config/hints.toml`.
 pub const DEFAULT_HINTS_TOML: &str = include_str!("../../../config/hints.toml");

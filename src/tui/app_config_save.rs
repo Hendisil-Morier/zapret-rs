@@ -13,7 +13,7 @@ use crate::tui::app_config_import::resolve_import_path;
 /// Runtime contextual hint preferences serialized sparsely into `[hints]`.
 use crate::tui::hints::state::HintsPrefs;
 /// Keybinding schema compared against built-in defaults before serializing.
-use crate::tui::keybind_schema::Keybinds;
+use crate::tui::keybinds::schema::Keybinds;
 /// Palette slot formatter and built-in baseline preset lookup.
 use crate::tui::theme_config::{Theme, format_color};
 /// Comment-preserving TOML preamble and section splicing helpers.

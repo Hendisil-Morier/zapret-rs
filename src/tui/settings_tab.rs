@@ -4,9 +4,9 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// Complete remappable keybinding table updated live from Tab 7.
-use crate::tui::keybind_schema::Keybinds;
+use crate::tui::keybinds::schema::Keybinds;
 /// Single key binding chord constructed from live terminal [`KeyEvent`] capture.
-use crate::tui::keybind_spec::{KeyBind, KeyList};
+use crate::tui::keybinds::spec::{KeyBind, KeyList};
 /// Declarative Tab 7 option descriptors shared with renderer, clipboard, and reset actions.
 use crate::tui::setting_specs::{SETTING_SPECS, SettingKind};
 /// Top-level mutable TUI state updated by Tab 7 interactions.

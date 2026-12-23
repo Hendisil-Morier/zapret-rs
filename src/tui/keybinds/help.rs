@@ -10,7 +10,7 @@ use ratatui::{
 };
 
 /// Navigation keybinding group formatted into 4-direction help hints.
-use crate::tui::keybind_schema::NavKeybinds;
+use crate::tui::keybinds::schema::NavKeybinds;
 /// Application state inspected to determine the active tab and daemon lifecycle status.
 use crate::tui::state::AppState;
 /// Shared keycap styling helper, centered modal rect, and bordered panel builders.

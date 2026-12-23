@@ -177,7 +177,7 @@ fn copyable_settings_text(state: &AppState) -> Option<(&'static str, String)>
                     .option_sel,
             )
             .and_then(|spec| (spec.copy)(state)),
-        SettingsFocus::Keybinds => crate::tui::keybind_schema::Keybinds::entry_ids()
+        SettingsFocus::Keybinds => crate::tui::keybinds::schema::Keybinds::entry_ids()
             .get(
                 state
                     .settings

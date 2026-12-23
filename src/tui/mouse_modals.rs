@@ -8,7 +8,7 @@ use ratatui::layout::{Position, Rect};
 /// Interactive Tab 5 Install/Uninstall checklist modal layout bounds and footer chips.
 use crate::tui::install::modal_ui::install_modal_layout;
 /// Shared Keybinds `[?]` modal geometry and footer close chip string.
-use crate::tui::keybinds::keybinds_modal_layout;
+use crate::tui::keybinds::help::keybinds_modal_layout;
 /// Centered `AuthModal` bounds, row splits, and footer chip hint copy.
 use crate::tui::modal::{ModalPurpose, auth_modal_layout};
 /// Substring hit-matcher shared across modal and footer chip regions.

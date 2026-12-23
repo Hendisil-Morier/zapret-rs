@@ -11,7 +11,7 @@ use crossterm::event::KeyEvent;
 /// Shared packet record and outcome classification model.
 use crate::telemetry::{PacketRecord, PacketVerdict};
 /// Configurable inspector and navigation keymaps (`[keybinds.inspector]` and `[keybinds.nav]`).
-use crate::tui::keybind_schema::Keybinds;
+use crate::tui::keybinds::schema::Keybinds;
 /// Shared inline text editing and clamped cursor-stepping helpers.
 use crate::tui::types::{
     TextInputOutcome, handle_inline_text_key_with_cursor, step_selection, step_u16_scroll,

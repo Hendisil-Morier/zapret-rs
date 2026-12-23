@@ -6,7 +6,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde::{Deserialize, Serialize};
 
 /// Configurable directional movement bindings (`[keybinds.nav]`) driving log/pane scroll helpers.
-use crate::tui::keybind_schema::NavKeybinds;
+use crate::tui::keybinds::schema::NavKeybinds;
 
 /// Platform-appropriate packet engine name displayed in Tab 2 headers, logs, and status banners.
 pub(crate) const ENGINE_LABEL: &str = if cfg!(windows) { "WinDivert" } else { "nfqws2" };

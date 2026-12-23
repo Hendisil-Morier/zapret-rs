@@ -10,7 +10,7 @@ use ratatui::{
 };
 
 /// Cached default keybinding baseline used to highlight customized keymaps cleanly.
-use crate::tui::keybind_schema::default_keybinds;
+use crate::tui::keybinds::schema::default_keybinds;
 /// Declarative Tab 7 option descriptors providing labels, formatters, and highlights.
 use crate::tui::setting_specs::SETTING_SPECS;
 /// Selected column and ordered keybinding entry descriptors on Tab 7.
@@ -32,7 +32,7 @@ pub(crate) fn draw_settings_tab(frame: &mut Frame, area: Rect, state: &AppState)
         .settings
         .capturing_rebind
     {
-        let target = crate::tui::keybind_schema::Keybinds::entry_ids()
+        let target = crate::tui::keybinds::schema::Keybinds::entry_ids()
             .get(
                 state
                     .settings
@@ -85,7 +85,7 @@ pub(crate) fn draw_settings_tab(frame: &mut Frame, area: Rect, state: &AppState)
             "Keybindings"
         };
         let defaults = default_keybinds();
-        let ids = crate::tui::keybind_schema::Keybinds::entry_ids();
+        let ids = crate::tui::keybinds::schema::Keybinds::entry_ids();
         let custom_count = ids
             .iter()
             .filter(|id| {
@@ -299,7 +299,7 @@ fn draw_keybinds_column(frame: &mut Frame, area: Rect, state: &AppState)
             .saturating_sub(3),
     )
     .max(1);
-    let ids = crate::tui::keybind_schema::Keybinds::entry_ids();
+    let ids = crate::tui::keybinds::schema::Keybinds::entry_ids();
     let (start, end) = visible_window(
         ids.len(),
         state

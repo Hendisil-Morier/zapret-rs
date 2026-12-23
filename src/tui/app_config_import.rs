@@ -142,7 +142,7 @@ fn load_fragment_from_spec(
     if !raw_tbl.is_empty()
         && raw_tbl
             .keys()
-            .all(|k| crate::tui::keybind_schema::Keybinds::SECTION_NAMES.contains(&k.as_str()))
+            .all(|k| crate::tui::keybinds::schema::Keybinds::SECTION_NAMES.contains(&k.as_str()))
     {
         let mut wrapper = toml::Table::new();
         wrapper.insert("keybinds".to_owned(), toml::Value::Table(raw_tbl));

@@ -34,11 +34,7 @@ pub mod inspect;
 pub mod inspect_ui;
 /// Host install/uninstall checklist options, elevation actions, and modal renderer.
 pub mod install;
-/// Complete remappable keymap schema (`[keybinds.*]`) spanning global chrome and every tab.
-pub mod keybind_schema;
-/// Keybinding primitive parser, matcher, and TOML single/array codec.
-pub mod keybind_spec;
-/// Contextual `?` keybindings popup renderer — shows only bindings for the active tab.
+/// Keybinding primitive parser, remappable `[keybinds.*]` schema, and `?` help modal renderer.
 pub mod keybinds;
 /// Centered floating modal popup for capability grants, `sudo` auth, and confirmations.
 pub mod modal;
@@ -147,10 +143,8 @@ pub use hostlist_tab::{HostlistFocus, HostlistTabState};
 pub use inspect::{PacketInspectorState, VerdictFilter, filtered_packets};
 /// Re-exported live packet inspector `ratatui` widgets and hex dump formatter.
 pub use inspect_ui::{draw_packet_detail_modal, draw_packet_inspector, format_hex_dump};
-pub use keybind_schema::Keybinds;
-pub use keybind_spec::{KeyBind, KeyList};
-/// Re-exported contextual keybindings popup renderer.
-pub use keybinds::draw_keybinds_modal;
+/// Re-exported keybinding schema, primitive, list types, and `?` help modal renderer.
+pub use keybinds::{KeyBind, KeyList, Keybinds, draw_keybinds_modal};
 /// Re-exported floating authentication, confirmation, and keybindings modal overlays.
 pub use modal::{AuthModal, ModalKeyResult, ModalPurpose, draw_auth_modal};
 /// Re-exported plain-text prompt modal for Tab 6 domain additions and Web UI launch.

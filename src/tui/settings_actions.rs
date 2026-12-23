@@ -11,7 +11,7 @@ use crate::tui::app_config_save::ensure_default_app_config_file;
 /// Unprivileged `$VISUAL` / `$EDITOR` launcher reused for editing `config.toml`.
 use crate::tui::editor::{resolve_editor_command, spawn_unprivileged_editor};
 /// Complete remappable keymap baseline used when resetting modified bindings.
-use crate::tui::keybind_schema::Keybinds;
+use crate::tui::keybinds::schema::Keybinds;
 /// Shared mouse two-column splitter, single-list hit-tester, and windowed row click mapper.
 use crate::tui::mouse::{click_windowed_row, select_list_row, split_header_and_columns};
 /// Terminal alternate-screen session wrapper suspended cleanly while `$EDITOR` runs.
