@@ -11,6 +11,8 @@ use thiserror::Error;
 use crate::config::ConfigError;
 /// Control IPC directory, socket, and transport errors.
 use crate::control::ControlServerError;
+/// Unified library-wide error enum aggregating core subsystem errors.
+use crate::error::ZapretError;
 /// Kernel NFQUEUE / WinDivert interception errors.
 use crate::intercepter::IntercepterError;
 /// Embedded LuaJIT initialization, script loading, and callback errors.
@@ -24,27 +26,9 @@ use crate::runtime::ProcessError;
 #[derive(Debug, Error)]
 pub enum DaemonError
 {
-    /// CLI parsing or TOML validation failure.
+    /// Core library subsystem error forwarded transparently through [`ZapretError`].
     #[error("{0}")]
-    Config(#[from] ConfigError),
-    /// Control socket setup or binding failure.
-    #[error("{0}")]
-    Control(#[from] ControlServerError),
-    /// Process initialization, privilege drop, capability, PID, or directory failure.
-    #[error("{0}")]
-    Process(#[from] ProcessError),
-    /// Raw L3 socket/injector initialization failure.
-    #[error("{0}")]
-    RawSend(#[from] RawSendError),
-    /// Embedded LuaJIT initialization, script execution, or missing profile action function.
-    #[error("{0}")]
-    Lua(#[from] LuaEngineError),
-    /// Kernel packet interception bind, receive, poll, or verdict submission error.
-    #[error("{0}")]
-    Intercepter(#[from] IntercepterError),
-    /// Operating-system I/O error (e.g., working-directory change).
-    #[error("I/O error: {0}")]
-    Io(#[from] std::io::Error),
+    Core(#[from] ZapretError),
     /// Temporary `nftables` queue rule installation failure when `--nft` is enabled.
     #[cfg(target_os = "linux")]
     #[error("temporary nftables setup failed: {0}")]
@@ -72,3 +56,28 @@ pub enum DaemonError
         source: std::io::Error,
     },
 }
+
+/// Forwards subsystem error enums into [`DaemonError::Core`] via [`ZapretError`].
+macro_rules! impl_daemon_from_core {
+    ( $( $err:ty ),+ $(,)? ) => {
+        $(
+            impl From<$err> for DaemonError
+            {
+                fn from(err: $err) -> Self
+                {
+                    Self::Core(err.into())
+                }
+            }
+        )+
+    };
+}
+
+impl_daemon_from_core!(
+    ConfigError,
+    ControlServerError,
+    ProcessError,
+    RawSendError,
+    LuaEngineError,
+    IntercepterError,
+    std::io::Error,
+);

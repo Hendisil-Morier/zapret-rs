@@ -205,7 +205,7 @@ mod scm
             Some(args) => run_daemon_windows_with_ready(&args, || {
                 report_status(SERVICE_RUNNING, SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN, 0, 0);
             }),
-            None => Err(DaemonError::Io(std::io::Error::other("missing service CLI arguments"))),
+            None => Err(DaemonError::from(std::io::Error::other("missing service CLI arguments"))),
         };
 
         let exit_code = match outcome
@@ -236,7 +236,7 @@ mod scm
             *guard = None;
         }
         let name_w = to_utf16_nul(super::WINDOWS_SERVICE_NAME)
-            .map_err(|msg| DaemonError::Io(std::io::Error::other(msg)))?;
+            .map_err(|msg| DaemonError::from(std::io::Error::other(msg)))?;
         let table = [
             ServiceTableEntryW { lpServiceName: name_w.as_ptr(), lpServiceProc: Some(service_main) },
             ServiceTableEntryW { lpServiceName: std::ptr::null(), lpServiceProc: None },
@@ -245,12 +245,12 @@ mod scm
         let ok = unsafe { StartServiceCtrlDispatcherW(table.as_ptr()) };
         if ok == 0
         {
-            return Err(DaemonError::Io(std::io::Error::last_os_error()));
+            return Err(DaemonError::from(std::io::Error::last_os_error()));
         }
         if let Ok(mut guard) = SERVICE_ERROR.lock()
             && let Some(err) = guard.take()
         {
-            return Err(DaemonError::Io(std::io::Error::other(err)));
+            return Err(DaemonError::from(std::io::Error::other(err)));
         }
         Ok(())
     }
