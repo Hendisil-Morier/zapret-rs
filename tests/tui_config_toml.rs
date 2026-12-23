@@ -459,6 +459,38 @@ fn embedded_default_config_toml_parses_and_matches_struct_defaults()
     assert_eq!(parsed.keybinds, Keybinds::default());
 }
 
+/// Verifies standalone `keybinds.toml` `[settings]` imports and `control_socket`-only classification.
+#[test]
+fn config_classification_recognizes_settings_keybinds_and_control_socket()
+{
+    let dir = std::env::temp_dir().join(format!("zapret-rs-cfg-drift-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create drift test dir");
+    let kb_path = dir.join("keybinds.toml");
+    fs::write(&kb_path, "[settings]\nreset = \"X\"\n").expect("write keybinds.toml");
+    let cfg_path = dir.join("config.toml");
+    let (resolved, _) = parse_app_config_str(
+        "import = \"./keybinds.toml\"\n",
+        cfg_path,
+        dir.as_path()
+            .into(),
+    )
+    .expect("import standalone keybinds.toml with [settings]");
+    assert_eq!(
+        resolved
+            .keybinds
+            .settings
+            .reset,
+        KeyList::deserialize_test("X")
+    );
+    let sock_only = "control_socket = \"/tmp/zapret-test.sock\"\n";
+    assert!(zapret_rs::tui::app_config::is_centralized_app_config(
+        sock_only,
+        std::path::Path::new("custom.toml")
+    ));
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// Extension trait helping tests build expected [`KeyList`] assertions concisely.
 trait KeyListExt
 {

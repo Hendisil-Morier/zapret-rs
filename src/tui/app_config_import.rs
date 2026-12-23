@@ -29,7 +29,7 @@ const THEME_FILE_KEYS: &[&str] = &[
 
 /// Keybind section names recognized when importing a standalone `keybinds.toml` fragment.
 const KEYBIND_SECTION_KEYS: &[&str] =
-    &["global", "nav", "finder", "run", "inspector", "config", "speed", "status", "hostlist"];
+    &["global", "nav", "finder", "run", "inspector", "config", "speed", "status", "hostlist", "settings"];
 
 /// Maximum nested import depth permitted to prevent runaway recursion.
 const MAX_IMPORT_DEPTH: usize = 16;

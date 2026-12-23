@@ -73,6 +73,7 @@ const APP_CONFIG_ONLY_KEYS: &[&str] = &[
     "imports",
     "nfqws2_config",
     "lua_dir",
+    "control_socket",
     "no_nft",
     "mouse",
     "autohostlist_debug",
