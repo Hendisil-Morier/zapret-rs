@@ -17,7 +17,7 @@ use crate::tools::{
 use crate::tui::app_config_import::{load_merged_app_table, resolve_import_path};
 /// Runtime contextual hint preferences stored under `[hints]` in `config.toml`.
 use crate::tui::hints_state::HintsPrefs;
-/// Complete remappable keybinding map across global chrome and all six tabs.
+/// Complete remappable keybinding map across global chrome and all seven tabs.
 use crate::tui::keybind_schema::Keybinds;
 /// Shared theme override schema and preset/color resolver.
 use crate::tui::theme_config::{RawThemeFile, Theme, resolve_theme};

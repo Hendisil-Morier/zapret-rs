@@ -1,4 +1,4 @@
-//! Pure `ratatui` widget layout and rendering for the three-tab `zapret-rs` TUI.
+//! Pure `ratatui` widget layout and rendering for the seven-tab `zapret-rs` TUI.
 
 /// `ratatui` frame, layout, styling, text, and widget primitives.
 use ratatui::{

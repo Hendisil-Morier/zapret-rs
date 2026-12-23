@@ -66,7 +66,7 @@ pub(crate) mod mouse_tabs;
 pub mod prompt_modal;
 /// Control socket auto-detection and remote daemon telemetry client for Tab 2 attach mode.
 pub mod remote;
-/// Pure `ratatui` layout and widget renderer for all three tabs.
+/// Pure `ratatui` layout and widget renderer for all seven tabs.
 pub mod render;
 /// Config & Diagnostics Tab 3 panel widgets extracted to keep renderer modules focused.
 pub mod render_config;
