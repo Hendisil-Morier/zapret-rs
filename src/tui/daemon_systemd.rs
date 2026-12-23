@@ -10,7 +10,9 @@ use crate::runtime::resolve_trusted_system_bin;
 /// Passwordless `sudo` probe for unprivileged TUI sessions launching `systemd` units.
 use crate::tools::sudo_needs_password;
 /// Shared launcher outcome enum and active-config sync/socket attach helpers.
-use crate::tui::daemon_launch::{DaemonLaunchOutcome, sync_active_toml_to_disk, wait_and_attach_socket};
+use crate::tui::daemon_launch::{
+    DaemonLaunchOutcome, SocketAttachResult, sync_active_toml_to_disk, wait_and_attach_socket_typed,
+};
 /// Mutable TUI application state holding active config and UID.
 use crate::tui::state::AppState;
 /// Tab 2 remote attach session handle.
@@ -139,18 +141,18 @@ pub(crate) fn start_via_systemd(
         Err(err) => return DaemonLaunchOutcome::Failed(format!("failed to invoke systemctl: {err}")),
     }
 
-    match wait_and_attach_socket(
-        state,
-        session_tab2,
-        "zapret-rs.service started, but control socket did not appear in time",
-    )
+    match wait_and_attach_socket_typed(state, session_tab2)
     {
-        #[cfg(not(windows))]
-        DaemonLaunchOutcome::Failed(msg)
-            if msg == "zapret-rs.service started, but control socket did not appear in time" =>
+        SocketAttachResult::Attached => DaemonLaunchOutcome::Attached,
+        SocketAttachResult::AttachFailed(msg) => DaemonLaunchOutcome::Failed(msg),
+        SocketAttachResult::TimedOut =>
         {
-            DaemonLaunchOutcome::Failed(diagnose_systemd_failure().unwrap_or(msg))
+            let fallback = "zapret-rs.service started, but control socket did not appear in time";
+            #[cfg(not(windows))]
+            let msg = diagnose_systemd_failure().unwrap_or_else(|| fallback.to_owned());
+            #[cfg(windows)]
+            let msg = fallback.to_owned();
+            DaemonLaunchOutcome::Failed(msg)
         }
-        other => other,
     }
 }

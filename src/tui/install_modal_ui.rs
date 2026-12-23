@@ -162,34 +162,17 @@ pub(crate) fn draw_install_modal(frame: &mut Frame, modal: &AuthModal, t: &Theme
     }
     else if cfg!(windows)
     {
-        let msg = if modal.purpose == ModalPurpose::InstallHost
-            && !modal
-                .command_preview
-                .contains("--task")
-            && !modal
-                .command_preview
-                .contains("--service")
+        let msg = if modal.needs_elevation
         {
-            " Copies binary and bundled Lua locally without elevation."
+            " Runs installer with Administrator privileges via UAC prompt."
         }
         else
         {
-            " Runs installer with Administrator privileges via UAC prompt."
+            " Copies binary and bundled Lua locally without elevation."
         };
         draw_bordered_notice(frame, rows[3], msg, t.ok_bright, t.ok);
     }
-    else if (modal
-        .command_preview
-        .contains("--no-caps")
-        || modal
-            .command_preview
-            .contains("~/.local"))
-        && !modal
-            .command_preview
-            .contains("/usr/local")
-        && !modal
-            .command_preview
-            .contains("--systemd")
+    else if !modal.needs_elevation
     {
         draw_bordered_notice(
             frame,

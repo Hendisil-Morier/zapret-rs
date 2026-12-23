@@ -96,6 +96,8 @@ pub struct AuthModal
     pub selected_option: usize,
     /// `true` when checklist navigation has focus over the masked `sudo` password input box.
     pub checklist_focus: bool,
+    /// `true` when the active host Install/Uninstall configuration requires elevation (`sudo` / UAC).
+    pub needs_elevation: bool,
 }
 
 impl AuthModal
@@ -125,6 +127,7 @@ impl AuthModal
             options: Vec::new(),
             selected_option: 0,
             checklist_focus: true,
+            needs_elevation: needs_password,
         }
     }
 

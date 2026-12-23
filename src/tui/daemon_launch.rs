@@ -138,12 +138,22 @@ fn wait_for_control_socket(configured: Option<&Path>, timeout: Duration) -> Opti
     }
 }
 
-/// Waits for control IPC readiness after background daemon startup and attaches Tab 2 live telemetry.
-pub(crate) fn wait_and_attach_socket(
+/// Outcome of waiting for a started daemon's control socket and attaching Tab 2 telemetry.
+pub(crate) enum SocketAttachResult
+{
+    /// Socket appeared and Tab 2 attached cleanly.
+    Attached,
+    /// Socket appeared, but the IPC handshake failed with the given message.
+    AttachFailed(String),
+    /// Socket did not appear before `DAEMON_START_TIMEOUT` elapsed.
+    TimedOut,
+}
+
+/// Waits for control IPC readiness after background daemon startup, distinguishing timeout from attach error.
+pub(crate) fn wait_and_attach_socket_typed(
     state: &mut AppState,
     session_tab2: &mut Option<Tab2Session>,
-    missing_err: &str,
-) -> DaemonLaunchOutcome
+) -> SocketAttachResult
 {
     match wait_for_control_socket(
         state
@@ -157,18 +167,34 @@ pub(crate) fn wait_and_attach_socket(
         {
             if attach_to_socket(state, session_tab2, sock)
             {
-                DaemonLaunchOutcome::Attached
+                SocketAttachResult::Attached
             }
             else
             {
-                DaemonLaunchOutcome::Failed(
+                SocketAttachResult::AttachFailed(
                     state
                         .status_banner
                         .clone(),
                 )
             }
         }
-        None => DaemonLaunchOutcome::Failed(missing_err.to_owned()),
+        None => SocketAttachResult::TimedOut,
+    }
+}
+
+/// Waits for control IPC readiness after background daemon startup and attaches Tab 2 live telemetry.
+#[cfg(windows)]
+pub(crate) fn wait_and_attach_socket(
+    state: &mut AppState,
+    session_tab2: &mut Option<Tab2Session>,
+    missing_err: &str,
+) -> DaemonLaunchOutcome
+{
+    match wait_and_attach_socket_typed(state, session_tab2)
+    {
+        SocketAttachResult::Attached => DaemonLaunchOutcome::Attached,
+        SocketAttachResult::AttachFailed(msg) => DaemonLaunchOutcome::Failed(msg),
+        SocketAttachResult::TimedOut => DaemonLaunchOutcome::Failed(missing_err.to_owned()),
     }
 }
 

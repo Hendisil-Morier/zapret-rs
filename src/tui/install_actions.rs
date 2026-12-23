@@ -103,18 +103,20 @@ impl AppState
     /// Synchronizes an open Install/Uninstall checklist `AuthModal` with current `status` options.
     pub(crate) fn sync_host_modal_from_opts(&mut self, purpose: ModalPurpose)
     {
-        let (rows, selected, preview, needs_pw) = match purpose
+        let (rows, selected, preview, needs_elev, needs_pw) = match purpose
         {
             ModalPurpose::InstallHost =>
             {
                 let o = self
                     .status
                     .install_opts;
+                let elev = o.needs_elevation();
                 (
                     o.rows(),
                     o.selected_row,
                     o.command_preview_for(cfg!(windows)),
-                    modal_needs_password(o.needs_elevation()),
+                    elev,
+                    modal_needs_password(elev),
                 )
             }
             ModalPurpose::UninstallHost =>
@@ -123,11 +125,13 @@ impl AppState
                     .status
                     .uninstall_opts;
                 let locked = running_from_installed_bin_current_host();
+                let elev = o.needs_elevation();
                 (
                     o.rows(),
                     o.selected_row,
                     o.command_preview_for(cfg!(windows), locked),
-                    modal_needs_password(o.needs_elevation()),
+                    elev,
+                    modal_needs_password(elev),
                 )
             }
             _ => return,
@@ -139,6 +143,7 @@ impl AppState
             modal.options = rows;
             modal.selected_option = selected;
             modal.command_preview = preview;
+            modal.needs_elevation = needs_elev;
             modal.needs_password = needs_pw;
             if !needs_pw
             {
