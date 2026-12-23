@@ -13,8 +13,8 @@ use ratatui::{
 
 /// Non-interactive `sudo` credential probe shared with `nftables` setup.
 use crate::tools::sudo_needs_password;
-/// Selectable option row descriptor shared with [`crate::tui::install_modal_ui`].
-use crate::tui::install_options::InstallOptionRow;
+/// Selectable option row descriptor shared with [`crate::tui::install::modal_ui`].
+use crate::tui::install::options::InstallOptionRow;
 /// Shared centered popup clamping and keycap styling helpers.
 use crate::tui::theme::{clamped_centered_rect, styled_key_hints};
 /// Active configurable color palette.
@@ -184,7 +184,7 @@ impl AuthModal
         {
             return ModalKeyResult::Submit;
         }
-        if let Some(res) = crate::tui::install_modal_ui::handle_install_checklist_key(self, key)
+        if let Some(res) = crate::tui::install::modal_ui::handle_install_checklist_key(self, key)
         {
             return res;
         }
@@ -250,7 +250,7 @@ impl Drop for AuthModal
 }
 
 /// Shared silent `sudo` executor re-exported for callers expecting [`crate::tui::modal::run_sudo_silent`].
-pub use crate::tui::install_actions::run_sudo_silent;
+pub use crate::tui::install::actions::run_sudo_silent;
 
 /// Returns `(title, summary, border_color, action_hint)` for each auth/confirmation [`ModalPurpose`].
 pub(crate) fn auth_modal_metadata(
@@ -558,7 +558,7 @@ pub fn draw_auth_modal(frame: &mut Frame, modal: &AuthModal, t: &Theme)
             .options
             .is_empty()
     {
-        crate::tui::install_modal_ui::draw_install_modal(frame, modal, t);
+        crate::tui::install::modal_ui::draw_install_modal(frame, modal, t);
         return;
     }
     let (popup, rows, is_confirm, action_hint) = auth_modal_layout(frame.area(), modal.purpose);

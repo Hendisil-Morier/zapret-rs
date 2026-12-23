@@ -6,7 +6,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Position, Rect};
 
 /// Interactive Tab 5 Install/Uninstall checklist modal layout bounds and footer chips.
-use crate::tui::install_modal_ui::install_modal_layout;
+use crate::tui::install::modal_ui::install_modal_layout;
 /// Shared Keybinds `[?]` modal geometry and footer close chip string.
 use crate::tui::keybinds::keybinds_modal_layout;
 /// Centered `AuthModal` bounds, row splits, and footer chip hint copy.

@@ -23,9 +23,9 @@ use crate::tools::{
 /// Persistent Tab 1 scan preferences stored in centralized `config.toml`.
 use crate::tui::app_config::FinderPrefs;
 /// Installed-executable path detection helper for Tab 5 host uninstall defaults.
-use crate::tui::install_actions::running_from_installed_bin_current_host;
+use crate::tui::install::actions::running_from_installed_bin_current_host;
 /// Composable Install/Uninstall checkbox option models stored on Tab 5 state.
-use crate::tui::install_options::{HostInstallOptions, HostUninstallOptions};
+use crate::tui::install::options::{HostInstallOptions, HostUninstallOptions};
 /// Attached remote daemon metadata stored on Tab 2.
 use crate::tui::remote::RemoteDaemonMeta;
 /// Diagnostic component check row struct rendered on Tab 5 (`Status`).

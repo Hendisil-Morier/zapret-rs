@@ -18,7 +18,7 @@ use crate::tui::daemon_cycle::{CycleInputs, CyclePhase, CycleStep, next_step};
 /// Detached `systemd` / standalone `nfqws2 --daemon` background launcher.
 use crate::tui::daemon_launch::{DaemonLaunchOutcome, launch_external_daemon};
 /// Tab 5 host install/uninstall execution, modal outcome, and sudo prompt helper.
-use crate::tui::install_actions::{HostModalOutcome, execute_host_modal, modal_needs_password};
+use crate::tui::install::actions::{HostModalOutcome, execute_host_modal, modal_needs_password};
 /// Floating authentication modal helpers and silent `sudo` executor.
 use crate::tui::modal::{AuthModal, ModalPurpose, run_sudo_silent, zeroize_string};
 /// Control socket auto-detection used to probe for an existing daemon before local launch.

@@ -8,7 +8,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
 use zapret_rs::tools::{run_install_cli, run_uninstall_cli};
-use zapret_rs::tui::install_actions::{
+use zapret_rs::tui::install::actions::{
     build_windows_self_delete_args, is_running_from_installed_bin, prepare_host_uninstall,
     run_install_subcommand,
 };

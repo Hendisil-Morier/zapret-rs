@@ -40,7 +40,7 @@ use crate::tui::hostlist_ops::{
     toggle_autohostlist_debug,
 };
 /// Pre-uninstall daemon teardown check stopping active local workers before `WinDivert`/binary removal.
-use crate::tui::install_actions::prepare_host_uninstall;
+use crate::tui::install::actions::prepare_host_uninstall;
 /// Floating modal purpose discriminant checked before uninstalling active host services/binaries.
 use crate::tui::modal::ModalPurpose;
 /// Remote daemon socket auto-detection helper.
