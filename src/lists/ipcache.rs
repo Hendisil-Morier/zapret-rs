@@ -200,40 +200,25 @@ impl IpCache
             .map(|slot| &slot.data)
     }
 
-    /// Evicts entries via second-chance clock sweep until below `max_entries`.
+    /// Evicts entries via bounded second-chance clock sweep until below `max_entries`.
     fn evict_clock_to_capacity(&mut self)
     {
-        while self
-            .entries
-            .len()
-            >= self.max_entries
-        {
-            let Some(cand) = self
-                .clock
-                .pop_front()
-            else
-            {
-                break;
-            };
-            let Some(slot) = self
-                .entries
-                .get_mut(&cand)
-            else
-            {
-                continue;
-            };
-            if slot.recent
-            {
-                slot.recent = false;
-                self.clock
-                    .push_back(cand);
-            }
-            else
-            {
-                self.entries
-                    .remove(&cand);
-            }
-        }
+        crate::conntrack::pool::evict_clock_to_capacity(
+            &mut self.entries,
+            &mut self.clock,
+            self.max_entries,
+            |slot| {
+                if slot.recent
+                {
+                    slot.recent = false;
+                    true
+                }
+                else
+                {
+                    false
+                }
+            },
+        );
     }
 
     /// Inserts or refreshes `(addr, iface)`, purging expired items and evicting via clock sweep if full.

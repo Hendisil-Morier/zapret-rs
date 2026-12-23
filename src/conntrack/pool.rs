@@ -118,52 +118,18 @@ impl ConntrackPool
             self.last_purge_sec = now_sec;
             self.purge_now(now_sec);
         }
-        let mut rotation_budget = self
-            .clock
-            .len()
-            .saturating_mul(2)
-            .saturating_add(1);
-        while self
-            .entries
-            .len()
-            >= self.max_entries
-            && rotation_budget > 0
-        {
-            rotation_budget -= 1;
-            let Some(cand) = self
-                .clock
-                .pop_front()
-            else
+        evict_clock_to_capacity(&mut self.entries, &mut self.clock, self.max_entries, |rc| {
+            match rc.try_borrow_mut()
             {
-                break;
-            };
-            let keep = match self
-                .entries
-                .get(&cand)
-            {
-                None => continue,
-                Some(rc) => match rc.try_borrow_mut()
+                Ok(mut entry) if entry.evict_recent =>
                 {
-                    Ok(mut entry) if entry.evict_recent =>
-                    {
-                        entry.evict_recent = false;
-                        true
-                    }
-                    Ok(_) => false,
-                    Err(_) => true,
-                },
-            };
-            if keep
-            {
-                self.clock
-                    .push_back(cand);
+                    entry.evict_recent = false;
+                    true
+                }
+                Ok(_) => false,
+                Err(_) => true,
             }
-            else
-            {
-                self.entries
-                    .remove(&cand);
-            }
-        }
+        });
         if self
             .entries
             .len()
@@ -505,5 +471,47 @@ impl ConntrackPool
             }
         }
         Ok(Some((entry_rc, b_reverse)))
+    }
+}
+
+/// Bounded second-chance clock eviction sweeping `clock` until `entries.len() < max_entries`.
+///
+/// Calls `keep_recent` for each candidate currently in `entries`; returning `true` rotates the
+/// key to the back of `clock` (second chance), while `false` evicts it.
+pub fn evict_clock_to_capacity<K, V, S, F>(
+    entries: &mut HashMap<K, V, S>,
+    clock: &mut VecDeque<K>,
+    max_entries: usize,
+    mut keep_recent: F,
+) where
+    K: Eq + std::hash::Hash + Clone,
+    S: std::hash::BuildHasher,
+    F: FnMut(&mut V) -> bool,
+{
+    let mut rotation_budget = clock
+        .len()
+        .saturating_mul(2)
+        .saturating_add(1);
+    while entries.len() >= max_entries && rotation_budget > 0
+    {
+        rotation_budget -= 1;
+        let Some(cand) = clock.pop_front()
+        else
+        {
+            break;
+        };
+        let keep = match entries.get_mut(&cand)
+        {
+            None => continue,
+            Some(val) => keep_recent(val),
+        };
+        if keep
+        {
+            clock.push_back(cand);
+        }
+        else
+        {
+            entries.remove(&cand);
+        }
     }
 }
