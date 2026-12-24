@@ -12,15 +12,15 @@ use crate::control::Request;
 /// Decoded live telemetry packet record type pushed into the inspector.
 use crate::telemetry::PacketRecord;
 /// Remote daemon socket auto-detection, attachment, streaming reader, and control request types.
-use crate::tui::remote::{AttachedDaemon, RemoteEvent, connect_remote_daemon, detect_control_socket};
+use crate::tui::run::remote::{AttachedDaemon, RemoteEvent, connect_remote_daemon, detect_control_socket};
+/// Background live `nfqws2` NFQUEUE worker handle.
+use crate::tui::run::workers::ActiveDaemon;
 /// Terminal RAII session wrapper used to safely tear down firewall guards during shutdown.
 use crate::tui::session::{TerminalSession, drop_fw_tui};
 /// Mutable TUI application state.
 use crate::tui::state::AppState;
 /// Navigation and worker event enums, including `ActiveTab` and `RunStatus`.
 use crate::tui::types::{ActiveTab, RunStatus};
-/// Background live `nfqws2` NFQUEUE worker handle.
-use crate::tui::workers::ActiveDaemon;
 
 /// Active Tab 2 telemetry source: either an in-process engine or a socket-attached daemon.
 pub(crate) enum Tab2Session

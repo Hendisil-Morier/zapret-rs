@@ -10,11 +10,11 @@ use ratatui::{
 };
 
 /// Shared horizontal scrolling window helper reused from Tab 1.
-use crate::tui::render_finder_form::windowed_text;
+use crate::tui::finder::render_form::windowed_text;
 /// Application state holding cached component checks and selected row index.
 use crate::tui::state::AppState;
 /// Three-state health enum rendered as colored `[OK]` / `[WARN]` / `[ERR]` badges.
-use crate::tui::status_check::ComponentHealth;
+use crate::tui::status::check::ComponentHealth;
 /// Shared panel border builder for Tab 5 cards.
 use crate::tui::theme::panel_block;
 /// Shared visible-window slice helper aligned with mouse hit-testing.
@@ -22,7 +22,7 @@ use crate::tui::types::visible_window;
 
 /// Builds one styled table row for a [`ComponentCheck`] item.
 fn build_status_row<'a>(
-    item: &'a crate::tui::status_check::ComponentCheck,
+    item: &'a crate::tui::status::check::ComponentCheck,
     selected: bool,
     hscroll: usize,
     summary_width: usize,

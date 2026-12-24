@@ -8,7 +8,7 @@ use zapret_rs::telemetry::{PacketRecord, PacketVerdict};
 /// Default keymap passed into inspector key handler tests.
 use zapret_rs::tui::Keybinds;
 /// Packet inspector state, verdict filter, and query matcher under test.
-use zapret_rs::tui::inspect::{PacketInspectorState, VerdictFilter, matches_query};
+use zapret_rs::tui::run::inspect::{PacketInspectorState, VerdictFilter, matches_query};
 
 /// Sends one unmodified key press to `insp` using the default keybinding map.
 fn send_key(insp: &mut PacketInspectorState, code: KeyCode) -> Option<String>

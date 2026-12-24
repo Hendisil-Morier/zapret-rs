@@ -15,7 +15,7 @@ impl AppState
     /// Re-runs all Tab 5 operational health checks and clamps the selected row index.
     pub fn refresh_status_checks(&mut self)
     {
-        let (checks, new_cache) = crate::tui::status_check::collect_component_statuses_with_cache(self);
+        let (checks, new_cache) = crate::tui::status::check::collect_component_statuses_with_cache(self);
         self.status
             .checks = checks;
         if self
@@ -159,7 +159,7 @@ impl AppState
             .export_debug
             .contains(key)
         {
-            self.status_banner = match crate::tui::debug_report::export_debug_report(self)
+            self.status_banner = match crate::tui::status::debug_report::export_debug_report(self)
             {
                 Ok(path) => format!("Exported debug report to {}", path.display()),
                 Err(err) => format!("Debug export failed: {err}"),

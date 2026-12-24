@@ -11,13 +11,13 @@ use ratatui::layout::{Constraint, Direction, Layout, Rect};
 /// Domain manager mode selector determining whether Tab 6 hints show the onboarding panel.
 use crate::tools::DomainManagerMode;
 /// Declarative Tab 1 Strategy Finder row specifications supplying per-row contextual [`HintId`] targets.
-use crate::tui::finder_specs::FINDER_FIELD_SPECS;
+use crate::tui::finder::specs::FINDER_FIELD_SPECS;
 /// Contextual hint catalog identifier enum and ordered variant slice.
 use crate::tui::hints::HintId;
 /// Tab 6 Auto Hostlist versus Blacklist focus selector.
 use crate::tui::hostlist::state::HostlistFocus;
 /// Shared Tab 2 vertical pane splitter aligned with `draw_run_tab`.
-use crate::tui::render_run::split_run_tab_rows;
+use crate::tui::run::render::split_run_tab_rows;
 /// Declarative Tab 7 option descriptors providing per-row contextual [`HintId`] bindings.
 use crate::tui::settings::specs::SETTING_SPECS;
 /// Tab 7 Settings option row/panel focus selector.

@@ -7,9 +7,9 @@ use ratatui::layout::{Position, Rect};
 use crate::tools::expand_tilde;
 /// Centralized `config.toml` parser, default generator, and surgical saver.
 use crate::tui::config::app_config::{ResolvedAppConfig, parse_app_config_str};
-use crate::tui::config::save::ensure_default_app_config_file;
 /// Unprivileged `$VISUAL` / `$EDITOR` launcher reused for editing `config.toml`.
-use crate::tui::editor::{resolve_editor_command, spawn_unprivileged_editor};
+use crate::tui::config::editor::{resolve_editor_command, spawn_unprivileged_editor};
+use crate::tui::config::save::ensure_default_app_config_file;
 /// Complete remappable keymap baseline used when resetting modified bindings.
 use crate::tui::keybinds::schema::Keybinds;
 /// Shared mouse two-column splitter, single-list hit-tester, and windowed row click mapper.

@@ -237,11 +237,11 @@ fn no_inline_keybind_bars_in_tab_panels()
 {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let checked = [
-        "src/tui/render_config.rs",
-        "src/tui/render_status.rs",
+        "src/tui/config/render.rs",
+        "src/tui/status/render.rs",
         "src/tui/hostlist/render.rs",
         "src/tui/settings/render.rs",
-        "src/tui/inspect_ui.rs",
+        "src/tui/run/inspect_ui.rs",
     ];
     let mut violations = Vec::new();
     for rel in checked

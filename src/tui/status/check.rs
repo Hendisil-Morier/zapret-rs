@@ -8,16 +8,16 @@ use std::process::{Command, Stdio};
 
 /// Lua script discovery and OS DNS preset/status types.
 use crate::tools::{DnsPreset, DnsStatus, resolve_lua_scripts};
-/// Live Tab 1 (`Strategy Scan`) and Tab 4 (`Speed Test`) summary rows reused from the report module.
-use crate::tui::debug_report::{check_finder_summary, check_speed_summary};
 /// Contextual hint identifiers embedded directly on each Tab 5 component row.
 use crate::tui::hints::HintId;
 /// Control socket / loopback IPC auto-detection.
-use crate::tui::remote::detect_control_socket;
+use crate::tui::run::remote::detect_control_socket;
 /// Application state inspected during component status collection.
 use crate::tui::state::AppState;
+/// Live Tab 1 (`Strategy Scan`) and Tab 4 (`Speed Test`) summary rows reused from the report module.
+use crate::tui::status::debug_report::{check_finder_summary, check_speed_summary};
 /// Slow subprocess/FFI status probe bundle and runner.
-use crate::tui::status_probe::{StatusProbeCache, probe_external_status};
+use crate::tui::status::probe::{StatusProbeCache, probe_external_status};
 /// Live daemon lifecycle state displayed in the Daemon & IPC row.
 use crate::tui::types::RunStatus;
 
@@ -165,7 +165,7 @@ pub fn collect_component_statuses_with_cache(
         check_web_ui(state),
         check_finder_summary(state),
         check_speed_summary(state),
-        crate::tui::finder_net::check_active_network(state),
+        crate::tui::finder::net::check_active_network(state),
     ];
     (checks, produced)
 }

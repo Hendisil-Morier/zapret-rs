@@ -319,7 +319,7 @@ fn config_tab_edit_action_and_toml_validation_badge()
     let bad_screen = render_to_string(&state, 120, 32);
     assert!(bad_screen.contains("[INVALID:"));
 
-    let starter = zapret_rs::tui::editor::build_starter_toml(200, 0x4000_0000, "");
+    let starter = zapret_rs::tui::config::editor::build_starter_toml(200, 0x4000_0000, "");
     state.set_active_toml(starter);
     assert!(
         state

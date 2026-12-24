@@ -17,7 +17,7 @@ use ratatui::{
 /// Shared packet record and outcome verdict rendered in the inspector.
 use crate::telemetry::{PacketRecord, PacketVerdict};
 /// Live inspector state rendered here.
-use crate::tui::inspect::PacketInspectorState;
+use crate::tui::run::inspect::PacketInspectorState;
 /// Configurable TUI color palette.
 use crate::tui::theme::config::Theme;
 /// Shared theme panel border and centered detail modal shell helpers.

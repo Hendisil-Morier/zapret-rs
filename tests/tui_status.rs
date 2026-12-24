@@ -138,7 +138,7 @@ fn tab5_status_populates_checks_navigates_and_renders()
 fn tab5_debug_report_exports_checks_logs_and_curl_exit_hints()
 {
     use zapret_rs::tools::ProbeOutcome;
-    use zapret_rs::tui::debug_report::debug_report_path;
+    use zapret_rs::tui::status::debug_report::debug_report_path;
 
     let dns_err = ProbeOutcome::Failed { code: 6, detail: "Could not resolve host".to_owned() };
     assert!(
@@ -183,7 +183,7 @@ fn tab5_debug_report_exports_checks_logs_and_curl_exit_hints()
 #[test]
 fn tab5_debug_report_redacts_active_web_ui_passcode()
 {
-    use zapret_rs::tui::debug_report::format_debug_report;
+    use zapret_rs::tui::status::debug_report::format_debug_report;
 
     let mut state = AppState::new(None, None, false);
     state.web_status = Some(("http://192.168.1.50:8787".to_owned(), "dead-beef-cafe-1337".to_owned()));
@@ -224,8 +224,8 @@ fn tab5_debug_report_includes_speed_finder_and_active_config()
         TargetScanResult,
     };
     use zapret_rs::tui::RemoteDaemonMeta;
-    use zapret_rs::tui::debug_report::format_debug_report;
     use zapret_rs::tui::speed::state::{SpeedPhase, SpeedRow};
+    use zapret_rs::tui::status::debug_report::format_debug_report;
 
     let mut state = AppState::new(None, None, false);
     state.handle_key(KeyEvent::new(KeyCode::Char('5'), KeyModifiers::NONE));

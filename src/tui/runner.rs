@@ -43,10 +43,14 @@ use crate::tui::hostlist::ops::{
 use crate::tui::install::actions::prepare_host_uninstall;
 /// Floating modal purpose discriminant checked before uninstalling active host services/binaries.
 use crate::tui::modal::ModalPurpose;
-/// Remote daemon socket auto-detection helper.
-use crate::tui::remote::detect_control_socket;
 /// Pure TUI frame renderer.
 use crate::tui::render::draw_app;
+/// Remote daemon socket auto-detection helper.
+use crate::tui::run::remote::detect_control_socket;
+/// Tab 2 daemon session lifecycle: active session type, remote IPC control, and local stop helper.
+use crate::tui::run::session::{
+    Tab2Session, attach_to_socket, execute_remote_stop, push_config_to_daemon, stop_local_daemon,
+};
 /// Frame loop helpers for background worker ticking and batched input event draining.
 use crate::tui::runner_loop::{
     TuiSessionHandles, drain_tui_events, has_active_background_work, tick_tui_workers,
@@ -67,11 +71,7 @@ use crate::tui::speed::runner::{begin_speed_test, cancel_speed_test};
 /// Mutable TUI application state.
 use crate::tui::state::AppState;
 /// Asynchronous background probe worker for slow Tab 5 (`Status`) checks.
-use crate::tui::status_probe::StatusProbeJob;
-/// Tab 2 daemon session lifecycle: active session type, remote IPC control, and local stop helper.
-use crate::tui::tab2_session::{
-    Tab2Session, attach_to_socket, execute_remote_stop, push_config_to_daemon, stop_local_daemon,
-};
+use crate::tui::status::probe::StatusProbeJob;
 /// Navigation, deferred restart action, and UI action enums.
 use crate::tui::types::{ActiveTab, AppAction, PostCapsAction};
 /// Embedded Web UI server lifecycle, browser launch, and clipboard copy handlers.

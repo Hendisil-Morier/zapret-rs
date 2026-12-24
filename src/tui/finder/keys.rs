@@ -4,7 +4,7 @@
 use crossterm::event::{KeyCode, KeyEvent};
 
 /// Declarative Tab 1 Strategy Finder row descriptors unifying text, boolean, and cycle controls.
-use crate::tui::finder_specs::{FinderFieldKind, finder_field_spec};
+use crate::tui::finder::specs::{FinderFieldKind, finder_field_spec};
 /// Application state updated by Strategy Finder keyboard actions.
 use crate::tui::state::AppState;
 /// Navigation, form descriptors, action results, and scroll/selection helpers.

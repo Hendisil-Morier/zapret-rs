@@ -26,14 +26,14 @@ use crate::tui::hints::HintCatalog;
 use crate::tui::hints::state::{HintState, HintsPrefs};
 /// Tab 6 interactive Auto Hostlist and Blacklist manager state.
 use crate::tui::hostlist::state::HostlistTabState;
-/// Live packet inspector state for Tab 2.
-use crate::tui::inspect::PacketInspectorState;
 /// Remappable TUI keybinding map (`[keybinds.*]` in `config.toml`).
 use crate::tui::keybinds::schema::Keybinds;
 /// Floating capability-grant, `sudo` auth, and daemon-stop confirmation modal state.
 use crate::tui::modal::{AuthModal, ModalKeyResult, ModalPurpose};
 /// Centered plain-text domain/web prompt modal state.
 use crate::tui::prompt_modal::{PromptKeyResult, PromptModal};
+/// Live packet inspector state for Tab 2.
+use crate::tui::run::inspect::PacketInspectorState;
 /// Tab 7 interactive `config.toml`, theme, and keybinding manager state.
 use crate::tui::settings::state::SettingsTabState;
 /// Before/after speed comparison state for Tab 4.

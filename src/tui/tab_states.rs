@@ -27,11 +27,11 @@ use crate::tui::install::actions::running_from_installed_bin_current_host;
 /// Composable Install/Uninstall checkbox option models stored on Tab 5 state.
 use crate::tui::install::options::{HostInstallOptions, HostUninstallOptions};
 /// Attached remote daemon metadata stored on Tab 2.
-use crate::tui::remote::RemoteDaemonMeta;
+use crate::tui::run::remote::RemoteDaemonMeta;
 /// Diagnostic component check row struct rendered on Tab 5 (`Status`).
-use crate::tui::status_check::ComponentCheck;
+use crate::tui::status::check::ComponentCheck;
 /// Cached slow external probe results populated asynchronously off the UI thread.
-use crate::tui::status_probe::StatusProbeCache;
+use crate::tui::status::probe::StatusProbeCache;
 /// Live daemon / remote attach status and Strategy Finder status enums.
 use crate::tui::types::{FinderStatus, RunStatus};
 

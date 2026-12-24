@@ -4,26 +4,16 @@
 pub mod actions;
 /// System clipboard I/O and context-aware TUI copy/paste helpers.
 pub mod clipboard;
-/// Centralized `config.toml` loading, recursive import merging, sparse saving, and TOML splicing.
+/// Centralized `config.toml` loading, recursive import merging, sparse saving, TOML splicing, and Tab 3 editor/renderer.
 pub mod config;
 /// Daemon lifecycle orchestration, detached background launch, and systemd integration for Tab 2.
 pub mod daemon;
-/// Plain-text diagnostic report exporter (`zapret-rs-debug.txt`) bound to `[d]` on Tab 5.
-pub mod debug_report;
-/// Unprivileged `$VISUAL`/`$EDITOR` launcher and starter TOML builder for Tab 3.
-pub mod editor;
-/// Active network targeting and `circular` failover TOML rendering helpers for Tab 1 Finder.
-pub mod finder_net;
-/// Declarative Tab 1 Strategy Finder row specifications unifying labels, styles, hints, and edits.
-pub mod finder_specs;
+/// Tab 1 Strategy Finder network targeting, specs, state, key handling, and renderers.
+pub mod finder;
 /// Contextual TUI hint catalog, runtime dwell/visibility state, focus mapping, and popup renderer.
 pub mod hints;
 /// Tab 6 Auto Hostlist & Blacklist state, side-effectful operations, and renderer.
 pub mod hostlist;
-/// Live packet inspector record decoding, state, and verdict filter model.
-pub mod inspect;
-/// Live packet inspector `ratatui` table, detail popup, and hex dump renderer.
-pub mod inspect_ui;
 /// Host install/uninstall checklist options, elevation actions, and modal renderer.
 pub mod install;
 /// Keybinding primitive parser, remappable `[keybinds.*]` schema, and `?` help modal renderer.
@@ -38,22 +28,10 @@ pub(crate) mod mouse_modals;
 pub(crate) mod mouse_tabs;
 /// Centered plain-text input modal for Blacklist, Auto Hostlist, and Web UI actions.
 pub mod prompt_modal;
-/// Control socket auto-detection and remote daemon telemetry client for Tab 2 attach mode.
-pub mod remote;
 /// Pure `ratatui` layout and widget renderer for all seven tabs.
 pub mod render;
-/// Config & Diagnostics Tab 3 panel widgets extracted to keep renderer modules focused.
-pub mod render_config;
-/// Strategy Finder Tab 1 panel widgets extracted to keep renderer modules focused.
-pub mod render_finder;
-/// Centered Tab 1 `Result Detail` modal overlay widget.
-pub(crate) mod render_finder_detail;
-/// Strategy Finder Tab 1 setup-form widgets and horizontal text window helpers.
-pub(crate) mod render_finder_form;
-/// Tab 2 (`Run nfqws2`) controller, metric cards, and shared log list widgets.
-pub(crate) mod render_run;
-/// Operational component Status Tab 5 table and detail renderer.
-pub mod render_status;
+/// Tab 2 (`Run nfqws2`) session lifecycle, remote attach, workers, packet inspector, and renderer.
+pub mod run;
 /// Terminal lifecycle, `sudo`-safe suspend/resume, and worker coordination loop.
 pub mod runner;
 /// Frame loop helpers for background worker ticking and batched input event draining.
@@ -68,22 +46,12 @@ pub mod settings;
 pub mod speed;
 /// Mutable TUI application state and pure keyboard/event transitions.
 pub mod state;
-/// Strategy Finder form config, scan events, and hover state methods for [`AppState`].
-pub mod state_finder;
-/// Strategy Finder form navigation, field activation, text editing, and key handlers.
-pub(crate) mod state_finder_keys;
 /// Global hotkeys shared by every tab (help, quit, tab switching, panel focus, themes).
 pub mod state_global;
-/// Tab 5 (`Status`) health-check refresh and keyboard navigation handlers for [`AppState`].
-pub(crate) mod state_status;
 /// Tab 2 (Run), Tab 3 (Config), and Tab 4 (Speed) keyboard handlers for [`AppState`].
 pub mod state_tabs;
-/// Tab 5 operational health checks for privileges, driver, Lua, `curl`, config, and IPC.
-pub mod status_check;
-/// Background worker executing slow external Tab 5 status probes off the UI thread.
-pub mod status_probe;
-/// Tab 2 daemon session lifecycle: active session type, remote IPC control, and idle socket polling.
-pub mod tab2_session;
+/// Tab 5 operational component status checks, background probe, debug report, and renderer.
+pub mod status;
 /// Domain-scoped sub-state structs (`StatusTabState`, etc.) extracted from `AppState`.
 pub mod tab_states;
 /// Top-level navigation tab enum shared by state, renderer, and key handling.
@@ -94,15 +62,13 @@ pub mod theme;
 pub mod types;
 /// TUI side-effect executors for Blacklist (`hostlist_exclude`), Auto Hostlist, and Web UI actions.
 pub mod web_actions;
-/// Background strategy scan and live `nfqws2` NFQUEUE worker handles.
-pub mod workers;
 
 /// Re-exported shared telemetry counters, verdicts, decoded records, and builder.
 pub use crate::telemetry::{PacketCounters, PacketRecord, PacketVerdict, build_packet_record};
 /// Re-exported centralized app configuration loader, root options, persistent Finder prefs, and keybind types.
 pub use config::{AppRootOptions, FinderPrefs, ResolvedAppConfig};
 /// Re-exported Tab 1 active network targeting and circular TOML rendering helpers.
-pub use finder_net::{discover_active_network_label, render_finder_scan_toml, resolve_finder_network_target};
+pub use finder::{discover_active_network_label, render_finder_scan_toml, resolve_finder_network_target};
 /// Re-exported contextual hint focus mapper helper.
 pub use hints::active_hint_id;
 /// Re-exported runtime contextual hint visibility state and `[hints]` config schema.
@@ -113,20 +79,19 @@ pub use hints::{
 };
 /// Re-exported Tab 6 interactive Auto Hostlist focus and selection state.
 pub use hostlist::{HostlistFocus, HostlistTabState};
-/// Re-exported live packet inspector state and verdict filter helpers.
-pub use inspect::{PacketInspectorState, VerdictFilter, filtered_packets};
-/// Re-exported live packet inspector `ratatui` widgets and hex dump formatter.
-pub use inspect_ui::{draw_packet_detail_modal, draw_packet_inspector, format_hex_dump};
 /// Re-exported keybinding schema, primitive, list types, and `?` help modal renderer.
 pub use keybinds::{KeyBind, KeyList, Keybinds, draw_keybinds_modal};
 /// Re-exported floating authentication, confirmation, and keybindings modal overlays.
 pub use modal::{AuthModal, ModalKeyResult, ModalPurpose, draw_auth_modal};
 /// Re-exported plain-text prompt modal for Tab 6 domain additions and Web UI launch.
 pub use prompt_modal::{PromptKeyResult, PromptKind, PromptModal, draw_prompt_modal};
-/// Re-exported remote attach metadata and control socket auto-detection helpers.
-pub use remote::{RemoteDaemonMeta, connect_remote_daemon, detect_control_socket};
 /// Re-exported top-level frame renderer for headless tests and the event loop.
 pub use render::draw_app;
+/// Re-exported live packet inspector state, verdict filters, widgets, and remote attach helpers.
+pub use run::{
+    PacketInspectorState, RemoteDaemonMeta, VerdictFilter, connect_remote_daemon, detect_control_socket,
+    draw_packet_detail_modal, draw_packet_inspector, filtered_packets, format_hex_dump,
+};
 /// Re-exported TUI runner entry point and startup options.
 pub use runner::{TuiOptions, run_tui};
 /// Re-exported Tab 7 Settings focus, row, and state structs.

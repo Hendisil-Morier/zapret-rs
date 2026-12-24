@@ -9,7 +9,7 @@ use ratatui::style::Color;
 /// Strategy scan thoroughness enum cycled on the `Scan Level` row.
 use crate::tools::ScanLevel;
 /// Formatted live active-network preview helper for the `Network Scope` row.
-use crate::tui::finder_net::format_finder_network_scope_label;
+use crate::tui::finder::net::format_finder_network_scope_label;
 /// Contextual hint topic identifiers bound 1:1 with each Strategy Finder field.
 use crate::tui::hints::HintId;
 /// Tab 1 form state holding input text buffers and persistent [`FinderPrefs`].

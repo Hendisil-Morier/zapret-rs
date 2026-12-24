@@ -3,11 +3,11 @@
 /// System clipboard / OSC 52 I/O primitives and single-line text sanitizer.
 use crate::tui::clipboard::io::{copy_to_clipboard, paste_from_clipboard, sanitize_paste_text};
 /// Declarative Tab 1 Strategy Finder row descriptors providing text-field extractors.
-use crate::tui::finder_specs::{FinderFieldKind, finder_field_spec};
-/// Byte-sliced hex + ASCII formatter reused when copying packet details from Tab 2.
-use crate::tui::inspect_ui::format_hex_dump;
+use crate::tui::finder::specs::{FinderFieldKind, finder_field_spec};
 /// Interactive prompt kind distinguishing plain-text domain entry from Web UI launch.
 use crate::tui::prompt_modal::PromptKind;
+/// Byte-sliced hex + ASCII formatter reused when copying packet details from Tab 2.
+use crate::tui::run::inspect_ui::format_hex_dump;
 /// Declarative Tab 7 option descriptors providing copyable value extractors.
 use crate::tui::settings::specs::SETTING_SPECS;
 /// Remappable keybinding action labels copied when Tab 7 focus sits in Keybinds.

@@ -9,9 +9,9 @@ use ratatui::{
 };
 
 /// Tab 1 setup-form widget renderer.
-use crate::tui::render_finder_form::draw_finder_form;
+use crate::tui::finder::render_form::draw_finder_form;
 /// Shared log panel widget helper reused from the Tab 2 renderer.
-use crate::tui::render_run::draw_log_list;
+use crate::tui::run::render::draw_log_list;
 /// Application state read while rendering the Strategy Finder view.
 use crate::tui::state::AppState;
 /// Shared panel border builder.

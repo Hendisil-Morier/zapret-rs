@@ -219,7 +219,7 @@ where
     F: FnOnce(u16, u32, &[u16], &[u16]) -> std::io::Result<Box<dyn FirewallHandle>>,
 {
     let (scan_cfg, lua_scripts) = validate_scan_prereqs(state)?;
-    let net_target = crate::tui::finder_net::resolve_finder_network_target(
+    let net_target = crate::tui::finder::net::resolve_finder_network_target(
         state
             .finder
             .prefs

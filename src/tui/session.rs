@@ -25,7 +25,7 @@ use crate::tools::{
     FirewallHandle, expand_tilde, extract_hostlist_domains, normalize_domain, write_config_nofollow,
 };
 /// Unprivileged `$VISUAL`/`$EDITOR` launcher and starter TOML template generator.
-use crate::tui::editor::{build_starter_toml, resolve_editor_command, spawn_unprivileged_editor};
+use crate::tui::config::editor::{build_starter_toml, resolve_editor_command, spawn_unprivileged_editor};
 /// Seamless `exec()` environment marker checked during terminal alternate-screen startup.
 use crate::tui::session_reexec::SEAMLESS_REEXEC_ENV;
 /// Application state read and updated around external editing.

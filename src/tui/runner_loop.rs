@@ -16,6 +16,10 @@ use crate::tui::clipboard::context::apply_paste_to_state;
 use crate::tui::daemon::cycle::{DaemonCycle, poll_daemon_cycle};
 /// Mouse click and scroll wheel handler aligned to `ratatui` panel layouts.
 use crate::tui::mouse::handle_mouse_event;
+/// Tab 2 daemon session lifecycle and idle socket polling.
+use crate::tui::run::session::{Tab2Session, poll_tab2_session};
+/// Background strategy scan worker handle.
+use crate::tui::run::workers::ActiveScan;
 /// Keyboard action executor handling daemon, scan, config, and modal triggers.
 use crate::tui::runner::handle_tui_key_action;
 /// Terminal alternate-screen and raw-mode RAII guard.
@@ -25,15 +29,11 @@ use crate::tui::speed::runner::{SpeedJob, poll_speed_test};
 /// Mutable TUI application state.
 use crate::tui::state::AppState;
 /// Asynchronous background probe worker for slow Tab 5 (`Status`) checks.
-use crate::tui::status_probe::StatusProbeJob;
-/// Tab 2 daemon session lifecycle and idle socket polling.
-use crate::tui::tab2_session::{Tab2Session, poll_tab2_session};
+use crate::tui::status::probe::StatusProbeJob;
 /// Navigation and active-tab state.
 use crate::tui::types::ActiveTab;
 /// Embedded Web UI server handle type stored in [`TuiSessionHandles`].
 use crate::tui::web_actions::ActiveWebUi;
-/// Background strategy scan worker handle.
-use crate::tui::workers::ActiveScan;
 
 /// UI refresh / input poll cadence keeping active gauges and counters responsive.
 const UI_TICK: Duration = Duration::from_millis(60);

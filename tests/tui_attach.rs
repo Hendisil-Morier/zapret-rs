@@ -21,7 +21,7 @@ use zapret_rs::control::{
 use zapret_rs::desync::PacketOutcome;
 use zapret_rs::intercepter::QueuedPacket;
 use zapret_rs::telemetry::{PacketCounters, PacketVerdict, build_packet_record};
-use zapret_rs::tui::remote::{AttachedDaemon, RemoteEvent};
+use zapret_rs::tui::run::remote::{AttachedDaemon, RemoteEvent};
 use zapret_rs::tui::{
     ActiveTab, AppAction, AppState, ModalPurpose, RunStatus, connect_remote_daemon, detect_control_socket,
     draw_app,

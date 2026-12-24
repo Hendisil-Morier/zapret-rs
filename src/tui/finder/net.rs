@@ -21,7 +21,7 @@ use crate::tui::hints::HintId;
 /// TUI state queried for attached daemon network summary and active color theme.
 use crate::tui::state::AppState;
 /// Tab 5 diagnostic row types returned by [`check_active_network`].
-use crate::tui::status_check::{ComponentCheck, ComponentHealth};
+use crate::tui::status::check::{ComponentCheck, ComponentHealth};
 
 /// Refreshes the shared 1 Hz UI [`NetworkIdentityCache`] and invokes `f` on the current [`NetworkSnapshot`].
 fn with_cached_network_snapshot<R>(f: impl FnOnce(&NetworkSnapshot) -> R) -> R

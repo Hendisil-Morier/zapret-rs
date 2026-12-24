@@ -14,7 +14,7 @@ use crate::tui::speed::state::{Change, compare, describe_sample};
 /// Application state summarized in the exported debug report.
 use crate::tui::state::AppState;
 /// Component health badges formatted into the report.
-use crate::tui::status_check::{ComponentCheck, ComponentHealth, collect_component_statuses};
+use crate::tui::status::check::{ComponentCheck, ComponentHealth, collect_component_statuses};
 /// Finder scan status enum surfaced in Tab 5 component diagnostics.
 use crate::tui::types::FinderStatus;
 

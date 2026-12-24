@@ -27,7 +27,7 @@ use zapret_rs::tools::{
 #[cfg(feature = "tui")]
 use zapret_rs::tui::{
     daemon::launch::{WindowsLaunchBackend, select_windows_launch_backend},
-    status_probe::format_windows_background_runner_note,
+    status::probe::format_windows_background_runner_note,
 };
 
 #[test]

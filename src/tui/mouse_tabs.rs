@@ -8,7 +8,7 @@ use crate::tui::mouse::{
     click_windowed_row, hit_substring, scroll_clamped_max, scroll_log_n, select_list_row,
 };
 /// Shared Tab 2 vertical pane splitter and Web UI wrapped-row lookup aligned with `draw_run_tab`.
-use crate::tui::render_run::{run_web_ui_row_at, split_run_tab_rows};
+use crate::tui::run::render::{run_web_ui_row_at, split_run_tab_rows};
 /// Application state mutated on click or wheel scroll.
 use crate::tui::state::AppState;
 /// Navigation, action, focus, selection, and window helpers reused by mouse handlers.

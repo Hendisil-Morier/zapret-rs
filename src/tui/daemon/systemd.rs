@@ -13,10 +13,10 @@ use crate::tools::sudo_needs_password;
 use crate::tui::daemon::launch::{
     DaemonLaunchOutcome, SocketAttachResult, sync_active_toml_to_disk, wait_and_attach_socket_typed,
 };
+/// Tab 2 remote attach session handle.
+use crate::tui::run::session::Tab2Session;
 /// Mutable TUI application state holding active config and UID.
 use crate::tui::state::AppState;
-/// Tab 2 remote attach session handle.
-use crate::tui::tab2_session::Tab2Session;
 
 /// Returns `true` when the `zapret-rs.service` systemd unit is installed on this host.
 pub(crate) fn has_systemd_unit() -> bool

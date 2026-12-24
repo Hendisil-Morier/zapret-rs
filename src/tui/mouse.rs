@@ -15,12 +15,12 @@ use crate::tui::mouse_modals::handle_modal_mouse;
 use crate::tui::mouse_tabs::{
     handle_config_mouse, handle_finder_mouse, handle_run_mouse, handle_speed_mouse,
 };
-/// Tab 5 layout geometry and bottom-border Install/Uninstall action chip builders.
-use crate::tui::render_status::{split_status_tab_rows, status_action_chips};
 /// Tab 7 interactive Settings (`config.toml`) row click and scroll handler.
 use crate::tui::settings::actions::handle_settings_mouse;
 /// Application state mutated on click or wheel scroll.
 use crate::tui::state::AppState;
+/// Tab 5 layout geometry and bottom-border Install/Uninstall action chip builders.
+use crate::tui::status::render::{split_status_tab_rows, status_action_chips};
 /// Shared two-column layout splitter aligned with Tab 6 and Tab 7 renderers.
 use crate::tui::theme::split_banner_and_two_columns;
 /// Navigation, action, and visible-window helpers reused by mouse hit-testing.

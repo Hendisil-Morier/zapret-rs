@@ -6,13 +6,13 @@ use std::time::{Duration, Instant};
 /// Daemon start path (attach, systemd, detached `nfqws2`, or in-process) shared with the `r` key.
 use crate::tui::actions::try_start_or_attach;
 /// Live control-socket probe used to know when the old daemon has really gone away.
-use crate::tui::remote::detect_control_socket;
+use crate::tui::run::remote::detect_control_socket;
+/// Session type plus the shared attach-and-stop helper for remote and in-process daemons.
+use crate::tui::run::session::{Tab2Session, attach_and_stop_active_daemon};
 /// Terminal wrapper required to tear down an in-process firewall guard while stopping.
 use crate::tui::session::TerminalSession;
 /// Mutable application state receiving banners and run log lines.
 use crate::tui::state::AppState;
-/// Session type plus the shared attach-and-stop helper for remote and in-process daemons.
-use crate::tui::tab2_session::{Tab2Session, attach_and_stop_active_daemon};
 /// Run lifecycle status inspected to detect a failed start.
 use crate::tui::types::RunStatus;
 

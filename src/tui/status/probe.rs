@@ -25,7 +25,7 @@ use crate::tui::hints::HintId;
 /// Mutable TUI application state updated when a background probe completes.
 use crate::tui::state::AppState;
 /// Component health status structs constructed by external checks.
-use crate::tui::status_check::{ComponentCheck, ComponentHealth};
+use crate::tui::status::check::{ComponentCheck, ComponentHealth};
 /// Active top-level tab enum checked to decide whether checks need immediate rebuild.
 use crate::tui::types::ActiveTab;
 

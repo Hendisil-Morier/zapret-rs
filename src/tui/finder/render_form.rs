@@ -10,7 +10,7 @@ use ratatui::{
 };
 
 /// Declarative Tab 1 Strategy Finder field specifications driving row labels, colors, and formatting.
-use crate::tui::finder_specs::{FinderFieldKind, finder_field_spec};
+use crate::tui::finder::specs::{FinderFieldKind, finder_field_spec};
 /// Application state read while rendering Strategy Finder form fields.
 use crate::tui::state::AppState;
 /// Configurable TUI color palette.

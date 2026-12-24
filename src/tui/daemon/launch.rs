@@ -35,11 +35,11 @@ use crate::tools::{
     start_windows_task_detached,
 };
 /// Live Unix control socket prober.
-use crate::tui::remote::detect_control_socket;
+use crate::tui::run::remote::detect_control_socket;
+/// Tab 2 remote attach session and control-socket detector.
+use crate::tui::run::session::{Tab2Session, attach_to_socket};
 /// Mutable TUI application state holding active config, UID, and socket override.
 use crate::tui::state::AppState;
-/// Tab 2 remote attach session and control-socket detector.
-use crate::tui::tab2_session::{Tab2Session, attach_to_socket};
 
 /// Systemd service launcher and journal diagnostics.
 pub use crate::tui::daemon::systemd::extract_systemd_failure_detail;

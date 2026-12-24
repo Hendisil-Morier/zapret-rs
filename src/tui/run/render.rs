@@ -10,7 +10,7 @@ use ratatui::{
 };
 
 /// Live packet inspector table renderer embedded on Tab 2.
-use crate::tui::inspect_ui::draw_packet_inspector;
+use crate::tui::run::inspect_ui::draw_packet_inspector;
 /// Application state read while rendering the Run tab controller and logs.
 use crate::tui::state::AppState;
 /// Configurable TUI color palette.
@@ -248,7 +248,7 @@ fn run_controller_lines(state: &AppState) -> Vec<Line<'static>>
             ]),
         ]
     };
-    lines.push(crate::tui::finder_net::active_network_controller_line(state, key_style));
+    lines.push(crate::tui::finder::net::active_network_controller_line(state, key_style));
     lines.push(web_ui_controller_line(state, key_style));
     lines
 }
@@ -414,7 +414,7 @@ pub(crate) fn split_run_tab_rows(state: &AppState, area: Rect) -> [Rect; 4]
 }
 
 /// Renders Tab 2: active config summary, live packet telemetry cards, and daemon log.
-pub(super) fn draw_run_tab(frame: &mut Frame, area: Rect, state: &AppState)
+pub(crate) fn draw_run_tab(frame: &mut Frame, area: Rect, state: &AppState)
 {
     let t = &state.theme;
     let ctrl_lines = run_controller_lines(state);
