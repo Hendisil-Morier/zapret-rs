@@ -14,9 +14,9 @@ Intercepting NFQUEUE packets and sending forged L3 packets requires `CAP_NET_ADM
 
 ## Decision
 
-1. Drop root UID cleanly on TUI startup when launched under `sudo` (`drop_elevated_root_if_needed`), invoke `$EDITOR` strictly unprivileged (`spawn_unprivileged_editor` in [src/tui/editor.rs](../../src/tui/editor.rs)), and run `systemd` units under the user's account with `AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW`.
+1. Drop root UID cleanly on TUI startup when launched under `sudo` (`drop_elevated_root_if_needed`), invoke `$EDITOR` strictly unprivileged (`spawn_unprivileged_editor` in [src/tui/config/editor.rs](../../src/tui/config/editor.rs)), and run `systemd` units under the user's account with `AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW`.
 2. In the headless `nfqws2` daemon ([src/tools/daemon/linux.rs](../../src/tools/daemon/linux.rs), [src/runtime/caps.rs](../../src/runtime/caps.rs)), retain `CAP_NET_ADMIN|CAP_NET_RAW` across `--user`/`--uid` privilege drops while validating external helper binaries (`nft`, `sudo`, `setcap`, `systemctl`) against verified root-owned directories ([src/runtime/trusted_bin.rs](../../src/runtime/trusted_bin.rs)) and checking `has_no_new_privs` before attempting `sudo`.
-3. When capabilities are granted via `setcap` inside the TUI, serialize active UI state (`tab`, Strategy Finder inputs, `app_config_path`, sparse `app_config_toml`, and `PostCapsAction`) into `ReexecSnapshot` (`ZAPRET_RS_REEXEC_STATE` / `ZAPRET_RS_SEAMLESS_REEXEC` in [src/tui/session.rs](../../src/tui/session.rs)) and seamlessly `exec()` without tearing down or flashing the alternate screen.
+3. When capabilities are granted via `setcap` inside the TUI, serialize active UI state (`tab`, Strategy Finder inputs, `app_config_path`, sparse `app_config_toml`, and `PostCapsAction`) into `ReexecSnapshot` (`ZAPRET_RS_REEXEC_STATE` / `ZAPRET_RS_SEAMLESS_REEXEC` in [src/tui/session/terminal.rs](../../src/tui/session/terminal.rs)) and seamlessly `exec()` without tearing down or flashing the alternate screen.
 
 ## Alternatives Considered
 
