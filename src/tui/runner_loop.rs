@@ -11,7 +11,7 @@ use ratatui::layout::Rect;
 /// Deferred scan start and per-tick Strategy Finder polling helpers.
 use crate::tui::actions::{PendingScanStart, poll_active_scan, poll_pending_scan};
 /// Bracketed/`Ctrl+v` clipboard paste handler invoked for `Event::Paste`.
-use crate::tui::clipboard_context::apply_paste_to_state;
+use crate::tui::clipboard::context::apply_paste_to_state;
 /// Stop-then-start daemon restart job and its per-tick driver.
 use crate::tui::daemon::cycle::{DaemonCycle, poll_daemon_cycle};
 /// Mouse click and scroll wheel handler aligned to `ratatui` panel layouts.
@@ -21,7 +21,7 @@ use crate::tui::runner::handle_tui_key_action;
 /// Terminal alternate-screen and raw-mode RAII guard.
 use crate::tui::session::TerminalSession;
 /// Tab 4 speed comparison job and its per-tick driver.
-use crate::tui::speed_runner::{SpeedJob, poll_speed_test};
+use crate::tui::speed::runner::{SpeedJob, poll_speed_test};
 /// Mutable TUI application state.
 use crate::tui::state::AppState;
 /// Asynchronous background probe worker for slow Tab 5 (`Status`) checks.

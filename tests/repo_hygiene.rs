@@ -239,8 +239,8 @@ fn no_inline_keybind_bars_in_tab_panels()
     let checked = [
         "src/tui/render_config.rs",
         "src/tui/render_status.rs",
-        "src/tui/render_hostlist.rs",
-        "src/tui/render_settings.rs",
+        "src/tui/hostlist/render.rs",
+        "src/tui/settings/render.rs",
         "src/tui/inspect_ui.rs",
     ];
     let mut violations = Vec::new();

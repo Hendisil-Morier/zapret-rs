@@ -13,7 +13,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 /// Interactive path expansion and persistent daemon override model from `config.toml`.
 use crate::tools::{DaemonAppOverrides, expand_tilde};
 /// Application clipboard shortcut detector mapping `Ctrl+v` / `Ctrl+y` cleanly before mode dispatch.
-use crate::tui::clipboard_context::has_paste_target;
+use crate::tui::clipboard::context::has_paste_target;
 /// Centralized TUI `config.toml` defaults, root options, persistent Finder preferences, and startup resolution types.
 use crate::tui::config::app_config::{
     AppRootOptions, FinderPrefs, ResolvedAppConfig, default_app_config_path,
@@ -25,7 +25,7 @@ use crate::tui::hints::HintCatalog;
 /// Runtime contextual hint state and `[hints]` preferences from `config.toml`.
 use crate::tui::hints::state::{HintState, HintsPrefs};
 /// Tab 6 interactive Auto Hostlist and Blacklist manager state.
-use crate::tui::hostlist_tab::HostlistTabState;
+use crate::tui::hostlist::state::HostlistTabState;
 /// Live packet inspector state for Tab 2.
 use crate::tui::inspect::PacketInspectorState;
 /// Remappable TUI keybinding map (`[keybinds.*]` in `config.toml`).
@@ -35,9 +35,9 @@ use crate::tui::modal::{AuthModal, ModalKeyResult, ModalPurpose};
 /// Centered plain-text domain/web prompt modal state.
 use crate::tui::prompt_modal::{PromptKeyResult, PromptModal};
 /// Tab 7 interactive `config.toml`, theme, and keybinding manager state.
-use crate::tui::settings_tab::SettingsTabState;
+use crate::tui::settings::state::SettingsTabState;
 /// Before/after speed comparison state for Tab 4.
-use crate::tui::speed::SpeedState;
+use crate::tui::speed::state::SpeedState;
 /// Tab 1, Tab 2, Tab 3, and Tab 5 state sub-structs extracted from [`AppState`].
 use crate::tui::tab_states::{ConfigTabState, FinderState, RunState, StatusTabState};
 /// Configurable color theme palette.

@@ -8,7 +8,7 @@ use ratatui::layout::{Position, Rect};
 /// Mode enum and targeted `hostlist_domains` entry descriptors rendered in Tab 6.
 use crate::tools::{DomainManagerMode, TargetedDomainEntry};
 /// Offline test wrappers delegating to `hostlist_ops` and shared unconfigured status copy.
-use crate::tui::hostlist_ops::{
+use crate::tui::hostlist::ops::{
     UNCONFIGURED_DOMAINS_MSG, delete_selected_hostlist_domain, move_selected_hostlist_entry,
     toggle_autohostlist_debug,
 };

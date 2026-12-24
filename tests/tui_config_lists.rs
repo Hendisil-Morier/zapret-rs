@@ -5,7 +5,7 @@ use std::fs;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{Terminal, backend::TestBackend};
 
-use zapret_rs::tui::hostlist_tab::{delete_selected_hostlist_offline, move_selected_hostlist_offline};
+use zapret_rs::tui::hostlist::state::{delete_selected_hostlist_offline, move_selected_hostlist_offline};
 use zapret_rs::tui::types::ActiveTab;
 use zapret_rs::tui::web_actions::apply_prompt_offline;
 use zapret_rs::tui::{AppAction, AppState, HostlistFocus, PromptKind, draw_app};

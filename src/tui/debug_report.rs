@@ -10,7 +10,7 @@ use crate::tools::{expand_tilde, write_config_nofollow};
 /// Contextual hint identifiers embedded in Tab 5 Strategy Scan and Speed Test rows.
 use crate::tui::hints::HintId;
 /// Reused Tab 4 speed sample and before/after delta formatters.
-use crate::tui::speed::{Change, compare, describe_sample};
+use crate::tui::speed::state::{Change, compare, describe_sample};
 /// Application state summarized in the exported debug report.
 use crate::tui::state::AppState;
 /// Component health badges formatted into the report.
@@ -23,8 +23,8 @@ const MAX_REPORT_LOG_LINES: usize = 60;
 /// Maximum lines of `nfqws2.toml` embedded directly in an exported debug report.
 const MAX_REPORT_CONFIG_LINES: usize = 120;
 
-/// Formats a single [`crate::tui::speed::SpeedRow`] for both Tab 5 details and exported reports.
-fn format_speed_row(row: &crate::tui::speed::SpeedRow) -> String
+/// Formats a single [`crate::tui::speed::state::SpeedRow`] for both Tab 5 details and exported reports.
+fn format_speed_row(row: &crate::tui::speed::state::SpeedRow) -> String
 {
     let before = row
         .before

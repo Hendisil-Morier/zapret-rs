@@ -15,7 +15,7 @@ use zapret_rs::tui::{
     config::app_config::{StartupConfigRequest, parse_app_config_str, resolve_startup_app_config},
     draw_app,
     mouse::handle_mouse_event,
-    settings_tab::SettingsFocus,
+    settings::state::SettingsFocus,
     types::{ActiveTab, AppAction, FinderFocus, RunFocus},
 };
 

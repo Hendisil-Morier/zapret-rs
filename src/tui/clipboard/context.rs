@@ -1,7 +1,7 @@
 //! Context-aware TUI copy selection extraction and active-input paste dispatch.
 
 /// System clipboard / OSC 52 I/O primitives and single-line text sanitizer.
-use crate::tui::clipboard::{copy_to_clipboard, paste_from_clipboard, sanitize_paste_text};
+use crate::tui::clipboard::io::{copy_to_clipboard, paste_from_clipboard, sanitize_paste_text};
 /// Declarative Tab 1 Strategy Finder row descriptors providing text-field extractors.
 use crate::tui::finder_specs::{FinderFieldKind, finder_field_spec};
 /// Byte-sliced hex + ASCII formatter reused when copying packet details from Tab 2.
@@ -9,11 +9,11 @@ use crate::tui::inspect_ui::format_hex_dump;
 /// Interactive prompt kind distinguishing plain-text domain entry from Web UI launch.
 use crate::tui::prompt_modal::PromptKind;
 /// Declarative Tab 7 option descriptors providing copyable value extractors.
-use crate::tui::setting_specs::SETTING_SPECS;
+use crate::tui::settings::specs::SETTING_SPECS;
 /// Remappable keybinding action labels copied when Tab 7 focus sits in Keybinds.
-use crate::tui::settings_tab::SettingsFocus;
+use crate::tui::settings::state::SettingsFocus;
 /// Speed comparison formatting helpers for Tab 4 selection copy.
-use crate::tui::speed::describe_sample;
+use crate::tui::speed::state::describe_sample;
 /// Top-level mutable TUI application state inspected and updated by copy/paste helpers.
 use crate::tui::state::AppState;
 /// Navigation, tab, and panel focus enums for context-aware selection resolution.

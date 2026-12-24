@@ -12,7 +12,7 @@ use ratatui::{
 /// Active Tab 6 domain-management mode derived from `nfqws2.toml`.
 use crate::tools::DomainManagerMode;
 /// Tab 6 column focus variant.
-use crate::tui::hostlist_tab::HostlistFocus;
+use crate::tui::hostlist::state::HostlistFocus;
 /// Top-level TUI application state read while rendering Tab 6.
 use crate::tui::state::AppState;
 /// Shared bordered panel and inline cursor banner helpers.

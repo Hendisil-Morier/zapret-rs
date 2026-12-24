@@ -15,13 +15,13 @@ use crate::tui::finder_specs::FINDER_FIELD_SPECS;
 /// Contextual hint catalog identifier enum and ordered variant slice.
 use crate::tui::hints::HintId;
 /// Tab 6 Auto Hostlist versus Blacklist focus selector.
-use crate::tui::hostlist_tab::HostlistFocus;
+use crate::tui::hostlist::state::HostlistFocus;
 /// Shared Tab 2 vertical pane splitter aligned with `draw_run_tab`.
 use crate::tui::render_run::split_run_tab_rows;
 /// Declarative Tab 7 option descriptors providing per-row contextual [`HintId`] bindings.
-use crate::tui::setting_specs::SETTING_SPECS;
+use crate::tui::settings::specs::SETTING_SPECS;
 /// Tab 7 Settings option row/panel focus selector.
-use crate::tui::settings_tab::SettingsFocus;
+use crate::tui::settings::state::SettingsFocus;
 /// Application state queried for active tab, panel focus, modals, and text editors.
 use crate::tui::state::AppState;
 /// Two-column banner layout splitter aligned with Tab 6 and Tab 7 renderers.

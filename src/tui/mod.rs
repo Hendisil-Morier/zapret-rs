@@ -2,10 +2,8 @@
 
 /// Side-effectful action executors bridging Tab 1/2/3 workers, `sudo` modals, and remote attach.
 pub mod actions;
-/// System clipboard and terminal OSC 52 I/O helpers.
+/// System clipboard I/O and context-aware TUI copy/paste helpers.
 pub mod clipboard;
-/// Context-aware TUI copy selection extraction and active-input paste handlers.
-pub mod clipboard_context;
 /// Centralized `config.toml` loading, recursive import merging, sparse saving, and TOML splicing.
 pub mod config;
 /// Daemon lifecycle orchestration, detached background launch, and systemd integration for Tab 2.
@@ -20,10 +18,8 @@ pub mod finder_net;
 pub mod finder_specs;
 /// Contextual TUI hint catalog, runtime dwell/visibility state, focus mapping, and popup renderer.
 pub mod hints;
-/// Side-effectful Tab 6 Domain Manager mutations, exclude transfers, and daemon reloads.
-pub(crate) mod hostlist_ops;
-/// Tab 6 interactive Domain Manager selection, filtering, and keyboard/mouse navigation.
-pub mod hostlist_tab;
+/// Tab 6 Auto Hostlist & Blacklist state, side-effectful operations, and renderer.
+pub mod hostlist;
 /// Live packet inspector record decoding, state, and verdict filter model.
 pub mod inspect;
 /// Live packet inspector `ratatui` table, detail popup, and hex dump renderer.
@@ -54,14 +50,8 @@ pub mod render_finder;
 pub(crate) mod render_finder_detail;
 /// Strategy Finder Tab 1 setup-form widgets and horizontal text window helpers.
 pub(crate) mod render_finder_form;
-/// Auto Hostlist & Blacklist Tab 6 panel renderer.
-pub mod render_hostlist;
 /// Tab 2 (`Run nfqws2`) controller, metric cards, and shared log list widgets.
 pub(crate) mod render_run;
-/// Centralized Settings Tab 7 (`config.toml`, theme, keybinds) widget renderer.
-pub mod render_settings;
-/// Before/after Speed Test Tab 4 table and status card renderer.
-pub mod render_speed;
 /// Operational component Status Tab 5 table and detail renderer.
 pub mod render_status;
 /// Terminal lifecycle, `sudo`-safe suspend/resume, and worker coordination loop.
@@ -72,16 +62,10 @@ pub(crate) mod runner_loop;
 pub mod session;
 /// Serializable form and config snapshot preserved across seamless `exec()` restarts.
 pub(crate) mod session_reexec;
-/// Declarative Tab 7 option descriptors unifying render, edit, reset, hint, and copy behavior.
-pub(crate) mod setting_specs;
-/// Tab 7 side-effectful `config.toml` save, reload, `$EDITOR`, and mouse helpers.
-pub mod settings_actions;
-/// Interactive Tab 7 (`Settings`) configuration, theme preset, and keybind remapper.
-pub mod settings_tab;
-/// Tab 4 model: before/after speed comparison state, targets, and delta helpers.
+/// Tab 7 centralized Settings state, option specs, actions, and renderer.
+pub mod settings;
+/// Tab 4 before/after speed comparison state, background runner, and renderer.
 pub mod speed;
-/// Tab 4 speed comparison background runner (`stop -> probe -> start -> settle -> probe`).
-pub mod speed_runner;
 /// Mutable TUI application state and pure keyboard/event transitions.
 pub mod state;
 /// Strategy Finder form config, scan events, and hover state methods for [`AppState`].
@@ -128,7 +112,7 @@ pub use hints::{
     DEFAULT_HINTS_TOML, HintCatalog, HintEntry, HintId, default_hints_override_path, resolve_key_placeholders,
 };
 /// Re-exported Tab 6 interactive Auto Hostlist focus and selection state.
-pub use hostlist_tab::{HostlistFocus, HostlistTabState};
+pub use hostlist::{HostlistFocus, HostlistTabState};
 /// Re-exported live packet inspector state and verdict filter helpers.
 pub use inspect::{PacketInspectorState, VerdictFilter, filtered_packets};
 /// Re-exported live packet inspector `ratatui` widgets and hex dump formatter.
@@ -146,7 +130,7 @@ pub use render::draw_app;
 /// Re-exported TUI runner entry point and startup options.
 pub use runner::{TuiOptions, run_tui};
 /// Re-exported Tab 7 Settings focus, row, and state structs.
-pub use settings_tab::{SettingRow, SettingsFocus, SettingsTabState};
+pub use settings::{SettingRow, SettingsFocus, SettingsTabState};
 /// Re-exported mutable application state container.
 pub use state::AppState;
 /// Re-exported Tab 1, Tab 2, Tab 3, and Tab 5 domain sub-state structs.

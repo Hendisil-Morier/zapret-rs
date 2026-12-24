@@ -19,7 +19,7 @@ use crate::tools::{
 /// Floating confirmation modal built when stopping an attached daemon (`S`).
 use crate::tui::modal::{AuthModal, ModalPurpose};
 /// Tab 4 target builder used to populate the speed confirmation preview.
-use crate::tui::speed::{build_scoped_targets, effective_speed_domains};
+use crate::tui::speed::state::{build_scoped_targets, effective_speed_domains};
 /// Application state updated by Run and Config key handlers.
 use crate::tui::state::AppState;
 /// Tab focus enums, scroll helpers, action results, and daemon run lifecycle states.
@@ -308,7 +308,7 @@ impl AppState
             == DomainManagerMode::CatchAll
         {
             self.hostlist
-                .focus = crate::tui::hostlist_tab::HostlistFocus::Blacklist;
+                .focus = crate::tui::hostlist::state::HostlistFocus::Blacklist;
         }
         self.hostlist
             .clamp_selection(&self.config);

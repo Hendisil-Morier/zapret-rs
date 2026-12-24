@@ -25,7 +25,7 @@ use crate::tui::actions::{
     try_start_or_attach,
 };
 /// Context-aware clipboard copy and bracketed/`Ctrl+v` paste handlers.
-use crate::tui::clipboard_context::{copy_context_selection, paste_clipboard_into_state};
+use crate::tui::clipboard::context::{copy_context_selection, paste_clipboard_into_state};
 /// Centralized `config.toml` resolver for `[theme]`, `[keybinds.*]`, and startup CLI overrides.
 use crate::tui::config::app_config::{
     StartupConfigRequest, ensure_default_app_config_file, resolve_startup_app_config,
@@ -35,7 +35,7 @@ use crate::tui::config::save::save_hints_prefs_only;
 /// Stop-then-start daemon restart launcher.
 use crate::tui::daemon::cycle::begin_restart;
 /// Tab 6 Domain Manager deletion, exclude transfer, reload, and debug-toggle helpers.
-use crate::tui::hostlist_ops::{
+use crate::tui::hostlist::ops::{
     delete_selected_hostlist_domain, move_selected_hostlist_entry, reload_hostlist_entries,
     toggle_autohostlist_debug,
 };
@@ -59,11 +59,11 @@ use crate::tui::session::{
 /// Seamless `setcap` restart snapshot serialization and environment marker keys.
 use crate::tui::session_reexec::{REEXEC_STATE_ENV, ReexecSnapshot, SEAMLESS_REEXEC_ENV};
 /// Tab 7 Settings sparse save, reload, and `$EDITOR` helpers.
-use crate::tui::settings_actions::{
+use crate::tui::settings::actions::{
     edit_app_config_in_editor, reload_app_config_from_disk, save_app_config_from_settings,
 };
 /// Tab 4 speed comparison launcher and cancellation helper.
-use crate::tui::speed_runner::{begin_speed_test, cancel_speed_test};
+use crate::tui::speed::runner::{begin_speed_test, cancel_speed_test};
 /// Mutable TUI application state.
 use crate::tui::state::AppState;
 /// Asynchronous background probe worker for slow Tab 5 (`Status`) checks.

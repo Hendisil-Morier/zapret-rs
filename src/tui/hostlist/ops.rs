@@ -10,7 +10,7 @@ use crate::tools::{
 /// Surgical single-scalar persistence for `autohostlist_debug` in centralized `config.toml`.
 use crate::tui::config::save::save_autohostlist_debug_only;
 /// Tab 6 column focus variant.
-use crate::tui::hostlist_tab::HostlistFocus;
+use crate::tui::hostlist::state::HostlistFocus;
 /// Mutable top-level TUI state updated by Tab 6 operations.
 use crate::tui::state::AppState;
 /// Daemon run status checked to remind users to restart when toggling debug logging mid-run.

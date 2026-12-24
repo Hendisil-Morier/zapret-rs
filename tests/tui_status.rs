@@ -225,7 +225,7 @@ fn tab5_debug_report_includes_speed_finder_and_active_config()
     };
     use zapret_rs::tui::RemoteDaemonMeta;
     use zapret_rs::tui::debug_report::format_debug_report;
-    use zapret_rs::tui::speed::{SpeedPhase, SpeedRow};
+    use zapret_rs::tui::speed::state::{SpeedPhase, SpeedRow};
 
     let mut state = AppState::new(None, None, false);
     state.handle_key(KeyEvent::new(KeyCode::Char('5'), KeyModifiers::NONE));

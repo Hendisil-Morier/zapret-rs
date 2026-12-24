@@ -8,7 +8,7 @@ use ratatui::layout::{Constraint, Direction, Layout, Position, Rect};
 /// Mouse click handler for floating contextual hint footer chips (`[Hide]`, `[Never]`, `[Mute All]`).
 use crate::tui::hints::ui::handle_hint_popup_click;
 /// Tab 6 interactive Auto Hostlist / Blacklist row click and scroll handler.
-use crate::tui::hostlist_tab::handle_hostlist_mouse;
+use crate::tui::hostlist::state::handle_hostlist_mouse;
 /// Centered modal click, button chip, outside-dismiss, and scroll handler.
 use crate::tui::mouse_modals::handle_modal_mouse;
 /// Per-tab mouse click and wheel scroll handlers for Tabs 1 through 4.
@@ -18,7 +18,7 @@ use crate::tui::mouse_tabs::{
 /// Tab 5 layout geometry and bottom-border Install/Uninstall action chip builders.
 use crate::tui::render_status::{split_status_tab_rows, status_action_chips};
 /// Tab 7 interactive Settings (`config.toml`) row click and scroll handler.
-use crate::tui::settings_actions::handle_settings_mouse;
+use crate::tui::settings::actions::handle_settings_mouse;
 /// Application state mutated on click or wheel scroll.
 use crate::tui::state::AppState;
 /// Shared two-column layout splitter aligned with Tab 6 and Tab 7 renderers.

@@ -12,9 +12,9 @@ use ratatui::{
 /// Cached default keybinding baseline used to highlight customized keymaps cleanly.
 use crate::tui::keybinds::schema::default_keybinds;
 /// Declarative Tab 7 option descriptors providing labels, formatters, and highlights.
-use crate::tui::setting_specs::SETTING_SPECS;
+use crate::tui::settings::specs::SETTING_SPECS;
 /// Selected column and ordered keybinding entry descriptors on Tab 7.
-use crate::tui::settings_tab::SettingsFocus;
+use crate::tui::settings::state::SettingsFocus;
 /// Shared TUI state rendered inside Tab 7.
 use crate::tui::state::AppState;
 /// Shared bordered panel, banner splitter, and inline cursor banner helpers.

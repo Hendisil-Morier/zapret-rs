@@ -19,7 +19,7 @@ use zapret_rs::tui::runner::daemon_action_conflict;
 /// TUI state, modals, actions, and renderer under test.
 use zapret_rs::tui::{
     ActiveTab, AppAction, AppState, FinderField, PromptKind, PromptModal, draw_app,
-    settings_tab::SettingsFocus,
+    settings::state::SettingsFocus,
 };
 
 /// Builds a keyboard event with optional modifiers.

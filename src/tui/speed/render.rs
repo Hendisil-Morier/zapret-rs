@@ -12,7 +12,7 @@ use ratatui::{
 /// Timed `curl` sample type rendered in before/after columns.
 use crate::tools::SpeedSample;
 /// Before/after sample formatting and row delta helpers.
-use crate::tui::speed::{Change, SpeedPhase, build_targets, compare, describe_sample};
+use crate::tui::speed::state::{Change, SpeedPhase, build_targets, compare, describe_sample};
 /// Mutable application state inspected for Tab 1 domains and Tab 4 results.
 use crate::tui::state::AppState;
 /// Active configurable color palette.

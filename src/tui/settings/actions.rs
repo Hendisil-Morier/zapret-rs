@@ -17,9 +17,9 @@ use crate::tui::mouse::{click_windowed_row, select_list_row, split_header_and_co
 /// Terminal alternate-screen session wrapper suspended cleanly while `$EDITOR` runs.
 use crate::tui::session::TerminalSession;
 /// Declarative Tab 7 option descriptors shared across mouse activation and option resets.
-use crate::tui::setting_specs::{SETTING_SPECS, SettingKind};
+use crate::tui::settings::specs::{SETTING_SPECS, SettingKind};
 /// Tab 7 table metrics and selectable option/keybind descriptors.
-use crate::tui::settings_tab::SettingsFocus;
+use crate::tui::settings::state::SettingsFocus;
 /// Mutable top-level TUI state updated by Tab 7 actions.
 use crate::tui::state::AppState;
 

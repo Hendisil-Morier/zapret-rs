@@ -535,7 +535,7 @@ fn tab7_autohostlist_debug_edits_persists_and_resets_cleanly()
 #[test]
 fn tab6_hostlist_debug_toggle_persists_config_and_renders_header()
 {
-    use zapret_rs::tui::hostlist_tab::toggle_autohostlist_debug_offline;
+    use zapret_rs::tui::hostlist::state::toggle_autohostlist_debug_offline;
 
     let dir = std::env::temp_dir().join(format!("zapret-rs-tab6-ahdbg-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

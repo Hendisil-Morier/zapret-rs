@@ -13,7 +13,7 @@ use crate::tools::{
     mutate_hostlist_file, mutate_profile_domains_toml, parse_clean_domain, start_web_server,
 };
 /// Re-exported clipboard / OSC 52 writer used by Web UI passcode actions and tests.
-pub use crate::tui::clipboard::copy_to_clipboard;
+pub use crate::tui::clipboard::io::copy_to_clipboard;
 /// Prompt modal variants handled on Tab 3 submission and Web UI launch.
 use crate::tui::prompt_modal::PromptKind;
 /// Shared TUI state mutated after disk/Web UI updates.
@@ -213,7 +213,7 @@ pub fn stop_web_ui(state: &mut AppState, web_ui: &mut Option<ActiveWebUi>)
 }
 
 /// Shared TOML commit helper owned by Tab 6 domain operations.
-use crate::tui::hostlist_ops::{commit_updated_toml, resolve_source_toml};
+use crate::tui::hostlist::ops::{commit_updated_toml, resolve_source_toml};
 
 /// Executes [`AppState::prompt_modal`] without a live daemon session (used by offline TUI tests).
 pub fn apply_prompt_offline(state: &mut AppState)

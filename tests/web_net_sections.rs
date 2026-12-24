@@ -19,7 +19,7 @@ use zapret_rs::tools::web::domains_api::{
 /// Web scan payload verified for `circular` and `network_scope` deserialization defaults.
 use zapret_rs::tools::web::scan_job::ScanStartPayload;
 /// Offline Tab 6 deletion helper executing side-effectful `DeleteSelectedDomain` actions in tests.
-use zapret_rs::tui::hostlist_tab::delete_selected_hostlist_offline;
+use zapret_rs::tui::hostlist::state::delete_selected_hostlist_offline;
 /// TUI application state, action enum, active tab selector, and frame renderer under test.
 use zapret_rs::tui::{ActiveTab, AppAction, AppState, draw_app};
 

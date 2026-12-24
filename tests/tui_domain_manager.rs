@@ -6,7 +6,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
 use zapret_rs::config::AppConfig;
-use zapret_rs::tui::hostlist_tab::{delete_selected_hostlist_offline, move_selected_hostlist_offline};
+use zapret_rs::tui::hostlist::state::{delete_selected_hostlist_offline, move_selected_hostlist_offline};
 use zapret_rs::tui::mouse::handle_mouse_event;
 use zapret_rs::tui::web_actions::apply_prompt_offline;
 use zapret_rs::tui::{AppAction, AppState, HostlistFocus, PromptKind, draw_app};

@@ -8,7 +8,7 @@ use crate::tui::keybinds::schema::Keybinds;
 /// Single key binding chord constructed from live terminal [`KeyEvent`] capture.
 use crate::tui::keybinds::spec::{KeyBind, KeyList};
 /// Declarative Tab 7 option descriptors shared with renderer, clipboard, and reset actions.
-use crate::tui::setting_specs::{SETTING_SPECS, SettingKind};
+use crate::tui::settings::specs::{SETTING_SPECS, SettingKind};
 /// Top-level mutable TUI state updated by Tab 7 interactions.
 use crate::tui::state::AppState;
 /// Side-effect actions, inline text editing, and clamped cursor-stepping helpers for Tab 7.

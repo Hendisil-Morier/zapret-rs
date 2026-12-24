@@ -112,8 +112,8 @@ fn arrow_keys_scroll_long_text_row_without_entering_edit_mode()
 #[test]
 fn tui_paste_inserts_into_finder_modals_and_filters()
 {
-    use zapret_rs::tui::clipboard::sanitize_paste_text;
-    use zapret_rs::tui::clipboard_context::apply_paste_to_state;
+    use zapret_rs::tui::clipboard::context::apply_paste_to_state;
+    use zapret_rs::tui::clipboard::io::sanitize_paste_text;
     use zapret_rs::tui::{ActiveTab, AppAction, PromptKind, PromptModal};
 
     assert_eq!(sanitize_paste_text("one.com\ntwo.com\x07\r\n"), "one.com two.com");
@@ -188,7 +188,7 @@ fn tui_paste_inserts_into_finder_modals_and_filters()
 #[test]
 fn tui_copy_extracts_context_selection_across_tabs()
 {
-    use zapret_rs::tui::clipboard_context::copyable_selection_text;
+    use zapret_rs::tui::clipboard::context::copyable_selection_text;
     use zapret_rs::tui::{ActiveTab, AppAction};
 
     let mut state = AppState::new(None, None, false);

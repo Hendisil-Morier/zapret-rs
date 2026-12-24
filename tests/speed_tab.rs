@@ -11,7 +11,7 @@ use zapret_rs::tools::{
     TomlRenderOptions, build_catalog, render_nfqws2_toml,
 };
 /// Tab 4 model and formatting helpers under test.
-use zapret_rs::tui::speed::{
+use zapret_rs::tui::speed::state::{
     Change, Side, SpeedPhase, SpeedRow, SpeedState, build_scoped_targets, build_targets, compare,
     describe_sample, effective_speed_domains, format_rate,
 };

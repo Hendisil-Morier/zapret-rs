@@ -11,6 +11,8 @@ use ratatui::{
 
 /// Contextual TUI hint overlay renderer shared across all tabs.
 use crate::tui::hints::ui::draw_hint_popup;
+/// Tab 6 interactive Auto Hostlist and Blacklist rendering helper.
+use crate::tui::hostlist::render::draw_hostlist_tab;
 /// Live packet detail modal overlay renderer.
 use crate::tui::inspect_ui::draw_packet_detail_modal_scrolled;
 /// Tab 3 Config & Diagnostics rendering helper.
@@ -19,16 +21,14 @@ use crate::tui::render_config::draw_config_tab;
 use crate::tui::render_finder::draw_finder_tab;
 /// Tab 1 `Result Detail` centered modal overlay renderer.
 use crate::tui::render_finder_detail::draw_finder_result_detail_modal;
-/// Tab 6 interactive Auto Hostlist and Blacklist rendering helper.
-use crate::tui::render_hostlist::draw_hostlist_tab;
 /// Tab 2 (`Run nfqws2`) rendering helper.
 use crate::tui::render_run::draw_run_tab;
-/// Tab 7 Settings rendering helper.
-use crate::tui::render_settings::draw_settings_tab;
-/// Tab 4 Speed Test rendering helper.
-use crate::tui::render_speed::draw_speed_tab;
 /// Tab 5 Status rendering helper.
 use crate::tui::render_status::draw_status_tab;
+/// Tab 7 Settings rendering helper.
+use crate::tui::settings::render::draw_settings_tab;
+/// Tab 4 Speed Test rendering helper.
+use crate::tui::speed::render::draw_speed_tab;
 /// Application state rendered into the terminal frame.
 use crate::tui::state::AppState;
 /// Shared panel border helpers, `[key]` badge styling, and status banner colors.
