@@ -15,15 +15,15 @@ use crate::tui::clipboard::context::apply_paste_to_state;
 /// Stop-then-start daemon restart job and its per-tick driver.
 use crate::tui::daemon::cycle::{DaemonCycle, poll_daemon_cycle};
 /// Mouse click and scroll wheel handler aligned to `ratatui` panel layouts.
-use crate::tui::mouse::handle_mouse_event;
+use crate::tui::mouse::core::handle_mouse_event;
 /// Tab 2 daemon session lifecycle and idle socket polling.
 use crate::tui::run::session::{Tab2Session, poll_tab2_session};
 /// Background strategy scan worker handle.
 use crate::tui::run::workers::ActiveScan;
 /// Keyboard action executor handling daemon, scan, config, and modal triggers.
-use crate::tui::runner::handle_tui_key_action;
+use crate::tui::session::runner::handle_tui_key_action;
 /// Terminal alternate-screen and raw-mode RAII guard.
-use crate::tui::session::TerminalSession;
+use crate::tui::session::terminal::TerminalSession;
 /// Tab 4 speed comparison job and its per-tick driver.
 use crate::tui::speed::runner::{SpeedJob, poll_speed_test};
 /// Mutable TUI application state.

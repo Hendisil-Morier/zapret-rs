@@ -14,7 +14,7 @@ use zapret_rs::tui::{
     AppState, AuthModal, ModalPurpose, PromptKind, PromptModal,
     config::app_config::{StartupConfigRequest, parse_app_config_str, resolve_startup_app_config},
     draw_app,
-    mouse::handle_mouse_event,
+    mouse::core::handle_mouse_event,
     settings::state::SettingsFocus,
     types::{ActiveTab, AppAction, FinderFocus, RunFocus},
 };

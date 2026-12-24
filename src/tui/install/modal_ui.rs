@@ -12,7 +12,7 @@ use ratatui::{
 };
 
 /// Modal metadata, shared header/footer chrome, bordered notice box, and masked password widgets.
-use crate::tui::modal::{
+use crate::tui::modals::auth::{
     AuthModal, ModalKeyResult, ModalPurpose, draw_bordered_notice, draw_cursor_input_box,
     draw_modal_error_and_hints, draw_modal_header_and_preview,
 };

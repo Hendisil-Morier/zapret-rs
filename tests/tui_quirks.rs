@@ -13,9 +13,9 @@ use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 /// Telemetry record types for packet detail scroll and metadata layout tests.
 use zapret_rs::telemetry::{PacketRecord, PacketVerdict};
 /// Mouse click/scroll router under test.
-use zapret_rs::tui::mouse::handle_mouse_event;
+use zapret_rs::tui::mouse::core::handle_mouse_event;
 /// Runner guard validating mutual exclusion between daemon lifecycle, scans, cycles, and speed checks.
-use zapret_rs::tui::runner::daemon_action_conflict;
+use zapret_rs::tui::session::runner::daemon_action_conflict;
 /// TUI state, modals, actions, and renderer under test.
 use zapret_rs::tui::{
     ActiveTab, AppAction, AppState, FinderField, PromptKind, PromptModal, draw_app,

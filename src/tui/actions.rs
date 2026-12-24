@@ -20,7 +20,7 @@ use crate::tui::daemon::launch::{DaemonLaunchOutcome, launch_external_daemon};
 /// Tab 5 host install/uninstall execution, modal outcome, and sudo prompt helper.
 use crate::tui::install::actions::{HostModalOutcome, execute_host_modal, modal_needs_password};
 /// Floating authentication modal helpers and silent `sudo` executor.
-use crate::tui::modal::{AuthModal, ModalPurpose, run_sudo_silent, zeroize_string};
+use crate::tui::modals::auth::{AuthModal, ModalPurpose, run_sudo_silent, zeroize_string};
 /// Control socket auto-detection used to probe for an existing daemon before local launch.
 use crate::tui::run::remote::detect_control_socket;
 /// Tab 2 daemon session lifecycle: active session type, remote IPC control, and idle socket polling.
@@ -30,7 +30,7 @@ use crate::tui::run::session::{
 /// Background scan, prerequisite validator, and live local `nfqws2` NFQUEUE worker handles.
 use crate::tui::run::workers::{ActiveScan, start_finder_scan, start_live_daemon, validate_scan_prereqs};
 /// Terminal RAII session wrapper, external `$EDITOR`, and Tab 1 domain history persistence.
-use crate::tui::session::{TerminalSession, drop_fw_tui, save_domains_history};
+use crate::tui::session::terminal::{TerminalSession, drop_fw_tui, save_domains_history};
 /// Mutable TUI application state.
 use crate::tui::state::AppState;
 /// Navigation and worker event enums.

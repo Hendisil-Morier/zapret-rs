@@ -27,7 +27,7 @@ use crate::tools::{
 /// Unprivileged `$VISUAL`/`$EDITOR` launcher and starter TOML template generator.
 use crate::tui::config::editor::{build_starter_toml, resolve_editor_command, spawn_unprivileged_editor};
 /// Seamless `exec()` environment marker checked during terminal alternate-screen startup.
-use crate::tui::session_reexec::SEAMLESS_REEXEC_ENV;
+use crate::tui::session::reexec::SEAMLESS_REEXEC_ENV;
 /// Application state read and updated around external editing.
 use crate::tui::state::AppState;
 

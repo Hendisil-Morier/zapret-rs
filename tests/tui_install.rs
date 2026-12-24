@@ -13,7 +13,7 @@ use zapret_rs::tui::install::actions::{
     run_install_subcommand,
 };
 use zapret_rs::tui::keybinds::schema::Keybinds;
-use zapret_rs::tui::mouse::handle_mouse_event;
+use zapret_rs::tui::mouse::core::handle_mouse_event;
 use zapret_rs::tui::{ActiveTab, AppState, AuthModal, ModalPurpose, draw_app};
 
 #[test]

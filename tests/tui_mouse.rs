@@ -12,7 +12,7 @@ use zapret_rs::tools::{
     IpFamily, ProbeOutcome, ProbeProtocol, SpeedSample, TargetScanResult, control_target, domain_target,
 };
 /// Mouse handler under test.
-use zapret_rs::tui::mouse::handle_mouse_event;
+use zapret_rs::tui::mouse::core::handle_mouse_event;
 /// TUI state, tab, and panel focus enums under test.
 use zapret_rs::tui::types::{ActiveTab, ConfigFocus, FinderField, FinderFocus, RunFocus};
 use zapret_rs::tui::{AppState, draw_app, speed::Side};

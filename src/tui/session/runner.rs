@@ -42,7 +42,7 @@ use crate::tui::hostlist::ops::{
 /// Pre-uninstall daemon teardown check stopping active local workers before `WinDivert`/binary removal.
 use crate::tui::install::actions::prepare_host_uninstall;
 /// Floating modal purpose discriminant checked before uninstalling active host services/binaries.
-use crate::tui::modal::ModalPurpose;
+use crate::tui::modals::auth::ModalPurpose;
 /// Pure TUI frame renderer.
 use crate::tui::render::draw_app;
 /// Remote daemon socket auto-detection helper.
@@ -52,16 +52,16 @@ use crate::tui::run::session::{
     Tab2Session, attach_to_socket, execute_remote_stop, push_config_to_daemon, stop_local_daemon,
 };
 /// Frame loop helpers for background worker ticking and batched input event draining.
-use crate::tui::runner_loop::{
+use crate::tui::session::loop_tick::{
     TuiSessionHandles, drain_tui_events, has_active_background_work, tick_tui_workers,
 };
+/// Seamless `setcap` restart snapshot serialization and environment marker keys.
+use crate::tui::session::reexec::{REEXEC_STATE_ENV, ReexecSnapshot, SEAMLESS_REEXEC_ENV};
 /// Terminal RAII session wrapper and TOML file I/O helpers.
-use crate::tui::session::{
+use crate::tui::session::terminal::{
     TerminalSession, drop_fw_tui, edit_config_in_editor, reload_toml_from_disk, save_toml_to_disk,
     seed_domains_on_startup,
 };
-/// Seamless `setcap` restart snapshot serialization and environment marker keys.
-use crate::tui::session_reexec::{REEXEC_STATE_ENV, ReexecSnapshot, SEAMLESS_REEXEC_ENV};
 /// Tab 7 Settings sparse save, reload, and `$EDITOR` helpers.
 use crate::tui::settings::actions::{
     edit_app_config_in_editor, reload_app_config_from_disk, save_app_config_from_settings,

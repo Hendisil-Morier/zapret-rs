@@ -4,7 +4,7 @@
 use ratatui::layout::{Constraint, Direction, Layout, Position, Rect};
 
 /// Shared hit-testing, row selection, and wheel-scrolling helpers from the top-level mouse module.
-use crate::tui::mouse::{
+use crate::tui::mouse::core::{
     click_windowed_row, hit_substring, scroll_clamped_max, scroll_log_n, select_list_row,
 };
 /// Shared Tab 2 vertical pane splitter and Web UI wrapped-row lookup aligned with `draw_run_tab`.

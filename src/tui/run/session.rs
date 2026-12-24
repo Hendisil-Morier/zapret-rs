@@ -16,7 +16,7 @@ use crate::tui::run::remote::{AttachedDaemon, RemoteEvent, connect_remote_daemon
 /// Background live `nfqws2` NFQUEUE worker handle.
 use crate::tui::run::workers::ActiveDaemon;
 /// Terminal RAII session wrapper used to safely tear down firewall guards during shutdown.
-use crate::tui::session::{TerminalSession, drop_fw_tui};
+use crate::tui::session::terminal::{TerminalSession, drop_fw_tui};
 /// Mutable TUI application state.
 use crate::tui::state::AppState;
 /// Navigation and worker event enums, including `ActiveTab` and `RunStatus`.

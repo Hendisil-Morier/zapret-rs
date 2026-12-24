@@ -15,7 +15,7 @@ use crate::tools::{
 /// Re-exported clipboard / OSC 52 writer used by Web UI passcode actions and tests.
 pub use crate::tui::clipboard::io::copy_to_clipboard;
 /// Prompt modal variants handled on Tab 3 submission and Web UI launch.
-use crate::tui::prompt_modal::PromptKind;
+use crate::tui::modals::prompt::PromptKind;
 /// Shared TUI state mutated after disk/Web UI updates.
 use crate::tui::state::AppState;
 

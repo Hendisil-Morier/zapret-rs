@@ -14,7 +14,7 @@ use crate::tui::hints::context::{hint_live_note, is_hint_suppressed, resolve_hin
 /// Active keybinding placeholder expander for rendered hint body copy.
 use crate::tui::hints::resolve_key_placeholders;
 /// Mouse substring matcher shared with footer chip click detection.
-use crate::tui::mouse::hit_substring;
+use crate::tui::mouse::core::hit_substring;
 /// Top-level mutable TUI application state read by renderer and updated on popup chip clicks.
 use crate::tui::state::AppState;
 /// Shared panel border builder and `[key]` chip highlighter.

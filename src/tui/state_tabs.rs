@@ -17,7 +17,7 @@ use crate::tools::{
 };
 
 /// Floating confirmation modal built when stopping an attached daemon (`S`).
-use crate::tui::modal::{AuthModal, ModalPurpose};
+use crate::tui::modals::auth::{AuthModal, ModalPurpose};
 /// Tab 4 target builder used to populate the speed confirmation preview.
 use crate::tui::speed::state::{build_scoped_targets, effective_speed_domains};
 /// Application state updated by Run and Config key handlers.

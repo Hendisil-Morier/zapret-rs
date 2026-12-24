@@ -10,7 +10,7 @@ use crate::tui::run::remote::detect_control_socket;
 /// Session type plus the shared attach-and-stop helper for remote and in-process daemons.
 use crate::tui::run::session::{Tab2Session, attach_and_stop_active_daemon};
 /// Terminal wrapper required to tear down an in-process firewall guard while stopping.
-use crate::tui::session::TerminalSession;
+use crate::tui::session::terminal::TerminalSession;
 /// Mutable application state receiving banners and run log lines.
 use crate::tui::state::AppState;
 /// Run lifecycle status inspected to detect a failed start.

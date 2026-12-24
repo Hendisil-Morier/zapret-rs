@@ -249,7 +249,7 @@ impl Drop for AuthModal
     }
 }
 
-/// Shared silent `sudo` executor re-exported for callers expecting [`crate::tui::modal::run_sudo_silent`].
+/// Shared silent `sudo` executor re-exported for callers expecting [`crate::tui::modals::auth::run_sudo_silent`].
 pub use crate::tui::install::actions::run_sudo_silent;
 
 /// Returns `(title, summary, border_color, action_hint)` for each auth/confirmation [`ModalPurpose`].

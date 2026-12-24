@@ -13,9 +13,9 @@ use crate::tui::config::save::ensure_default_app_config_file;
 /// Complete remappable keymap baseline used when resetting modified bindings.
 use crate::tui::keybinds::schema::Keybinds;
 /// Shared mouse two-column splitter, single-list hit-tester, and windowed row click mapper.
-use crate::tui::mouse::{click_windowed_row, select_list_row, split_header_and_columns};
+use crate::tui::mouse::core::{click_windowed_row, select_list_row, split_header_and_columns};
 /// Terminal alternate-screen session wrapper suspended cleanly while `$EDITOR` runs.
-use crate::tui::session::TerminalSession;
+use crate::tui::session::terminal::TerminalSession;
 /// Declarative Tab 7 option descriptors shared across mouse activation and option resets.
 use crate::tui::settings::specs::{SETTING_SPECS, SettingKind};
 /// Tab 7 table metrics and selectable option/keybind descriptors.

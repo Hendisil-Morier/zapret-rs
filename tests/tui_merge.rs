@@ -13,7 +13,7 @@ use zapret_rs::tools::{
     TargetScanResult, TomlRenderOptions, build_catalog, merge_nfqws2_toml, render_nfqws2_toml,
 };
 /// TUI session domain persistence and state machine types under test.
-use zapret_rs::tui::session::{
+use zapret_rs::tui::session::terminal::{
     domains_history_path, save_domains_history, seed_autohostlists_from_domains, seed_domains_on_startup,
 };
 use zapret_rs::tui::{AppAction, AppState, AuthModal, FinderField, ModalPurpose, ScanUiEvent, draw_app};

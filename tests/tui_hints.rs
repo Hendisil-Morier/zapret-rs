@@ -26,7 +26,7 @@ use zapret_rs::tui::{
     Theme, active_hint_id, draw_app,
     finder::specs::FINDER_FIELD_SPECS,
     hints::context::{FINDER_FIELD_HINTS, SETTING_ROW_HINTS},
-    mouse::handle_mouse_event,
+    mouse::core::handle_mouse_event,
     resolve_key_placeholders,
     status::check::collect_component_statuses,
 };

@@ -4,7 +4,7 @@
 use crossterm::event::KeyEvent;
 
 /// Floating DNS confirmation modal opened when applying a DNS preset (`a`).
-use crate::tui::modal::{AuthModal, ModalPurpose};
+use crate::tui::modals::auth::{AuthModal, ModalPurpose};
 /// Mutable top-level TUI state updated by Tab 5 actions.
 use crate::tui::state::AppState;
 /// Action result returned to the TUI event loop.

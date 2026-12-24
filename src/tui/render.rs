@@ -36,7 +36,9 @@ use crate::tui::theme::{panel_block, status_banner_color, styled_key_hints_owned
 /// Navigation tabs and live daemon/scan lifecycle statuses.
 use crate::tui::types::{ActiveTab, FinderStatus, RunStatus};
 /// Floating capability-grant, `sudo`, stop-confirm, domain list prompt, and `?` overlays.
-use crate::tui::{keybinds::draw_keybinds_modal, modal::draw_auth_modal, prompt_modal::draw_prompt_modal};
+use crate::tui::{
+    keybinds::draw_keybinds_modal, modals::auth::draw_auth_modal, modals::prompt::draw_prompt_modal,
+};
 
 /// Renders the entire `zapret-rs` TUI (header tabs, active tab body, and compact status strip).
 pub fn draw_app(frame: &mut Frame, state: &AppState)

@@ -12,10 +12,10 @@ use crate::tui::hostlist::ops::{
     UNCONFIGURED_DOMAINS_MSG, delete_selected_hostlist_domain, move_selected_hostlist_entry,
     toggle_autohostlist_debug,
 };
-/// Shared mouse two-column splitter and windowed row click mapper.
-use crate::tui::mouse::{click_windowed_row, split_header_and_columns};
 /// Centered prompt modals used when adding targeted, autohostlist, or blacklist domains.
-use crate::tui::prompt_modal::{PromptKind, PromptModal};
+use crate::tui::modals::prompt::{PromptKind, PromptModal};
+/// Shared mouse two-column splitter and windowed row click mapper.
+use crate::tui::mouse::core::{click_windowed_row, split_header_and_columns};
 /// Mutable top-level TUI state updated by Tab 6 interactions.
 use crate::tui::state::AppState;
 /// Shared Tab 3 TOML/domain state inspected across Tab 6 modes.

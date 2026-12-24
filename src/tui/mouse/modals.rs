@@ -10,11 +10,11 @@ use crate::tui::install::modal_ui::install_modal_layout;
 /// Shared Keybinds `[?]` modal geometry and footer close chip string.
 use crate::tui::keybinds::help::keybinds_modal_layout;
 /// Centered `AuthModal` bounds, row splits, and footer chip hint copy.
-use crate::tui::modal::{ModalPurpose, auth_modal_layout};
-/// Substring hit-matcher shared across modal and footer chip regions.
-use crate::tui::mouse::hit_substring;
+use crate::tui::modals::auth::{ModalPurpose, auth_modal_layout};
 /// Centered `PromptModal` bounds, row splits, and footer chip hint copy.
-use crate::tui::prompt_modal::{PromptKind, prompt_modal_layout_with_count};
+use crate::tui::modals::prompt::{PromptKind, prompt_modal_layout_with_count};
+/// Substring hit-matcher shared across modal and footer chip regions.
+use crate::tui::mouse::core::hit_substring;
 /// Top-level TUI state updated by modal clicks or wheel scrolls.
 use crate::tui::state::AppState;
 /// Shared `PacketDetailModal` / `FinderResultDetailModal` geometry helper.

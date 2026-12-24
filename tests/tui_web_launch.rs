@@ -8,7 +8,7 @@ use std::net::TcpStream;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
-use zapret_rs::tui::mouse::handle_mouse_event;
+use zapret_rs::tui::mouse::core::handle_mouse_event;
 use zapret_rs::tui::types::ActiveTab;
 use zapret_rs::tui::web_actions::{launch_web_ui, resolve_web_bind, stop_web_ui};
 use zapret_rs::tui::{AppAction, AppState, PromptKind, draw_app};

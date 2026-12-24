@@ -29,9 +29,9 @@ use crate::tui::hostlist::state::HostlistTabState;
 /// Remappable TUI keybinding map (`[keybinds.*]` in `config.toml`).
 use crate::tui::keybinds::schema::Keybinds;
 /// Floating capability-grant, `sudo` auth, and daemon-stop confirmation modal state.
-use crate::tui::modal::{AuthModal, ModalKeyResult, ModalPurpose};
+use crate::tui::modals::auth::{AuthModal, ModalKeyResult, ModalPurpose};
 /// Centered plain-text domain/web prompt modal state.
-use crate::tui::prompt_modal::{PromptKeyResult, PromptModal};
+use crate::tui::modals::prompt::{PromptKeyResult, PromptModal};
 /// Live packet inspector state for Tab 2.
 use crate::tui::run::inspect::PacketInspectorState;
 /// Tab 7 interactive `config.toml`, theme, and keybinding manager state.

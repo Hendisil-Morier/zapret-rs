@@ -5,7 +5,7 @@ use crate::tui::clipboard::io::{copy_to_clipboard, paste_from_clipboard, sanitiz
 /// Declarative Tab 1 Strategy Finder row descriptors providing text-field extractors.
 use crate::tui::finder::specs::{FinderFieldKind, finder_field_spec};
 /// Interactive prompt kind distinguishing plain-text domain entry from Web UI launch.
-use crate::tui::prompt_modal::PromptKind;
+use crate::tui::modals::prompt::PromptKind;
 /// Byte-sliced hex + ASCII formatter reused when copying packet details from Tab 2.
 use crate::tui::run::inspect_ui::format_hex_dump;
 /// Declarative Tab 7 option descriptors providing copyable value extractors.

@@ -19,7 +19,7 @@ use crate::tools::strat::interactive::resolve_user_home;
 /// `sudo -n` credential probe reused for Linux privileged install/uninstall modals.
 use crate::tools::sudo_needs_password;
 /// Floating confirmation / password modal reused for Tab 5 Install and Uninstall actions.
-use crate::tui::modal::{AuthModal, ModalPurpose};
+use crate::tui::modals::auth::{AuthModal, ModalPurpose};
 /// Mutable top-level TUI state updated when opening, cycling, or running host installer modals.
 use crate::tui::state::AppState;
 

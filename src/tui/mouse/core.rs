@@ -10,9 +10,9 @@ use crate::tui::hints::ui::handle_hint_popup_click;
 /// Tab 6 interactive Auto Hostlist / Blacklist row click and scroll handler.
 use crate::tui::hostlist::state::handle_hostlist_mouse;
 /// Centered modal click, button chip, outside-dismiss, and scroll handler.
-use crate::tui::mouse_modals::handle_modal_mouse;
+use crate::tui::mouse::modals::handle_modal_mouse;
 /// Per-tab mouse click and wheel scroll handlers for Tabs 1 through 4.
-use crate::tui::mouse_tabs::{
+use crate::tui::mouse::tabs::{
     handle_config_mouse, handle_finder_mouse, handle_run_mouse, handle_speed_mouse,
 };
 /// Tab 7 interactive Settings (`config.toml`) row click and scroll handler.
@@ -199,7 +199,7 @@ fn handle_header_click(state: &mut AppState, col: u16, header_area: Rect)
 
 /// Matches a click within a substring region of `haystack` starting at `base_offset`,
 /// measuring character columns rather than UTF-8 byte offsets.
-pub(super) fn hit_substring(rel: usize, base: usize, haystack: &str, needle: &str) -> bool
+pub(crate) fn hit_substring(rel: usize, base: usize, haystack: &str, needle: &str) -> bool
 {
     let Some(byte_idx) = haystack.find(needle)
     else

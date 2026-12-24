@@ -4,7 +4,7 @@
 use crossterm::event::KeyEvent;
 
 /// Domain and Web UI launcher modal state opened from global (`W`) or Tab 3 (`b`/`a`/`d`).
-use crate::tui::prompt_modal::{PromptKind, PromptModal};
+use crate::tui::modals::prompt::{PromptKind, PromptModal};
 /// Attached background `nfqws2` daemon metadata stored when attaching from Tab 2.
 use crate::tui::run::remote::RemoteDaemonMeta;
 /// Mutable application state receiving global hotkey effects.

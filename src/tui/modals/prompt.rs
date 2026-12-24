@@ -14,7 +14,7 @@ use ratatui::{
 /// Selectable profile metadata shown inside targeted `Scanned Only` prompt modals.
 use crate::tools::ProfileTargetInfo;
 /// Shared popup chrome, error/hint footer strip, and cursor input box helpers reused across modals.
-use crate::tui::modal::{draw_cursor_input_box, draw_modal_error_and_hints, draw_popup_chrome};
+use crate::tui::modals::auth::{draw_cursor_input_box, draw_modal_error_and_hints, draw_popup_chrome};
 /// Active configurable TUI color palette.
 use crate::tui::theme::config::Theme;
 /// Shared centered popup clamping and bordered panel helpers.
