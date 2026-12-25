@@ -4,6 +4,19 @@ All notable changes to `zapret-rs` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.9.4] - 2026-12-25
+
+### Fixed
+
+- **TUI Config, Keybinds & Input Accuracy (`src/tui/`):** Added the missing `settings` keybind section and `control_socket` centralized config key, fixed multiline and quoted triple-quote string tracking in `toml_splice.rs`, switched `hit_substring` to character columns, and corrected the `~/.local` uninstall notice.
+- **IPC Line Draining & Strategy Finder CLI (`src/control/codec.rs`, `src/tools/strat/cli.rs`):** Drained oversized IPC lines after `LineTooLong`, and reused `build_scan_base_config` and `render_scan_toml` in the Strategy Finder CLI.
+- **Firewall, Windows Installer & Auto-Confirm (`src/tools/strat/nft.rs`, `src/tools/installer_win.rs`, `src/desync/auto_confirm.rs`):** Replaced `nft` tables atomically inside `nft -f -`, omitted `auto_nft` from Windows seed configs with unique temporary Task Scheduler XML paths, scoped `in_flight` auto-confirm entries by `profile_index`, and logged `SO_MARK` failures.
+
+### Changed
+
+- **Module Layout & Readability Cleanup:** Merged 15 cohesive micro-files across `control`, `intercepter`, `lua`, `packet`, `rawsend`, `telemetry`, `timer`, and `tools`, and grouped flat `src/tui/` modules into 16 domain subdirectories while preserving `mod.rs` re-exports.
+- **Shared Helpers, Error Routing & Docs:** Routed core daemon errors through `ZapretError`, unified keybind and theme schema macros, flattened `AutoHostlistSettings`, shared `poll_fd_events` and bounded clock eviction helpers, removed dead code paths, and updated architecture and ADR file links to match the new layout.
+
 ## [2.9.1] - 2026-12-14
 
 ### Added
